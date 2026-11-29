@@ -14,10 +14,21 @@ import { buildEditPreview, editTargets, isEditTool } from '../runtime/editPrevie
 /** Larger files are not read; their preview has changes but no file context. */
 const MAX_FILE_BYTES = 2_000_000;
 
+/** Fewest milliseconds between two rebuilds of one streaming call's preview. */
+const MIN_REBUILD_MS = 150;
+/** A rebuild that took X ms keeps the next one at least X times this away, so huge files cannot peg the thread. */
+const REBUILD_COST_FACTOR = 5;
+
 interface TrackedCall {
   name: string;
   files: Record<string, string | undefined>;
   preview?: SidebarEditPreview;
+  /** The newest input seen, so a skipped rebuild can still be made exact later. */
+  latestInput?: Record<string, unknown>;
+  /** The input the cached preview was built from. */
+  builtInput?: Record<string, unknown>;
+  /** Earliest time a streaming update may rebuild again. */
+  nextRebuildAt: number;
 }
 
 export class LiveEdits {
@@ -60,20 +71,37 @@ export class LiveEdits {
     return undefined;
   }
 
-  /** The preview for a call's input so far (`streaming`) or complete. Undefined until the input names a file. */
+  /**
+   * The preview for a call's input so far (`streaming`) or complete. Undefined until the input names a file.
+   * Streaming updates rebuild at most every ~150 ms (more when a build is slow) and return the cached preview in between.
+   */
   update(id: string, name: string, input: Record<string, unknown>, streaming: boolean): SidebarEditPreview | undefined {
-    const call = this.calls.get(id) ?? { name, files: {} };
+    const call = this.calls.get(id) ?? { name, files: {}, nextRebuildAt: 0 };
     this.calls.set(id, call);
-    for (const target of editTargets(name, input)) {
+    call.name = name;
+    call.latestInput = input;
+    if (streaming && call.preview && Date.now() < call.nextRebuildAt) {
+      return call.preview;
+    }
+    this.rebuild(call, streaming);
+    return call.preview;
+  }
+
+  private rebuild(call: TrackedCall, streaming: boolean): void {
+    const input = call.latestInput ?? {};
+    call.builtInput = input;
+    for (const target of editTargets(call.name, input)) {
       if (!(target in call.files)) {
         call.files[target] = this.readBefore(target);
       }
     }
-    const preview = buildEditPreview({ name, input, streaming, files: call.files, displayPath: raw => this.displayPath(raw) });
+    const startedAt = Date.now();
+    const preview = buildEditPreview({ name: call.name, input, streaming, files: call.files, displayPath: raw => this.displayPath(raw) });
     if (preview) {
       call.preview = preview;
     }
-    return call.preview;
+    const cost = Date.now() - startedAt;
+    call.nextRebuildAt = Date.now() + Math.max(MIN_REBUILD_MS, cost * REBUILD_COST_FACTOR);
   }
 
   /** The workspace-relative, forward-slash paths a tracked call names. Paths outside the workspace are left out. */
@@ -90,7 +118,14 @@ export class LiveEdits {
   finish(id: string, error?: string): SidebarEditPreview | undefined {
     const call = this.calls.get(id);
     this.calls.delete(id);
-    if (!call?.preview) {
+    if (!call) {
+      return undefined;
+    }
+    // A throttled streaming update may have skipped the newest input; the finished row must be exact.
+    if (call.latestInput && call.latestInput !== call.builtInput) {
+      this.rebuild(call, false);
+    }
+    if (!call.preview) {
       return undefined;
     }
     return { ...call.preview, streaming: false, ...(error ? { error } : {}) };

@@ -508,7 +508,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     const cancelled = chat.cancelRequested;
     chat.turnReply = '';
     if (!cancelled && reply) await this.showLinkedImages(chat, reply).catch(error => this.output.appendLine(`Linked images failed: ${String(error)}`));
-    await this.saveTranscripts();
+    await this.saveTranscripts([record.id]);
     // The agent is done; a slow scan of the working copy should not read as the agent still thinking.
     const scanStarted = Date.now();
     const scanLabel = setTimeout(() => this.postRun(record.id, 'tool', 'Checking changes…'), 500);
@@ -688,8 +688,9 @@ export function noteContext(this: ExtensionHost, chat: Chat, tokens: number): vo
     if (step === 'ask') watch.askedAt = undefined;
     return;
   }
+  // No "Compacting" label: the agent keeps working until it checkpoints, and the Claude path never replaces a run
+  // label mid-turn, so it would read "Compacting context…" for the rest of the turn.
   this.output.appendLine(`Mid-turn compaction: asked "${record.name}" to checkpoint at about ${Math.round(tokens / 1000)}k tokens${step === 'urge' ? ' (again)' : ''}.`);
-  this.postRun(record.id, 'tool', 'Compacting context…');
 }
 
 /** One line per tool call of the running turn, kept with the turn's reply in the transcript. */

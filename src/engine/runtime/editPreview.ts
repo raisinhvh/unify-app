@@ -7,6 +7,22 @@ function linesOf(text: string): string[] {
   return lines;
 }
 
+interface SplitCache {
+  raw: string;
+  lines: string[];
+  joined: string;
+}
+
+let lastSplit: SplitCache | undefined;
+
+/** Split of the file an edit starts from; the same file is split once across a streamed call's many rebuilds. */
+function cachedSplit(raw: string): SplitCache {
+  if (lastSplit && lastSplit.raw === raw) return lastSplit;
+  const lines = linesOf(raw);
+  lastSplit = { raw, lines, joined: lines.join('\n') };
+  return lastSplit;
+}
+
 function nameOf(name: string): string {
   return name.replace(/^mcp__.+?__/i, '').toLowerCase().replace(/[_-]/g, '');
 }
@@ -108,36 +124,221 @@ function lineDiff(before: string[], after: string[]): SidebarEditLine[] {
   return result;
 }
 
-/** LCS line diff of the changed middle; `offset` lines precede it in both versions. */
+/** Total inner-loop steps one preview may spend on diffing before the rest falls back to delete + add. */
+const DIFF_WORK_BUDGET = 3_000_000;
+/** Largest edit distance one unanchored stretch is searched for. */
+const MAX_STRETCH_DISTANCE = 400;
+/** Deepest anchor recursion before a stretch is searched directly. */
+const MAX_ANCHOR_DEPTH = 40;
+
+interface DiffContext {
+  before: string[];
+  after: string[];
+  beforeIds: Int32Array;
+  afterIds: Int32Array;
+  offset: number;
+  result: SidebarEditLine[];
+  work: { left: number };
+  beforeCount: Int32Array;
+  afterCount: Int32Array;
+  afterPosition: Int32Array;
+}
+
+function emitContext(context: DiffContext, oldIndex: number, newIndex: number): void {
+  context.result.push({
+    kind: 'context', text: context.before[oldIndex],
+    oldLine: context.offset + oldIndex + 1, newLine: context.offset + newIndex + 1,
+  });
+}
+
+function emitRemoved(context: DiffContext, from: number, to: number): void {
+  for (let index = from; index < to; index++) {
+    context.result.push({ kind: 'removed', text: context.before[index], oldLine: context.offset + index + 1 });
+  }
+}
+
+function emitAdded(context: DiffContext, from: number, to: number): void {
+  for (let index = from; index < to; index++) {
+    context.result.push({ kind: 'added', text: context.after[index], newLine: context.offset + index + 1 });
+  }
+}
+
+/** Line diff of the changed middle; `offset` lines precede it in both versions. Cost is bounded by DIFF_WORK_BUDGET. */
 function middleDiff(before: string[], after: string[], offset: number): SidebarEditLine[] {
-  if (before.length > 2000 || after.length > 2000) {
-    return [
-      ...before.map((text, index) => ({ kind: 'removed' as const, text, oldLine: offset + index + 1 })),
-      ...after.map((text, index) => ({ kind: 'added' as const, text, newLine: offset + index + 1 })),
-    ];
+  const ids = new Map<string, number>();
+  const intern = (line: string): number => {
+    let id = ids.get(line);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(line, id);
+    }
+    return id;
+  };
+  const beforeIds = Int32Array.from(before, intern);
+  const afterIds = Int32Array.from(after, intern);
+  const context: DiffContext = {
+    before, after, beforeIds, afterIds, offset, result: [], work: { left: DIFF_WORK_BUDGET },
+    beforeCount: new Int32Array(ids.size),
+    afterCount: new Int32Array(ids.size),
+    afterPosition: new Int32Array(ids.size),
+  };
+  diffRange(context, 0, before.length, 0, after.length, 0);
+  return context.result;
+}
+
+/** Diff before[a0,a1) against after[b0,b1): trim the shared ends, then anchor or search the rest. */
+function diffRange(context: DiffContext, a0: number, a1: number, b0: number, b1: number, depth: number): void {
+  const { beforeIds, afterIds } = context;
+  while (a0 < a1 && b0 < b1 && beforeIds[a0] === afterIds[b0]) {
+    emitContext(context, a0++, b0++);
   }
-  const lengths = new Uint16Array((before.length + 1) * (after.length + 1));
-  const stride = after.length + 1;
-  for (let old = before.length - 1; old >= 0; old--) {
-    for (let next = after.length - 1; next >= 0; next--) {
-      lengths[old * stride + next] = before[old] === after[next]
-        ? lengths[(old + 1) * stride + next + 1] + 1
-        : Math.max(lengths[(old + 1) * stride + next], lengths[old * stride + next + 1]);
+  let tailA = a1;
+  let tailB = b1;
+  while (a0 < tailA && b0 < tailB && beforeIds[tailA - 1] === afterIds[tailB - 1]) {
+    tailA--;
+    tailB--;
+  }
+  diffCore(context, a0, tailA, b0, tailB, depth);
+  for (let index = 0; index < a1 - tailA; index++) {
+    emitContext(context, tailA + index, tailB + index);
+  }
+}
+
+function diffCore(context: DiffContext, a0: number, a1: number, b0: number, b1: number, depth: number): void {
+  if (a0 === a1) {
+    emitAdded(context, b0, b1);
+    return;
+  }
+  if (b0 === b1) {
+    emitRemoved(context, a0, a1);
+    return;
+  }
+  const anchors = depth < MAX_ANCHOR_DEPTH ? uniqueAnchors(context, a0, a1, b0, b1) : [];
+  if (anchors.length) {
+    let oldCursor = a0;
+    let newCursor = b0;
+    for (const [oldIndex, newIndex] of anchors) {
+      diffRange(context, oldCursor, oldIndex, newCursor, newIndex, depth + 1);
+      emitContext(context, oldIndex, newIndex);
+      oldCursor = oldIndex + 1;
+      newCursor = newIndex + 1;
+    }
+    diffRange(context, oldCursor, a1, newCursor, b1, depth + 1);
+    return;
+  }
+  const searched = boundedMyers(context, a0, a1, b0, b1);
+  if (searched) {
+    for (const line of searched) context.result.push(line);
+    return;
+  }
+  emitRemoved(context, a0, a1);
+  emitAdded(context, b0, b1);
+}
+
+/** Lines occurring exactly once on each side, in the longest run that keeps both orders. */
+function uniqueAnchors(context: DiffContext, a0: number, a1: number, b0: number, b1: number): Array<[number, number]> {
+  const { beforeIds, afterIds, beforeCount, afterCount, afterPosition } = context;
+  for (let index = a0; index < a1; index++) beforeCount[beforeIds[index]]++;
+  for (let index = b0; index < b1; index++) {
+    afterCount[afterIds[index]]++;
+    afterPosition[afterIds[index]] = index;
+  }
+  const pairs: Array<[number, number]> = [];
+  for (let index = a0; index < a1; index++) {
+    const id = beforeIds[index];
+    if (beforeCount[id] === 1 && afterCount[id] === 1) pairs.push([index, afterPosition[id]]);
+  }
+  for (let index = a0; index < a1; index++) beforeCount[beforeIds[index]] = 0;
+  for (let index = b0; index < b1; index++) afterCount[afterIds[index]] = 0;
+  context.work.left -= (a1 - a0) + (b1 - b0);
+  if (pairs.length < 2) return pairs;
+  // Patience longest increasing subsequence over the new-side positions.
+  const tails: number[] = [];
+  const previous = new Int32Array(pairs.length).fill(-1);
+  for (let pair = 0; pair < pairs.length; pair++) {
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (pairs[tails[middle]][1] < pairs[pair][1]) low = middle + 1;
+      else high = middle;
+    }
+    if (low > 0) previous[pair] = tails[low - 1];
+    tails[low] = pair;
+  }
+  const chain: Array<[number, number]> = [];
+  for (let pair = tails[tails.length - 1]; pair >= 0; pair = previous[pair]) chain.push(pairs[pair]);
+  return chain.reverse();
+}
+
+/** Myers diff of one stretch; undefined when it needs more than the distance or work allowed. */
+function boundedMyers(context: DiffContext, a0: number, a1: number, b0: number, b1: number): SidebarEditLine[] | undefined {
+  const { beforeIds, afterIds, work } = context;
+  const n = a1 - a0;
+  const m = b1 - b0;
+  const max = Math.min(n + m, MAX_STRETCH_DISTANCE);
+  const base = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d++) {
+    trace.push(v.slice(base - d - 1, base + d + 2));
+    work.left -= d + 1;
+    if (work.left < 0) return undefined;
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[base + k - 1] < v[base + k + 1]) ? v[base + k + 1] : v[base + k - 1] + 1;
+      let y = x - k;
+      const startX = x;
+      while (x < n && y < m && beforeIds[a0 + x] === afterIds[b0 + y]) {
+        x++;
+        y++;
+      }
+      work.left -= x - startX;
+      v[base + k] = x;
+      if (x >= n && y >= m) {
+        found = d;
+        break;
+      }
     }
   }
-  const result: SidebarEditLine[] = [];
-  let old = 0;
-  let next = 0;
-  while (old < before.length || next < after.length) {
-    if (old < before.length && next < after.length && before[old] === after[next]) {
-      result.push({ kind: 'context', text: before[old], oldLine: offset + ++old, newLine: offset + ++next });
-    } else if (old < before.length && (next === after.length || lengths[(old + 1) * stride + next] >= lengths[old * stride + next + 1])) {
-      result.push({ kind: 'removed', text: before[old], oldLine: offset + ++old });
+  if (found < 0) return undefined;
+  const reversed: SidebarEditLine[] = [];
+  const lineAt = (kind: 'context' | 'removed' | 'added', x: number, y: number): SidebarEditLine => {
+    if (kind === 'context') {
+      return { kind, text: context.before[a0 + x], oldLine: context.offset + a0 + x + 1, newLine: context.offset + b0 + y + 1 };
+    }
+    if (kind === 'removed') return { kind, text: context.before[a0 + x], oldLine: context.offset + a0 + x + 1 };
+    return { kind, text: context.after[b0 + y], newLine: context.offset + b0 + y + 1 };
+  };
+  let x = n;
+  let y = m;
+  for (let d = found; d > 0; d--) {
+    const snapshot = trace[d];
+    const at = (k: number): number => snapshot[k + d + 1];
+    const k = x - y;
+    const insertion = k === -d || (k !== d && at(k - 1) < at(k + 1));
+    const previousX = at(insertion ? k + 1 : k - 1);
+    const editX = insertion ? previousX : previousX + 1;
+    const editY = editX - k;
+    while (x > editX && y > editY) {
+      x--;
+      y--;
+      reversed.push(lineAt('context', x, y));
+    }
+    if (insertion) {
+      y--;
+      reversed.push(lineAt('added', x, y));
     } else {
-      result.push({ kind: 'added', text: after[next], newLine: offset + ++next });
+      x--;
+      reversed.push(lineAt('removed', x, y));
     }
   }
-  return result;
+  while (x > 0 && y > 0) {
+    x--;
+    y--;
+    reversed.push(lineAt('context', x, y));
+  }
+  return reversed.reverse();
 }
 
 function contextHunks(diff: SidebarEditLine[]): SidebarEditLine[] {
@@ -198,7 +399,8 @@ export function buildEditPreview(options: {
   const targets = editTargets(name, input);
   if (!targets.length) return undefined;
   const tool = nameOf(name);
-  const original = linesOf(files[targets[0]] ?? '');
+  const split = cachedSplit(files[targets[0]] ?? '');
+  const original = split.lines;
   let diff: SidebarEditLine[] = [];
   if (tool === 'applypatch') diff = patchLines(patchText(input), files);
   else if (tool === 'notebookedit') diff = [];

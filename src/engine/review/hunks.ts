@@ -47,32 +47,64 @@ const key = (line: string): string => line.replace(/\r\n$|[\r\n]$/, "");
 
 const MAX_EDIT_DISTANCE = 3000;
 
-/** Myers O(ND) diff over `a` and `b`; undefined when the edit distance exceeds the limit. */
+/** Frontier snapshots are kept only every this many steps; the others are recomputed while walking back. */
+const CHECKPOINT_INTERVAL = 64;
+
+/**
+ * Myers O(ND) diff over `a` and `b`; undefined when the edit distance exceeds the limit.
+ *
+ * The backtrack needs the frontier at the start of every step. Keeping all of them is O(D^2) memory, so only every
+ * CHECKPOINT_INTERVAL-th is kept and the steps between are replayed one block at a time, which gives the same result.
+ */
 function myers(a: string[], b: string[], offsetBase: number, offsetCurrent: number): Operation[] | undefined {
   const n = a.length;
   const m = b.length;
   const max = Math.min(n + m, MAX_EDIT_DISTANCE);
   const offset = max + 1;
   const v = new Int32Array(2 * max + 3);
-  const trace: Int32Array[] = [];
-  let found = -1;
-  for (let d = 0; d <= max && found < 0; d += 1) {
-    trace.push(v.slice(offset - d - 1, offset + d + 2));
+  /** One diagonal sweep of step `d`; true when it reached the end of both inputs. */
+  const advance = (d: number, frontier: Int32Array): boolean => {
     for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
+      let x = k === -d || (k !== d && frontier[offset + k - 1] < frontier[offset + k + 1]) ? frontier[offset + k + 1] : frontier[offset + k - 1] + 1;
       let y = x - k;
       while (x < n && y < m && a[x] === b[y]) { x += 1; y += 1; }
-      v[offset + k] = x;
-      if (x >= n && y >= m) { found = d; break; }
+      frontier[offset + k] = x;
+      if (x >= n && y >= m) return true;
     }
+    return false;
+  };
+  const checkpoints: Int32Array[] = [];
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d += 1) {
+    if (d % CHECKPOINT_INTERVAL === 0) checkpoints.push(v.slice(offset - d - 1, offset + d + 2));
+    if (advance(d, v)) found = d;
   }
   if (found < 0) return undefined;
+
+  // Snapshots of the block being walked, indexed by step.
+  let blockStart = -1;
+  let block: Int32Array[] = [];
+  const snapshotAt = (d: number): Int32Array => {
+    const start = d - (d % CHECKPOINT_INTERVAL);
+    if (start !== blockStart) {
+      blockStart = start;
+      block = [];
+      const replay = new Int32Array(2 * max + 3);
+      replay.set(checkpoints[start / CHECKPOINT_INTERVAL], offset - start - 1);
+      const end = Math.min(start + CHECKPOINT_INTERVAL - 1, found);
+      for (let step = start; step <= end; step += 1) {
+        block.push(replay.slice(offset - step - 1, offset + step + 2));
+        if (step < end) advance(step, replay);
+      }
+    }
+    return block[d - start];
+  };
 
   const operations: Operation[] = [];
   let x = n;
   let y = m;
   for (let d = found; d > 0; d -= 1) {
-    const snapshot = trace[d];
+    const snapshot = snapshotAt(d);
     const at = (k: number): number => snapshot[k + d + 1];
     const k = x - y;
     const insertion = k === -d || (k !== d && at(k - 1) < at(k + 1));

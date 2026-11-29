@@ -54,6 +54,10 @@ type ToolLike = Pick<SidebarToolEvent, 'title' | 'detail' | 'full' | 'kind'> & {
 };
 
 const noMediaIds: ReadonlySet<string> = new Set();
+/** Feed rows mounted at the bottom; older rows mount a window at a time as the reader scrolls up. */
+const mountedRows = 40;
+/** Distance (px) from the top of the scroller that mounts the previous window. */
+const mountEarlierDistance = 800;
 
 function isExplorer(chatId: string, agentId: string): boolean {
   return viewState.subagents[chatId]?.[agentId]?.profile === explorerProfile;
@@ -90,23 +94,71 @@ function pairUserMedia(timeline: SidebarTimelineItem[]): {
   return { media, hidden };
 }
 
+/**
+ * Derived rows are cached by the source object they came from: the store replaces a tool event (and a media entry)
+ * when it changes, so a new object means new content. Unchanged runs keep their batch object, and the row list only
+ * gets new objects for the rows that really changed.
+ */
+const editFeedItems = new WeakMap<SidebarToolEvent, FeedItem>();
+const batchFeedItems = new WeakMap<SidebarToolEvent, { id: string; item: FeedItem }>();
+
+interface PendingBatch {
+  id: string;
+  tools: SidebarToolEvent[];
+  last: SidebarToolEvent;
+}
+
 function feedItems(timeline: SidebarTimelineItem[], hiddenMedia: ReadonlySet<string>): FeedItem[] {
   const items: FeedItem[] = [];
   const editRows = feature('chats.liveEditPreview');
+  let batch: PendingBatch | undefined;
+  const flushBatch = () => {
+    const run = batch;
+    if (!run) return;
+    const cached = batchFeedItems.get(run.last);
+    let reusable: Extract<FeedItem, { kind: 'toolbatch' }> | undefined;
+    if (cached?.id === run.id && cached.item.kind === 'toolbatch') {
+      const tools = cached.item.tools;
+      const unchanged = tools.length === run.tools.length
+        && tools.every((tool, index) => tool === run.tools[index]);
+      if (unchanged) reusable = cached.item;
+    }
+    if (reusable) {
+      items.push(reusable);
+    } else {
+      const item: FeedItem = { id: run.id, kind: 'toolbatch', tools: run.tools };
+      batchFeedItems.set(run.last, { id: run.id, item });
+      items.push(item);
+    }
+    batch = undefined;
+  };
   for (const entry of timeline) {
     if (entry.kind === 'tool') {
       if (entry.event.kind === 'subagent') continue;
       if (entry.event.kind === 'edit' && editRows) {
-        items.push({ id: entry.id, kind: 'edit', event: entry.event });
+        flushBatch();
+        let item = editFeedItems.get(entry.event);
+        if (!item) {
+          item = { id: entry.id, kind: 'edit', event: entry.event };
+          editFeedItems.set(entry.event, item);
+        }
+        items.push(item);
         continue;
       }
-      const last = items[items.length - 1];
-      if (last?.kind === 'toolbatch') last.tools.push(entry.event);
-      else items.push({ id: `batch:${entry.id}`, kind: 'toolbatch', tools: [entry.event] });
-    } else if (entry.kind !== 'diff' && !hiddenMedia.has(entry.id)) {
+      if (batch) {
+        batch.tools.push(entry.event);
+        batch.last = entry.event;
+      } else {
+        batch = { id: `batch:${entry.id}`, tools: [entry.event], last: entry.event };
+      }
+    } else {
+      // Diff entries and media folded into a bubble stay invisible and do not break a tool batch.
+      if (entry.kind === 'diff' || hiddenMedia.has(entry.id)) continue;
+      flushBatch();
       items.push(entry);
     }
   }
+  flushBatch();
   return items;
 }
 
@@ -1055,18 +1107,32 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
+/** Per-entry image keys, so a streamed update only re-keys the entries that changed. */
+const inlineEntryKeys = new WeakMap<SidebarTimelineItem, readonly string[]>();
+const inlineToolKeys = new WeakMap<SidebarToolEvent, readonly string[]>();
+
 /** Keys of every image this chat already shows inline: media entries, and tool prints when those are on. */
 function inlineMediaKeys(timeline: SidebarTimelineItem[]): ReadonlySet<string> {
   const keys = new Set<string>();
   const toolImages = feature('chats.toolImages');
   for (const entry of timeline) {
     if (entry.kind === 'media') {
-      for (const media of entry.items) {
-        keys.add(mediaKey(media));
+      let entryKeys = inlineEntryKeys.get(entry);
+      if (!entryKeys) {
+        entryKeys = entry.items.map(mediaKey);
+        inlineEntryKeys.set(entry, entryKeys);
+      }
+      for (const key of entryKeys) {
+        keys.add(key);
       }
     } else if (toolImages && entry.kind === 'tool' && entry.event.kind !== 'edit' && entry.event.kind !== 'subagent') {
-      for (const media of entry.event.media ?? []) {
-        keys.add(mediaKey(media));
+      let eventKeys = inlineToolKeys.get(entry.event);
+      if (!eventKeys) {
+        eventKeys = (entry.event.media ?? []).map(mediaKey);
+        inlineToolKeys.set(entry.event, eventKeys);
+      }
+      for (const key of eventKeys) {
+        keys.add(key);
       }
     }
   }
@@ -1095,7 +1161,67 @@ export function Timeline(props: { chatId: string }): JSX.Element {
     return { order: items.map(item => item.id), byId, userMedia: paired.media };
   });
 
-  const parentMedia = createMemo(() => inlineMediaKeys(viewState.timeline[props.chatId] || []));
+  // Only the last window of rows is mounted. The window stays pinned on the bottom while output streams in; a
+  // reader who scrolls up mounts the previous window, and a chat change (or a reset to fewer rows) starts at the end.
+  const [mountedFrom, setMountedFrom] = createSignal(Math.max(0, feed().order.length - mountedRows));
+  let mountedChat = props.chatId;
+  let mountedLength = feed().order.length;
+  createEffect(() => {
+    const length = feed().order.length;
+    if (props.chatId !== mountedChat || length < mountedLength) {
+      mountedChat = props.chatId;
+      mountedLength = length;
+      setMountedFrom(Math.max(0, length - mountedRows));
+      return;
+    }
+    if (mountedLength === 0 && length > 0) {
+      mountedLength = length;
+      setMountedFrom(Math.max(0, length - mountedRows));
+      return;
+    }
+    mountedLength = length;
+  });
+
+  const visibleOrder = createMemo(() => {
+    const order = feed().order;
+    // A chat switch renders its own bottom window before the effect below has run.
+    const from = props.chatId === mountedChat ? mountedFrom() : Math.max(0, order.length - mountedRows);
+    return order.slice(Math.min(from, order.length));
+  });
+
+  // Mounting rows above the viewport grows the scroller; keep the reader's place by the height that was added.
+  let mountPending = false;
+  const mountEarlier = (element: HTMLDivElement) => {
+    const from = mountedFrom();
+    if (from <= 0 || mountPending) return;
+    mountPending = true;
+    const previousHeight = element.scrollHeight;
+    const previousTop = element.scrollTop;
+    setMountedFrom(Math.max(0, from - mountedRows));
+    queueMicrotask(() => {
+      mountPending = false;
+      if (!scroller) return;
+      scroller.scrollTop = previousTop + (scroller.scrollHeight - previousHeight);
+    });
+  };
+
+  // Keep the Set's identity while the images shown inline do not change, so subagent rows do not rerun per chunk.
+  let parentMediaKeys: ReadonlySet<string> = new Set();
+  const parentMedia = createMemo(() => {
+    const next = inlineMediaKeys(viewState.timeline[props.chatId] || []);
+    if (next.size === parentMediaKeys.size) {
+      let unchanged = true;
+      for (const key of next) {
+        if (!parentMediaKeys.has(key)) {
+          unchanged = false;
+          break;
+        }
+      }
+      if (unchanged) return parentMediaKeys;
+    }
+    parentMediaKeys = next;
+    return next;
+  });
 
   // A chat restored on screen (app start, pop-out) asks the engine for its history.
   createEffect(() => requestChatHistory(props.chatId));
@@ -1204,6 +1330,9 @@ export function Timeline(props: { chatId: string }): JSX.Element {
         onScroll={event => {
           const element = event.currentTarget;
           stickToBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 60;
+          if (element.scrollTop < mountEarlierDistance) {
+            mountEarlier(element);
+          }
         }}
       >
         <Show
@@ -1220,7 +1349,7 @@ export function Timeline(props: { chatId: string }): JSX.Element {
                   <span>Loading history</span>
                 </div>
               </Presence>
-              <For each={feed().order}>
+              <For each={visibleOrder()}>
                 {id => (
                   <FeedRow
                     chatId={props.chatId}

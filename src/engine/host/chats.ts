@@ -20,7 +20,7 @@ import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, ResolvedRoute, TranscriptItem, Chat } from './types';
-import { ACTIVE_SESSION_KEY, TRANSCRIPTS_KEY, TIMELINES_KEY } from './constants';
+import { ACTIVE_SESSION_KEY } from './constants';
 import { isOAuthProvider, isCodexCliChat, lowestEffort } from './helpers';
 
 /** The chat a UI message concerns: the named one, else the active chat. */
@@ -268,17 +268,25 @@ export async function clearContext(this: ExtensionHost, chatId?: string): Promis
     reset: true,
   });
   await this.saveSession(record);
-  await this.saveTranscripts();
+  await this.saveTranscripts([record.id]);
   this.refreshSessions();
 }
 
-export async function saveTranscripts(this: ExtensionHost): Promise<void> {
+/**
+ * Saves chat history. With ids, only those chats' transcripts and timelines are written (the chat whose turn
+ * just ended); without, every chat's transcript is (timelines save on their own debounce). Chats that no longer exist are removed from disk.
+ */
+export async function saveTranscripts(this: ExtensionHost, ids?: readonly string[]): Promise<void> {
   const keep = new Set(this.sessions().map(item => item.id));
-  const data: Record<string, TranscriptItem[]> = {};
-  for (const [id, items] of this.transcripts) if (keep.has(id)) data[id] = items;
-  await this.context.workspaceState.update(TRANSCRIPTS_KEY, data);
-  for (const id of Object.keys(this.timelines)) if (!keep.has(id)) delete this.timelines[id];
-  await this.context.workspaceState.update(TIMELINES_KEY, this.timelines);
+  const targets = ids ?? [...this.transcripts.keys()];
+  for (const id of targets) if (keep.has(id)) this.chatStore?.markDirty(id, ids ? ['timeline', 'transcript'] : ['transcript']);
+  const stale = new Set([...this.transcripts.keys(), ...Object.keys(this.timelines)].filter(id => !keep.has(id)));
+  for (const id of stale) {
+    this.transcripts.delete(id);
+    delete this.timelines[id];
+    void this.chatStore?.delete(id);
+  }
+  await this.chatStore?.flush();
 }
 
 export function replayTranscript(this: ExtensionHost, id: string): void {
@@ -341,7 +349,7 @@ export async function editMessage(this: ExtensionHost, sessionId: string, entryI
   const retainedAgents = Object.fromEntries(retained.flatMap(entry => entry.kind === 'subagent' && agents[entry.agentId] ? [[entry.agentId, agents[entry.agentId]]] : []));
   this.sidebar.postMessage({ type: 'timelineState', sessionId, timeline: retained, subagents: retainedAgents });
   await this.saveSession(chat.record);
-  await this.saveTranscripts();
+  await this.saveTranscripts([sessionId]);
   await this.sendPrompt(text);
 }
 

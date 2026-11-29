@@ -1,6 +1,7 @@
 /** JSON-persisted mementos, secrets and settings for the Electron shim. */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter } from './events';
 
@@ -54,7 +55,10 @@ export function readJson<T>(path: string, fallback: T): T {
 export class JsonMemento {
   private values: Record<string, unknown>;
   private writeTimer?: NodeJS.Timeout;
-  private pending?: Promise<void>;
+  /** The write waiting to start; updates that arrive before it starts share it. */
+  private queued?: Promise<void>;
+  /** The last write, so the next one starts only after it ends and two never overlap. */
+  private tail: Promise<void> = Promise.resolve();
 
   public constructor(private readonly path: string) {
     this.values = readJson<Record<string, unknown>>(path, {});
@@ -84,6 +88,11 @@ export class JsonMemento {
     return { ...this.values };
   }
 
+  /** Folder for this project's per-chat files, next to the state file (`<hash>-chats`). */
+  public get chatsFolder(): string {
+    return this.path.replace(/\.json$/, '') + '-chats';
+  }
+
   public flush(): Promise<void> {
     if (this.writeTimer) {
       clearTimeout(this.writeTimer);
@@ -91,22 +100,39 @@ export class JsonMemento {
     }
     const soon = this.soon;
     this.soon = undefined;
-    if (!this.pending) {
-      this.pending = Promise.resolve().then(() => {
-        this.pending = undefined;
-        // Compact: chat timelines make this file large, and indenting it costs main-thread time on every write.
-        writeJson(this.path, this.values, false);
-      });
-    }
-    if (soon) this.pending.then(soon.resolve, soon.reject);
-    return this.pending;
+    const done = this.persist();
+    if (soon) done.then(soon.resolve, soon.reject);
+    return done;
+  }
+
+  /**
+   * Writes asynchronously, one write at a time. A call made while a write runs queues exactly one more write that
+   * starts after it and serializes the values as they are then, so the returned promise covers the caller's update.
+   */
+  private persist(): Promise<void> {
+    if (this.queued) return this.queued;
+    const run = this.tail.then(() => {
+      this.queued = undefined;
+      // Compact: chat metadata can still be large, and indenting costs main-thread time on every write.
+      return this.writeFile(`${JSON.stringify(this.values)}\n`);
+    });
+    this.queued = run;
+    this.tail = run.catch(() => undefined);
+    return run;
+  }
+
+  private async writeFile(text: string): Promise<void> {
+    await mkdir(join(this.path, '..'), { recursive: true });
+    const temporary = `${this.path}.${process.pid}.tmp`;
+    await writeFile(temporary, text, 'utf8');
+    await rename(temporary, this.path);
   }
 
   private soon?: { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void };
 
   /**
-   * Coalesces updates into at most one write per 250 ms. The write is synchronous on the engine's (Electron main)
-   * thread, so writing on every update stalled the UI while an agent streamed.
+   * Coalesces updates into at most one write per 250 ms. Writes are asynchronous so they never block the engine's
+   * (Electron main) thread while an agent streams.
    */
   private flushSoon(): Promise<void> {
     if (!this.soon) {

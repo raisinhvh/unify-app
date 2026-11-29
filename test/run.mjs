@@ -25,6 +25,8 @@ await import('./handoff.test.mjs');
 await import('./batch.test.mjs');
 await import('./memory.test.mjs');
 await import('./chatStorage.test.mjs');
+await import('./chat-store.test.mjs');
+await import('./edit-preview-perf.test.mjs');
 await import('./changeSnapshot.test.mjs');
 await import('./sync-repo.test.mjs');
 await import('./sync-controller.test.mjs');

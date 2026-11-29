@@ -97,12 +97,14 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
   const selected = wasActive ? this.context.workspaceState.update(ACTIVE_SESSION_KEY, remaining[0]?.id) : Promise.resolve();
   if (wasActive) this.active = undefined;
   this.transcripts.delete(id);
+  delete this.timelines?.[id];
+  const filesRemoved = this.chatStore?.delete(id);
   this.sidebar.postMessage({ type: 'sessionDeleted', sessionId: id });
   this.refreshSessions();
   if (wasActive && remaining.length) await this.continueChat(remaining[0].id);
   else if (wasActive) { this.syncActiveView(); }
-  await Promise.all([saved, selected, unloaded]);
-  await this.saveTranscripts();
+  await Promise.all([saved, selected, unloaded, filesRemoved]);
+  await this.saveTranscripts([]);
   // An in-flight creation must finish disposing its watcher before its files
   // are removed; otherwise copying and recursive deletion can race.
   await this.chatLoads.get(id)?.catch(() => undefined);

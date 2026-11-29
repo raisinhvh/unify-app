@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { ChatStore } from './host/chatStore';
 import * as vscode from 'vscode';
 import { AccountRegistry, ModelEntry, ModelRegistry } from './accounts';
 import { AccountUsageService } from './accounts/usageService';
@@ -108,7 +109,8 @@ class ExtensionHost implements vscode.Disposable {
   /** ACP sessions created in this window that have not had a prompt yet, so their first context report measures the baseline. */
   readonly freshSessions = new Set<string>();
   readonly timelines: Record<string, SavedTimeline>;
-  timelineTimer?: NodeJS.Timeout;
+  /** Per-chat timeline and transcript files; only chats that changed are written. */
+  readonly chatStore: ChatStore;
   cursorModels: ModelEntry[];
   cursorAccount: CursorAccountState = { connected: false, label: 'Not connected' };
   fileSummaries?: FileSummaries;
@@ -145,7 +147,6 @@ class ExtensionHost implements vscode.Disposable {
     this.oauthAccounts = new OAuthCliAccounts(context);
     this.models = new ModelRegistry(context, this.accounts);
     this.cursorModels = context.workspaceState.get<ModelEntry[]>(CURSOR_MODELS_KEY, []);
-    for (const [id, items] of Object.entries(context.workspaceState.get<Record<string, TranscriptItem[]>>(TRANSCRIPTS_KEY, {}))) this.transcripts.set(id, items);
     const savedModel = context.workspaceState.get<string>(SELECTED_MODEL_KEY);
     // A saved pick that was since renamed, removed or turned off falls back to the first enabled model.
     this.selectedModel = savedModel && (savedModel === SMART_AUTO || this.models.list(true).some(model => model.name === savedModel))
@@ -153,7 +154,17 @@ class ExtensionHost implements vscode.Disposable {
     this.modelChoices = context.workspaceState.get<Record<string, ModelChoice>>(MODEL_CHOICES_KEY, {});
     const savedApproval = context.workspaceState.get<ApprovalMode>(APPROVAL_KEY);
     this.approvalMode = parseApprovalMode(savedApproval ?? '') ?? 'ask';
-    this.timelines = context.workspaceState.get<Record<string, SavedTimeline>>(TIMELINES_KEY, {});
+    const chatsFolder = (context.workspaceState as { chatsFolder?: string }).chatsFolder ?? join(context.globalStorageUri.fsPath, 'chats');
+    this.chatStore = new ChatStore(chatsFolder, {
+      timeline: id => this.timelines[id],
+      transcript: id => this.transcripts.get(id),
+    });
+    // Older versions kept every chat in two workspaceState keys; move them to per-chat files once.
+    void this.chatStore.migrateLegacy(context.workspaceState, { timelines: TIMELINES_KEY, transcripts: TRANSCRIPTS_KEY })
+      .catch(error => this.output.appendLine(`Chat history migration failed: ${String(error)}`));
+    const savedChats = this.chatStore.loadAll();
+    this.timelines = savedChats.timelines;
+    for (const [id, items] of savedChats.transcripts) this.transcripts.set(id, items);
     for (const saved of Object.values(this.timelines)) for (const item of saved.timeline) if (item.kind === 'question' && item.status === 'pending') item.status = 'skipped';
     this.toolpacks = new ToolpackRegistry({
       dir: join(context.globalStorageUri.fsPath, 'toolpacks'),
@@ -169,10 +180,8 @@ class ExtensionHost implements vscode.Disposable {
     this.sidebar = new UnifySidebarProvider(context.extensionUri, message => this.onSidebarMessage(message), (id, timeline, subagents) => {
       if (this.deletedSessions.has(id)) return;
       this.timelines[id] = { timeline, subagents };
-      if (!this.timelineTimer) this.timelineTimer = setTimeout(() => {
-        this.timelineTimer = undefined;
-        void this.context.workspaceState.update(TIMELINES_KEY, this.timelines);
-      }, 1500); // Streaming changes the timeline constantly; dispose and shutdown flush the rest.
+      // Streaming changes the timeline constantly: only this chat's file is written, debounced; dispose and shutdown flush the rest.
+      this.chatStore.schedule(id, ['timeline']);
     }, vscode.Uri.joinPath(context.globalStorageUri, 'media'));
     this.sync = new ConfigSync(context, {
       roots: () => ({ ...this.instructionRoots(), memory: this.memorySettings().global }),
@@ -286,8 +295,8 @@ class ExtensionHost implements vscode.Disposable {
   get running(): boolean { return !!this.chat?.running; }
 
   public dispose(): Promise<void> {
-    if (this.timelineTimer) clearTimeout(this.timelineTimer);
-    const saved = this.context.workspaceState.update(TIMELINES_KEY, this.timelines);
+    // Writes only the chats changed since their last save, then any workspaceState update still waiting on its timer.
+    const saved = Promise.all([this.chatStore.flush(), (this.context.workspaceState as { flush?: () => Promise<void> }).flush?.()]);
     for (const chat of this.chats.values()) { if (chat.ping) chat.cli.cancel(); chat.review.dispose(); chat.mirror.dispose(); agentBus.unregister(chat.record.id); unbindChatAgentOwner(chat.ownerId); }
     for (const disposable of this.disposables) disposable.dispose();
     // Local servers are separate processes: stop them (in parallel, inside the manager) before the app exits.

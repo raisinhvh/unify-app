@@ -7,7 +7,7 @@ import { getUnifyFeature } from '../unify/settings';
 import { ShutdownActivity } from '../unify/power';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord } from './types';
-import { SELECTED_MODEL_KEY, ACTIVE_SESSION_KEY, MODEL_CHOICES_KEY, TIMELINES_KEY } from './constants';
+import { SELECTED_MODEL_KEY, ACTIVE_SESSION_KEY, MODEL_CHOICES_KEY } from './constants';
 import { isCliProvider, runtimeLabel } from './helpers';
 
 export function ensureNode(this: ExtensionHost): Promise<string> {
@@ -76,7 +76,7 @@ export function shutdownActivity(this: ExtensionHost): ShutdownActivity {
 export async function saveAllState(this: ExtensionHost): Promise<void> {
   for (const chat of this.chats.values()) await this.saveSession(chat.record, this.active?.id === chat.record.id);
   await this.saveTranscripts();
-  await this.context.workspaceState.update(TIMELINES_KEY, this.timelines);
+  await this.chatStore?.flush();
 }
 
 export function registerCommands(this: ExtensionHost): void {

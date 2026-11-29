@@ -12,6 +12,33 @@ import {
 
 export type SidebarMessageHandler = (message: SidebarWebviewMessage) => void | Promise<void>;
 
+/** Id -> position of a timeline's entries, extended as the timeline grows and checked on every hit. */
+interface TimelineIndex {
+  positions: Map<string, number>;
+  indexedLength: number;
+}
+
+const timelineIndexes = new WeakMap<SidebarTimelineItem[], TimelineIndex>();
+
+/** Position of the entry with this id, or -1. A repeated lookup costs only the entries added since the last one. */
+function timelineIndexOf(timeline: SidebarTimelineItem[], id: string): number {
+  let index = timelineIndexes.get(timeline);
+  if (!index || index.indexedLength > timeline.length) {
+    index = { positions: new Map(), indexedLength: 0 };
+    timelineIndexes.set(timeline, index);
+  }
+  for (; index.indexedLength < timeline.length; index.indexedLength += 1) {
+    index.positions.set(timeline[index.indexedLength].id, index.indexedLength);
+  }
+  const position = index.positions.get(id);
+  if (position !== undefined && timeline[position]?.id === id) return position;
+  if (position === undefined) return -1;
+  // The timeline was edited behind the index (an entry removed or moved): rebuild once.
+  index.positions.clear();
+  index.indexedLength = 0;
+  return timelineIndexOf(timeline, id);
+}
+
 /** A tool (and its batch calls) still running when the turn ended: cancelled if you stopped it, otherwise done. */
 function settleTool(tool: SidebarToolEvent, cancelled: boolean): SidebarToolEvent {
   const children = tool.children?.some(child => child.state === 'running')
@@ -193,16 +220,30 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         break;
       }
       case 'toolEvent': {
-        const previous = this.state.tools.find(t => t.id === message.event.id);
+        const tools = this.state.tools;
+        let previousIndex = -1;
+        // The event being updated is nearly always among the newest: scan from the end.
+        for (let index = tools.length - 1; index >= 0; index -= 1) {
+          if (tools[index].id === message.event.id) {
+            previousIndex = index;
+            break;
+          }
+        }
+        const previous = previousIndex >= 0 ? tools[previousIndex] : undefined;
         const event = { ...previous, ...message.event };
         if (event.title === 'Tool' && previous?.title) event.title = previous.title;
         if (!event.detail && previous?.detail) event.detail = previous.detail;
-        this.state.tools = this.state.tools.filter(t => t.id !== event.id).concat(event);
+        // Updated in place and moved to the end; this array is only ever read through the state, never shared.
+        if (previousIndex === tools.length - 1) tools[previousIndex] = event;
+        else {
+          if (previousIndex >= 0) tools.splice(previousIndex, 1);
+          tools.push(event);
+        }
         const sessionId = message.sessionId || this.state.activeSessionId;
         if (sessionId && event.kind !== 'subagent') {
           const timeline = this.state.timeline[sessionId] ||= [];
           const id = message.entryId || `tool:${event.id}`;
-          const entry = timeline.find(item => item.id === id);
+          const entry = timeline[timelineIndexOf(timeline, id)];
           if (entry?.kind === 'tool') entry.event = event;
           else timeline.push({ id, kind: 'tool', event });
         }
@@ -225,7 +266,13 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         if (message.text || message.media?.length || message.tool?.edit || message.tool?.state) {
           const id = message.messageId || `message:${agent.messages.length}`;
           const text = message.text || '';
-          const entry = agent.messages.find(item => item.id === id);
+          let entry: (typeof agent.messages)[number] | undefined;
+          for (let index = agent.messages.length - 1; index >= 0; index -= 1) {
+            if (agent.messages[index].id === id) {
+              entry = agent.messages[index];
+              break;
+            }
+          }
           if (entry) {
             entry.text += text;
             // Live edit preview: later events for the same call carry the grown diff and the final state.
@@ -250,7 +297,9 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
           }
         }
         const timeline = this.state.timeline[message.sessionId] ||= [];
-        if (!timeline.some(item => item.kind === 'subagent' && item.agentId === message.agentId)) timeline.push({ id: `subagent:${message.agentId}`, kind: 'subagent', agentId: message.agentId });
+        const subagentId = `subagent:${message.agentId}`;
+        const known = timeline[timelineIndexOf(timeline, subagentId)];
+        if (known?.kind !== 'subagent') timeline.push({ id: `subagent:${message.agentId}`, kind: 'subagent', agentId: message.agentId });
         break;
       }
       case 'approvalRequest':

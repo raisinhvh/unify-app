@@ -21,7 +21,7 @@
  * LiveEditDetail is the one-line version in a subagent's row in the parent chat: the row's detail text fades
  * into an inline code chip of the last line the subagent's current edit wrote (green added, red removed).
  */
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type JSX } from 'solid-js';
 import { Icon, Loader, actionLabel, actionLoader, toolAction, tooltip } from '../../components';
 import { post } from '../../bridge';
 import { Collapse, driveSpring, useSpring } from '../../motion';
@@ -47,6 +47,8 @@ const streamingRows = 8;
 const settledRows = 4;
 /** A finished diff this short shows whole, without a "Show more" button. */
 const wholeDiffRows = 6;
+/** Lines mounted with the animated treatment; longer diffs mount the rest plain, on demand. */
+const animatedRowsLimit = 60;
 
 type DiffRowKind = SidebarEditLine['kind'] | 'gap';
 
@@ -125,11 +127,38 @@ function lineNumber(line: SidebarEditLine): number | undefined {
   return line.kind === 'removed' ? line.oldLine : line.newLine ?? line.oldLine;
 }
 
+/** Cache key for one row: rewritten only when the row's content or flags change. */
+function diffRowCacheKey(row: DiffRow): string {
+  return `${row.key}\u0000${row.number ?? ''}\u0000${row.firstChange ? 1 : 0}${row.tail ? 1 : 0}\u0000${row.text}`;
+}
+
+/** Reuse unchanged row objects so a streaming chunk does not rebuild (and re-key) every line. */
+function reuseRows(rows: DiffRow[], cache: Map<string, DiffRow> | undefined): DiffRow[] {
+  if (!cache) return rows;
+  const kept: DiffRow[] = [];
+  const used = new Set<string>();
+  for (const row of rows) {
+    const key = diffRowCacheKey(row);
+    used.add(key);
+    const cached = cache.get(key);
+    if (cached) {
+      kept.push(cached);
+    } else {
+      cache.set(key, row);
+      kept.push(row);
+    }
+  }
+  for (const key of cache.keys()) {
+    if (!used.has(key)) cache.delete(key);
+  }
+  return kept;
+}
+
 /**
  * Display rows with stable keys (kind + line numbers, so a context line that turns into a removed line leaves and
  * the removed one joins) and a ⋯ gap row wherever the line numbers jump.
  */
-function diffRows(edit: SidebarEditPreview): DiffRow[] {
+function diffRows(edit: SidebarEditPreview, cache?: Map<string, DiffRow>): DiffRow[] {
   const rows: DiffRow[] = [];
   const seen = new Map<string, number>();
   let lastOld: number | undefined;
@@ -165,9 +194,10 @@ function diffRows(edit: SidebarEditPreview): DiffRow[] {
     }
   }
   if (edit.streaming && rows.length) {
-    rows[rows.length - 1].tail = true;
+    const last = rows.length - 1;
+    rows[last] = { ...rows[last], tail: true };
   }
-  return rows;
+  return reuseRows(rows, cache);
 }
 
 function gutterWidth(rows: DiffRow[]): number {
@@ -258,7 +288,8 @@ function EditFile(props: { tool: EditTool }): JSX.Element {
 export function EditRow(props: { id: string; tool: EditTool }): JSX.Element {
   const elapsed = createElapsed(() => props.id, () => props.tool.state);
   const edit = () => props.tool.edit;
-  const rows = createMemo(() => (edit() ? diffRows(edit()!) : []));
+  const rowCache = new Map<string, DiffRow>();
+  const rows = createMemo(() => (edit() ? diffRows(edit()!, rowCache) : []));
   const failed = () => props.tool.state === 'error';
   const error = () => edit()?.error || (failed() ? props.tool.detail : undefined);
   // Rows first seen running reveal their diff; rows from history show it in place.
@@ -308,6 +339,43 @@ export function EditRow(props: { id: string; tool: EditTool }): JSX.Element {
   );
 }
 
+/** One line's content: shared by the animated rows and the plain rows a long diff mounts on demand. */
+function DiffLineText(props: { row: DiffRow; animated: boolean }): JSX.Element {
+  return (
+    <span
+      class={`edit-line-inner edit-line-${props.row.kind}`}
+      data-first-change={props.row.firstChange ? '' : undefined}
+    >
+      <Show
+        when={props.row.kind !== 'gap'}
+        fallback={<span class="edit-gap">⋯</span>}
+      >
+        <span class="edit-number">{props.row.number ?? ''}</span>
+        <span class="edit-marker">{marker(props.row.kind)}</span>
+        <span class="edit-code">
+          <Show when={props.animated} fallback={props.row.text}>
+            <StreamText value={props.row.text} />
+          </Show>
+          <Show when={props.animated && props.row.tail}>
+            <Caret phase="typing" />
+          </Show>
+        </span>
+      </Show>
+    </span>
+  );
+}
+
+/** A row mounted after "Show more": same classes, no per-line animation components. */
+function StaticDiffRow(props: { row: DiffRow }): JSX.Element {
+  return (
+    <div class="organic-line edit-line">
+      <span class="organic-line-text">
+        <DiffLineText row={props.row} animated={false} />
+      </span>
+    </div>
+  );
+}
+
 /**
  * The diff window. Its height and the content's offset are springs: streaming keeps the tail in view, a landed
  * edit settles around its first change, and "Show N more lines" springs it open to every line.
@@ -316,6 +384,7 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
   let viewport!: HTMLDivElement;
   let content!: HTMLDivElement;
   const [expanded, setExpanded] = createSignal(false);
+  const [restMounted, setRestMounted] = createSignal(false);
   const height = useSpring(0, 'reveal', 100);
   const offset = useSpring(0, 'panel', 100);
   let contentHeight = 0;
@@ -342,6 +411,25 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
   const collapsible = () => !props.streaming && props.rows.length > wholeDiffRows;
   const hiddenCount = () => props.rows.filter(row => row.kind !== 'gap').length - settledRows;
 
+  // Long diffs mount a bounded window. While streaming that window is the tail (so the caret and newest lines stay
+  // live); once it lands, the first window stays animated and the rest mounts as plain rows on demand.
+  const capped = () => props.rows.length > animatedRowsLimit;
+  const animatedRows = createMemo(() => {
+    const rows = props.rows;
+    if (rows.length <= animatedRowsLimit) return rows;
+    return props.streaming ? rows.slice(rows.length - animatedRowsLimit) : rows.slice(0, animatedRowsLimit);
+  });
+  const restRows = createMemo(() => {
+    if (!capped() || props.streaming) return [];
+    return props.rows.slice(animatedRowsLimit);
+  });
+  const renderedCount = () => animatedRows().length + (restMounted() ? restRows().length : 0);
+
+  const toggleExpanded = () => {
+    if (capped() && !expanded()) setRestMounted(true);
+    setExpanded(!expanded());
+  };
+
   /** Top of the settled window: one line above the first change. */
   const settledOffset = (): number => {
     const first = props.rows.findIndex(row => row.firstChange);
@@ -355,7 +443,7 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
    */
   const layout = () => {
     if (!viewport || !content) return;
-    contentHeight = props.rows.length * lineHeight;
+    contentHeight = renderedCount() * lineHeight;
     let targetHeight: number;
     let targetOffset: number;
     if (expanded() && !props.streaming) {
@@ -381,7 +469,7 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
     driveSpring(offset, targetOffset, props.streaming ? 'reveal' : 'panel');
   };
 
-  createEffect(on(() => [props.rows, props.streaming, expanded()], () => queueMicrotask(layout)));
+  createEffect(on(() => [props.rows, props.streaming, expanded(), restMounted()], () => queueMicrotask(layout)));
 
   onMount(layout);
 
@@ -390,33 +478,19 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
       <div ref={viewport} class="edit-viewport type-mono">
         <div ref={content} class="edit-lines-content" style={{ '--edit-gutter': `${gutterWidth(props.rows)}ch` }}>
           <EditedLines
-            each={props.rows}
+            each={animatedRows()}
             key={row => row.key}
             class="edit-lines"
             lineClass="edit-line"
             caretColor={props.streaming ? 'transparent' : undefined}
           >
-            {row => (
-              <span
-                class={`edit-line-inner edit-line-${row().kind}`}
-                data-first-change={row().firstChange ? '' : undefined}
-              >
-                <Show
-                  when={row().kind !== 'gap'}
-                  fallback={<span class="edit-gap">⋯</span>}
-                >
-                  <span class="edit-number">{row().number ?? ''}</span>
-                  <span class="edit-marker">{marker(row().kind)}</span>
-                  <span class="edit-code">
-                    <StreamText value={row().text} />
-                    <Show when={row().tail}>
-                      <Caret phase="typing" />
-                    </Show>
-                  </span>
-                </Show>
-              </span>
-            )}
+            {row => <DiffLineText row={row()} animated />}
           </EditedLines>
+          <Show when={restMounted()}>
+            <For each={restRows()}>
+              {row => <StaticDiffRow row={row} />}
+            </For>
+          </Show>
         </div>
       </div>
       <Show when={collapsible() && hiddenCount() > 0}>
@@ -424,7 +498,7 @@ function EditDiff(props: { rows: DiffRow[]; streaming: boolean; failed: boolean;
           type="button"
           class="edit-more"
           aria-expanded={expanded()}
-          onClick={() => setExpanded(!expanded())}
+          onClick={toggleExpanded}
         >
           {expanded() ? 'Show fewer lines' : `Show ${hiddenCount()} more ${hiddenCount() === 1 ? 'line' : 'lines'}`}
         </button>
