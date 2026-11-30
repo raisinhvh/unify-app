@@ -113,8 +113,8 @@ export async function guarded(this: ExtensionHost, action: () => Promise<void> |
 export async function afterActivate(this: ExtensionHost, record: SessionRecord, idle: boolean): Promise<void> {
   this.postJob(record);
   this.replayTranscript(record.id);
-  const auto = !!record.smartAuto && this.smartAutoReady();
-  this.selectedModel = auto ? SMART_AUTO : record.modelName;
+  const auto = (record.selectedModelName === SMART_AUTO || (!record.selectedModelName && !!record.smartAuto)) && this.smartAutoReady();
+  this.selectedModel = auto ? SMART_AUTO : record.selectedModelName || record.modelName;
   // Smart Auto's picks are not the user's own speed and effort choices for that model.
   const selected = auto ? undefined : this.availableModel(record.modelName);
   if (selected) {

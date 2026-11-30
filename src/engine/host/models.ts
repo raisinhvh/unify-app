@@ -321,17 +321,21 @@ export async function pickModel(this: ExtensionHost): Promise<void> {
   if (pick) await this.selectModel(pick.name);
 }
 
-export async function selectModel(this: ExtensionHost, name: string): Promise<void> {
+export async function selectModel(this: ExtensionHost, name: string, chatId?: string): Promise<void> {
   if (name === SMART_AUTO) {
     if (!this.smartAutoReady()) throw new Error('Smart Auto needs a decider model and at least one ranked model. Set them in Customize.');
-    this.selectedModel = name;
-    await this.context.workspaceState.update(SELECTED_MODEL_KEY, name);
-    this.refreshModels();
+  } else {
+    const model = this.availableModel(name);
+    if (!model || !model.enabled) throw new Error(`Model '${name}' is unavailable.`);
+    if (!this.isUsable(model)) throw this.missingAccountError(model);
+  }
+  if (chatId) {
+    const record = this.chats.get(chatId)?.record ?? this.sessions().find(item => item.id === chatId);
+    if (!record) throw new Error('Chat not found.');
+    record.selectedModelName = name;
+    await this.saveSession(record, false);
     return;
   }
-  const model = this.availableModel(name);
-  if (!model || !model.enabled) throw new Error(`Model '${name}' is unavailable.`);
-  if (!this.isUsable(model)) throw this.missingAccountError(model);
   this.selectedModel = name;
   await this.context.workspaceState.update(SELECTED_MODEL_KEY, name);
   this.refreshModels(); await this.refreshAccount();

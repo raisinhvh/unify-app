@@ -9,6 +9,7 @@ import type { InternalToolPlaces } from '../unify/internalRows';
 import { partsDir } from '../runtime/transcriptParts';
 import { removeChatStorage } from '../runtime/chatStorage';
 import { unifyHome } from '../unify/settings';
+import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, Chat } from './types';
 import { SESSIONS_KEY, MAX_CHATS_PER_PROJECT, ACTIVE_SESSION_KEY } from './constants';
 
@@ -128,7 +129,7 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
 export function refreshSessions(this: ExtensionHost): void {
   this.sidebar.postMessage({
     type: 'sessionState',
-    sessions: this.sessions().map(item => ({ id: item.id, name: item.name, icon: item.icon, project: item.noFolder ? undefined : item.project || this.currentProject(), updatedAt: item.updatedAt, contextTokens: item.contextTokens, explorerTokens: item.explorerTokens })),
+    sessions: this.sessions().map(item => ({ id: item.id, name: item.name, icon: item.icon, modelName: item.selectedModelName || item.modelName, smartAuto: item.selectedModelName === SMART_AUTO || (!item.selectedModelName && item.smartAuto), project: item.noFolder ? undefined : item.project || this.currentProject(), updatedAt: item.updatedAt, contextTokens: item.contextTokens, explorerTokens: item.explorerTokens })),
     activeSessionId: this.active?.id || this.context.workspaceState.get<string>(ACTIVE_SESSION_KEY),
   });
 }

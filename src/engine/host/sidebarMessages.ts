@@ -187,7 +187,7 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         }
         break;
       }
-      case 'selectModel': await this.selectModel(message.modelId); break;
+      case 'selectModel': await this.selectModel(message.modelId, message.chatId); break;
       case 'selectSpeed': await this.selectChoice('speed', message.value); break;
       case 'selectEffort': await this.selectChoice('effort', message.value); break;
       case 'saveSubagent': await this.saveSubagent(message); break;

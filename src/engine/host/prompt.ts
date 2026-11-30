@@ -150,20 +150,23 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
   if (!displayed) { echo(); displayMedia(); }
   const active = this.active;
   const picking = !fromQueue && (active?.id === target.record.id || options.chatId === target.record.id);
+  const pickedName = target.record.selectedModelName || (target.record.smartAuto ? SMART_AUTO : target.record.modelName);
   // Smart Auto picks the model for messages the user sent, not for job steps or Unify's own prompts.
-  const autoChat = picking ? this.selectedModel === SMART_AUTO : !!target.record.smartAuto;
+  const autoChat = picking ? pickedName === SMART_AUTO : !!target.record.smartAuto;
   const auto = autoChat && !options.job && !options.internal;
-  if (active && picking && !autoChat) {
-    target.record.smartAuto = undefined;
-    const selected = this.availableModel(this.selectedModel);
+  if (picking && !autoChat) {
+    const selected = this.availableModel(pickedName);
     const effective = selected && this.effectiveModel(selected);
     const effort = this.choiceFor(selected).effort;
     const account = selected && (isOAuthProvider(selected.provider) ? accountForModel(this.oauthAccounts, selected) : accountForModel(this.accounts, selected));
     // Claude and Codex accounts form one pool per provider, so a chat that failed over to another account stays on it.
-    const pooled = !!effective && isOAuthProvider(effective.provider) && this.oauthAccounts.get(active.accountId)?.provider === effective.provider;
-    if (effective && (active.provider !== effective.provider || active.backend !== effective.backend || active.effort !== effort ||
-      (effective.provider !== 'cursor-acp' && account && active.accountId !== account.id && !pooled))) await this.switchModel(target);
+    const pooled = !!effective && isOAuthProvider(effective.provider) && this.oauthAccounts.get(target.record.accountId)?.provider === effective.provider;
+    if (effective && (target.record.provider !== effective.provider || target.record.backend !== effective.backend || target.record.effort !== effort ||
+      (effective.provider !== 'cursor-acp' && account && target.record.accountId !== account.id && !pooled))) await this.switchModel(target, effective, effort);
+    target.record.smartAuto = undefined;
+    target.record.selectedModelName = undefined;
   }
+  if (picking && autoChat) { target.record.smartAuto = true; target.record.selectedModelName = undefined; }
   const chat = target;
   const record = chat.record;
   const imageAttachments = attachments.filter(file => !!IMAGE_TYPES[file.mimeType]);

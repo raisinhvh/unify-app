@@ -39,8 +39,9 @@ export type SidebarWebviewMessage = SidebarWebviewPayload & { chatId?: string };
 - Chat-scoped messages, all honouring `chatId`: `sendPrompt`, `cancel`, `applyAll`, `rejectAll`, `applyDiff`,
   `openDiff`, `rejectDiff`, `reviewAll`, `openFile`, `unqueue`, `editMessage`, `selectSession`, `deleteSession`,
   `renameSession`.
-- Global engine settings, where `chatId` is ignored: `selectModel`, `selectSpeed`, `selectEffort` (the selected
-  model, speed and effort are application-wide, exactly as in DSH), plus every account/provider/settings message.
+- `selectModel` with `chatId` saves a per-chat pending model and switches that chat's runtime on its next message;
+  without `chatId` it sets the default for new chats. `selectSpeed` and `selectEffort` remain global choices.
+  Account/provider/settings messages are global.
 - A prompt for a non-active chat runs that chat's runtime without changing which tab is active.
 - Engine -> UI messages that concern a chat keep carrying `sessionId` (timeline, run state, approvals, questions,
   diffs). The only new chat-keyed host messages are `agentMessage` (uses `chatId`) and `agentRoster` (all chats).

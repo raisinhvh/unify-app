@@ -25,14 +25,16 @@ export function modelOptions(): SelectOption[] {
 }
 
 /** The model the picker shows: Smart Auto, the selected model, or the first enabled one. */
-export function selectedModelValue(): string | undefined {
-  if (smartAutoReady() && viewState.selectedModelId === smartAutoId) return smartAutoId;
+export function selectedModelValue(chatId?: string): string | undefined {
+  const session = chatId ? viewState.sessions.find(item => item.id === chatId) : undefined;
+  const selected = session ? (session.smartAuto ? smartAutoId : session.modelName) : viewState.selectedModelId;
+  if (smartAutoReady() && selected === smartAutoId) return smartAutoId;
   const models = viewState.models.filter(item => item.enabled !== false);
-  return (models.find(item => item.id === viewState.selectedModelId) || models[0])?.id;
+  return (models.find(item => item.id === selected) || models[0])?.id;
 }
 
-export function selectedModelLabel(): string {
-  const value = selectedModelValue();
+export function selectedModelLabel(chatId?: string): string {
+  const value = selectedModelValue(chatId);
   if (value === smartAutoId) return smartAutoId;
   return viewState.models.find(item => item.id === value)?.name || 'Choose model';
 }

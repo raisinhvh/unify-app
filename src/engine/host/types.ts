@@ -29,6 +29,8 @@ export interface SessionRecord {
   /** Workspace folder the chat was created in; chats are grouped by it in the rail. */
   project?: SidebarProject;
   modelName: string;
+  /** Picker selection waiting for the next user message to switch this chat's runtime. */
+  selectedModelName?: string;
   provider: string;
   backend: string;
   accountId: string;

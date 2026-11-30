@@ -274,6 +274,8 @@ export interface SidebarQuestion {
 export interface SidebarSession {
   id: string;
   name: string;
+  modelName?: string;
+  smartAuto?: boolean;
   /** Workspace folder the chat belongs to; chats are grouped by it in the rail. */
   project?: SidebarProject;
   /** Material Symbols icon name the activity rail shows for this chat. */

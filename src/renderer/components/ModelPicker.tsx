@@ -105,7 +105,7 @@ export function ModelPicker(props: ModelPickerProps): JSX.Element {
   const boundToChat = () => !props.onChange;
   const offersSmartAuto = () => props.smartAuto ?? true;
 
-  const value = (): string | undefined => (boundToChat() ? selectedModelValue() : props.value);
+  const value = (): string | undefined => (boundToChat() ? selectedModelValue(props.chatId) : props.value);
 
   /** Every pickable model as a search candidate, in modelOptions order. */
   const candidates = createMemo<Candidate[]>(() => {

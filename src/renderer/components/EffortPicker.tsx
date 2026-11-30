@@ -58,9 +58,10 @@ export function EffortPicker(props: EffortPickerProps): JSX.Element {
   const [highlightKey, setHighlightKey] = createSignal<string>();
   const [anchor, setAnchor] = createSignal<HTMLButtonElement>();
 
-  const smartAutoPicked = () => selectedModelValue() === smartAutoId;
-  const efforts = () => (smartAutoPicked() ? [] : effortOptions());
-  const speeds = () => (smartAutoPicked() ? [] : speedOptions());
+  const model = () => selectedModelValue(props.chatId);
+  const smartAutoPicked = () => model() === smartAutoId;
+  const efforts = () => (smartAutoPicked() ? [] : effortOptions(model()));
+  const speeds = () => (smartAutoPicked() ? [] : speedOptions(model()));
   const visible = () => efforts().length > 0 || speeds().length > 0;
 
   const effortValue = () => {
