@@ -139,6 +139,26 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
 }
 
 /**
+ * Per-file queue for edit_range. Each edit reads, splices and writes the whole file, so two edits to one
+ * file that overlap in time would both read the original and the later write would silently drop the
+ * earlier edit (this happens when a batch runs several edit_range calls on one file in parallel).
+ * Chaining them per real path makes each edit see the previous one's result.
+ */
+const rangeEditQueues = new Map<string, Promise<unknown>>();
+
+async function withFileQueue<T>(realPath: string, work: () => Promise<T>): Promise<T> {
+  const key = process.platform === 'win32' ? realPath.toLowerCase() : realPath;
+  const previous = rangeEditQueues.get(key) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(work);
+  rangeEditQueues.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (rangeEditQueues.get(key) === current) rangeEditQueues.delete(key);
+  }
+}
+
+/**
  * edit_range runs in this engine rather than in the MCP child, so it obeys the same review, read-only,
  * lock and realpath containment rules as a native edit tool. Subagents are confined to their files.
  */
@@ -176,24 +196,30 @@ export async function editRange(this: ExtensionHost, chat: Chat, owner: string, 
   const conflict = this.lockConflict(chat, rel, owner);
   if (conflict) return fail(`"${rel}" is locked by subagent "${conflict.label}" until it finishes.`);
   this.recordAgentKnowledgeVersion(chat, rel, run ? run.label : chat.record.name);
-  let text: string;
-  try {
-    text = await readFile(realTarget, 'utf8');
-  } catch (error) {
-    return fail(`Could not read ${pathArg}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const result = applyRangeEdit(text, {
-    startLine: Number(args.startLine),
-    endLine: Number(args.endLine),
-    ...(typeof args.expected === 'string' ? { expected: args.expected } : {}),
-    replacement: typeof args.replacement === 'string' ? args.replacement : '',
+  // Read, splice and write under the per-file queue so parallel edits to one file all land.
+  const outcome = await withFileQueue(realTarget, async (): Promise<{ error: string } | { startLine: number; endLine: number }> => {
+    let text: string;
+    try {
+      text = await readFile(realTarget, 'utf8');
+    } catch (error) {
+      return { error: `Could not read ${pathArg}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    const result = applyRangeEdit(text, {
+      startLine: Number(args.startLine),
+      endLine: Number(args.endLine),
+      ...(typeof args.expected === 'string' ? { expected: args.expected } : {}),
+      replacement: typeof args.replacement === 'string' ? args.replacement : '',
+    });
+    if (!result.ok) return { error: result.error };
+    try {
+      await writeFile(realTarget, result.text, 'utf8');
+    } catch (error) {
+      return { error: `Could not write ${pathArg}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    return { startLine: result.startLine, endLine: result.endLine };
   });
-  if (!result.ok) return fail(result.error);
-  try {
-    await writeFile(realTarget, result.text, 'utf8');
-  } catch (error) {
-    return fail(`Could not write ${pathArg}: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  if ('error' in outcome) return fail(outcome.error);
+  const result = outcome;
   run?.changed.add(rel);
   // The mirror scan feeds the review pane, exactly as an edit made by the agent's own tool does.
   await chat.mirror.scan();
