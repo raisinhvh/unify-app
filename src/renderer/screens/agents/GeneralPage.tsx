@@ -97,7 +97,7 @@ export function GeneralPage(): JSX.Element {
     ...modelChoiceRows({
       key: 'agents:summaryModel',
       label: 'Summary model',
-      caption: 'Summarises files the built-in outlines cannot read. Runs in the background.',
+      caption: 'Summarises files the built-in outlines cannot read, and writes /summary compactions.',
       emptyCaption: 'Only needed for languages without a built-in outline.',
       noneLabel: 'None',
       choice: () => viewState.summaryModel,

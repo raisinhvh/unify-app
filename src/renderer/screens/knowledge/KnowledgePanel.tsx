@@ -231,6 +231,56 @@ function SkillRow(props: { item: KnowledgeItem; forceOpen: boolean; motion: Item
   );
 }
 
+interface MemoryFolderNode {
+  name: string;
+  /** Full folder path under the vault ("tools/animation-library"); also its open-state key. */
+  path: string;
+  folders: MemoryFolderNode[];
+  notes: KnowledgeItem[];
+  /** Notes in this folder and every folder under it. */
+  count: number;
+}
+
+/** Memory notes as nested folders, matching the vault on disk. Notes at the vault root go in "notes". */
+function memoryTree(notes: KnowledgeItem[]): MemoryFolderNode[] {
+  const root: MemoryFolderNode = { name: '', path: '', folders: [], notes: [], count: 0 };
+  for (const note of notes) {
+    let node = root;
+    for (const part of (note.folder ?? 'notes').split('/').filter(Boolean)) {
+      let child = node.folders.find(folder => folder.name === part);
+      if (!child) {
+        child = { name: part, path: node.path ? `${node.path}/${part}` : part, folders: [], notes: [], count: 0 };
+        node.folders.push(child);
+      }
+      child.count++;
+      node = child;
+    }
+    node.notes.push(note);
+  }
+  return root.folders;
+}
+
+function MemoryFolder(props: { node: MemoryFolderNode; forceOpen: boolean }): JSX.Element {
+  const key = () => `topic:${props.node.path}`;
+  return (
+    <TreeFolder
+      class="knowledge-folder"
+      icon="folder"
+      label={props.node.name}
+      trailing={String(props.node.count)}
+      open={props.forceOpen || openFolders().includes(key())}
+      onToggle={open => setFolderOpen(key(), open)}
+    >
+      <AnimatedList each={props.node.folders} key={folder => folder.name}>
+        {folder => <MemoryFolder node={folder()} forceOpen={props.forceOpen} />}
+      </AnimatedList>
+      <OrganicList each={props.node.notes} key={item => item.id}>
+        {(item, row) => <ItemRow item={item()} motion={itemMotion(row)} />}
+      </OrganicList>
+    </TreeFolder>
+  );
+}
+
 function DropRow(props: { dragging: boolean; busy: boolean; message?: string; onPick: () => void }): JSX.Element {
   const lift = createSpring(() => (props.dragging ? 1 : 0), 'pop');
   return (
@@ -442,11 +492,7 @@ export function KnowledgePanel(): JSX.Element {
   const rules = createMemo(() => byKind('rule'));
   const skills = createMemo(() => byKind('skill'));
   const notes = createMemo(() => byKind('memory'));
-  const topics = createMemo(() => {
-    const groups = new Map<string, KnowledgeItem[]>();
-    for (const note of notes()) groups.set(note.folder ?? 'notes', [...(groups.get(note.folder ?? 'notes') ?? []), note]);
-    return [...groups].map(([name, items]) => ({ name, items }));
-  });
+  const topics = createMemo(() => memoryTree(notes()));
 
   // Primed once the first items are in (or shortly after mount when there are none yet).
   onMount(() => {
@@ -723,20 +769,7 @@ export function KnowledgePanel(): JSX.Element {
           onToggle={open => setFolderOpen('memory', open)}
         >
           <AnimatedList each={topics()} key={topic => topic.name}>
-            {topic => (
-              <TreeFolder
-                class="knowledge-folder"
-                icon="folder"
-                label={topic().name}
-                trailing={String(topic().items.length)}
-                open={folderOpen(`topic:${topic().name}`)}
-                onToggle={open => setFolderOpen(`topic:${topic().name}`, open)}
-              >
-                <OrganicList each={topic().items} key={item => item.id}>
-                  {(item, row) => <ItemRow item={item()} motion={itemMotion(row)} />}
-                </OrganicList>
-              </TreeFolder>
-            )}
+            {topic => <MemoryFolder node={topic()} forceOpen={forceOpen()} />}
           </AnimatedList>
         </TreeFolder>
 

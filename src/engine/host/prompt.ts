@@ -317,7 +317,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     if (chat.handoffPending) this.postRun(record.id, 'thinking', 'Thinking…');
     if (chat.handoffPending && record.checkpoint) record.resumeNotice = 'checkpoint';
     // The feed marks where the new session starts; the note scrolls away with the conversation.
-    if (chat.handoffPending && record.resumeNotice) {
+    if (chat.handoffPending && record.resumeNotice && record.checkpoint?.source !== 'summary') {
       const notice = RESUME_NOTES[record.resumeNotice];
       this.sidebar.postMessage({ type: 'noteMessage', sessionId: record.id, entryId: `resume:${turnEntryId}`, icon: notice.icon, text: notice.text });
     }

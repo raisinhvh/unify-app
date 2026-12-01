@@ -40,6 +40,7 @@ const builtInCommands: SlashCommand[] = [
   { name: 'permissions', description: 'Show or change the approval mode for this workspace', usage: '/permissions [ask | auto | most | full]' },
   { name: 'schedule', description: 'Send a prompt later, after a delay or at a time', usage: '/schedule <when> <prompt>' },
   { name: 'shutdown', description: 'Shut the PC down once every chat and subagent finishes', usage: '/shutdown' },
+  { name: 'summary', description: 'Compact this chat now: the Summary model condenses it and the next message starts a fresh session', usage: '/summary [focus]' },
 ];
 
 /** Quick "when" picks after "/schedule " (forms the engine's parser accepts), with the time each stands for. */

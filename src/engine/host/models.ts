@@ -25,6 +25,7 @@ export function refreshModels(this: ExtensionHost): void {
       return { id: model.name, name: model.name, provider: model.provider,
         backend: model.backend, enabled: model.enabled, usable: this.providerUsable(model.provider),
         speedOptions: model.speedOptions, effortOptions: model.effortOptions,
+        selectedSpeed: this.choiceFor(model).speed, selectedEffort: this.choiceFor(model).effort,
         ...(typeof contextWindow === 'number' && Number.isFinite(contextWindow) && contextWindow > 0 ? { contextWindow } : {}) };
     }),
     cursorBackends: this.cursorModels.map(model => ({ value: model.backend, name: model.name.replace(/^Cursor /, '') })),
@@ -137,7 +138,9 @@ export function selectedEntry(this: ExtensionHost): ModelEntry | undefined {
 }
 
 export async function refreshAccount(this: ExtensionHost): Promise<void> {
-  const model = this.availableModel(this.selectedModel);
+  // The open chat's model, or the new-chat default when no chat is open.
+  const name = this.active ? this.active.selectedModelName || this.active.modelName : this.selectedModel;
+  const model = this.availableModel(name === SMART_AUTO ? this.active?.modelName || '' : name);
   if (!model) return;
   if (model.provider === 'cursor-acp') {
     this.sidebar.postMessage({ type: 'accountState', provider: 'Cursor', label: this.cursorAccount.connected ? this.cursorAccount.label : 'Connect Cursor account', connected: this.cursorAccount.connected });
@@ -341,8 +344,10 @@ export async function selectModel(this: ExtensionHost, name: string, chatId?: st
   this.refreshModels(); await this.refreshAccount();
 }
 
-export async function selectChoice(this: ExtensionHost, kind: 'speed' | 'effort', value: string): Promise<void> {
-  const model = this.availableModel(this.selectedModel);
+export async function selectChoice(this: ExtensionHost, kind: 'speed' | 'effort', value: string, chatId?: string): Promise<void> {
+  // A chat's picker shows that chat's model, so the choice belongs to it rather than the default for new chats.
+  const record = chatId ? this.chats.get(chatId)?.record ?? this.sessions().find(item => item.id === chatId) : undefined;
+  const model = this.availableModel(record ? record.selectedModelName || record.modelName : this.selectedModel);
   if (!model) throw new Error('Choose a model first.');
   const valid = kind === 'speed'
     ? model.speedOptions?.some(item => item.label === value)

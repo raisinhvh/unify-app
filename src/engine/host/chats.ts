@@ -15,6 +15,7 @@ import { OAuthCliRuntime } from '../runtime/oauthCli';
 import { CodexCliRuntime } from '../runtime/codexCli';
 import { MirrorChange, WorkspaceMirror } from '../runtime/shadow';
 import { partsDir } from '../runtime/transcriptParts';
+import { handoffSummaryPrompt, KEEP_WITH_TOOL } from '../runtime/handoff';
 import { SidebarNameModel, SidebarProject } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
@@ -269,6 +270,52 @@ export async function clearContext(this: ExtensionHost, chatId?: string): Promis
   });
   await this.saveSession(record);
   await this.saveTranscripts([record.id]);
+  this.refreshSessions();
+}
+
+/**
+ * `/summary [focus]`: compacts the chat now. The Summary model from Settings (else the Name model, else the
+ * chat's own model) summarizes every message but the latest exchange; the chat moves to a fresh backend session
+ * and its next message opens with that summary, like a checkpoint. The feed and transcript stay as they are.
+ */
+export async function summarizeChat(this: ExtensionHost, chatId?: string, focus = ''): Promise<void> {
+  const chat = this.chatForMessage(chatId);
+  if (!chat) return;
+  if (chat.running || chat.jobActive) throw new Error('Stop this chat or wait for it to finish before summarizing it.');
+  const record = chat.record;
+  const note = (icon: string, text: string): void => this.sidebar.postMessage({ type: 'noteMessage', sessionId: record.id, entryId: `summary:${Date.now()}`, icon, text });
+  const history = this.transcripts.get(record.id) || [];
+  const older = history.slice(0, -KEEP_WITH_TOOL);
+  if (!older.length) {
+    note('compress', 'Nothing to summarize yet');
+    return;
+  }
+  const summaryModel = this.modelSetting('summaryModel');
+  const nameModel = this.modelSetting('nameModel');
+  const choice = summaryModel.model ? summaryModel : nameModel.model ? nameModel : { model: record.modelName };
+  const length = history.length;
+  this.postRun(record.id, 'tool', 'Compacting context…');
+  let summary: string;
+  try {
+    const prompt = handoffSummaryPrompt(older);
+    const focused = focus ? `${prompt.replace('\n\n', `\nThe user asked the summary to focus on: ${focus}\n\n`)}` : prompt;
+    summary = (await this.runOneShot({ ...choice, model: choice.model! }, chat.mirror.cwd, focused, 300_000)).trim();
+  } finally {
+    this.postRun(record.id, 'idle', '');
+  }
+  if (!summary) throw new Error(`${choice.model} returned an empty summary; the chat was not compacted.`);
+  // A message sent while the summary was written already moved the conversation on.
+  if (chat.running || (this.transcripts.get(record.id) || []).length !== length) {
+    note('compress', 'Summary discarded: the chat changed while it was written');
+    return;
+  }
+  await this.freshBackendSession(chat, '/summary');
+  record.checkpoint = { summary, keepFiles: [], source: 'summary' };
+  record.contextTokens = undefined;
+  record.idleHandoff = undefined;
+  chat.handoffPending = true;
+  note('compress', `Context compacted into a summary by ${choice.model}`);
+  await this.saveSession(record);
   this.refreshSessions();
 }
 

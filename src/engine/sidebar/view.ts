@@ -142,8 +142,8 @@ type SidebarWebviewPayload =
   /** Chats open in workspace panes or pop-out windows; they are never auto-pruned. */
   | { type: 'openChats'; chatIds: string[] }
   | { type: 'selectModel'; modelId: string }
-  | { type: 'selectSpeed'; value: string }
-  | { type: 'selectEffort'; value: string }
+  | { type: 'selectSpeed'; value: string; chatId?: string }
+  | { type: 'selectEffort'; value: string; chatId?: string }
   | { type: 'saveModel'; originalName?: string; name: string; provider: string; backend: string; /** Ignored: models belong to a provider. */ account?: string; speedOptions: { label: string; backend: string }[]; effortOptions: string[] }
   | { type: 'removeModel'; name: string }
   | { type: 'saveSubagent'; originalName?: string; profile: SidebarSubagentProfile }
@@ -316,6 +316,9 @@ export interface SidebarModel {
   enabled?: boolean;
   speedOptions?: { label: string; backend: string }[];
   effortOptions?: string[];
+  /** The user's saved speed and effort for this model. */
+  selectedSpeed?: string;
+  selectedEffort?: string;
   /** Context size in tokens, when the model registry knows it. */
   contextWindow?: number;
 }

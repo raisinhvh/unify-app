@@ -63,6 +63,8 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
           // Arms the one-shot shutdown; the controller answers with shutdownArmed and the chat shows its bar.
           setUnifyFeature('power.shutdownWhenIdle', true);
           this.postUnifyFeatures();
+        } else if (slash?.name === 'summary') {
+          await this.summarizeChat(message.chatId, slash.args);
         } else if (slash?.name === 'clearcontext') {
           await this.clearContext(message.chatId);
           // "/clearcontext <prompt>" starts the fresh session with that prompt.
@@ -188,8 +190,8 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         break;
       }
       case 'selectModel': await this.selectModel(message.modelId, message.chatId); break;
-      case 'selectSpeed': await this.selectChoice('speed', message.value); break;
-      case 'selectEffort': await this.selectChoice('effort', message.value); break;
+      case 'selectSpeed': await this.selectChoice('speed', message.value, message.chatId); break;
+      case 'selectEffort': await this.selectChoice('effort', message.value, message.chatId); break;
       case 'saveSubagent': await this.saveSubagent(message); break;
       case 'removeSubagent': await this.writeSubagents(this.subagentProfiles().filter(item => item.name !== message.name)); break;
       case 'saveModel': await this.saveModel(message); break;

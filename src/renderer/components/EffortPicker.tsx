@@ -62,15 +62,16 @@ export function EffortPicker(props: EffortPickerProps): JSX.Element {
   const smartAutoPicked = () => model() === smartAutoId;
   const efforts = () => (smartAutoPicked() ? [] : effortOptions(model()));
   const speeds = () => (smartAutoPicked() ? [] : speedOptions(model()));
+  const choiceModel = () => viewState.models.find(item => item.id === model());
   const visible = () => efforts().length > 0 || speeds().length > 0;
 
   const effortValue = () => {
-    const effort = viewState.selectedEffort || '';
+    const effort = choiceModel()?.selectedEffort || '';
     return efforts().some(option => option.value === effort) ? effort : '';
   };
 
   const speedValue = () => {
-    const speed = viewState.selectedSpeed;
+    const speed = choiceModel()?.selectedSpeed;
     return speeds().some(option => option.value === speed) ? speed! : speeds()[0]?.value ?? '';
   };
 

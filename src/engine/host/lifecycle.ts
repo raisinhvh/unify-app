@@ -7,7 +7,7 @@ import { getUnifyFeature } from '../unify/settings';
 import { ShutdownActivity } from '../unify/power';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord } from './types';
-import { SELECTED_MODEL_KEY, ACTIVE_SESSION_KEY, MODEL_CHOICES_KEY } from './constants';
+import { ACTIVE_SESSION_KEY, MODEL_CHOICES_KEY } from './constants';
 import { isCliProvider, runtimeLabel } from './helpers';
 
 export function ensureNode(this: ExtensionHost): Promise<string> {
@@ -113,8 +113,8 @@ export async function guarded(this: ExtensionHost, action: () => Promise<void> |
 export async function afterActivate(this: ExtensionHost, record: SessionRecord, idle: boolean): Promise<void> {
   this.postJob(record);
   this.replayTranscript(record.id);
+  // Each chat owns its model; `selectedModel` is only the default for new chats, so opening a chat leaves it alone.
   const auto = (record.selectedModelName === SMART_AUTO || (!record.selectedModelName && !!record.smartAuto)) && this.smartAutoReady();
-  this.selectedModel = auto ? SMART_AUTO : record.selectedModelName || record.modelName;
   // Smart Auto's picks are not the user's own speed and effort choices for that model.
   const selected = auto ? undefined : this.availableModel(record.modelName);
   if (selected) {
@@ -124,10 +124,7 @@ export async function afterActivate(this: ExtensionHost, record: SessionRecord, 
     };
     void this.guarded(async () => { await this.context.workspaceState.update(MODEL_CHOICES_KEY, this.modelChoices); });
   }
-  const saved = Promise.all([
-    this.context.workspaceState.update(SELECTED_MODEL_KEY, this.selectedModel),
-    this.context.workspaceState.update(ACTIVE_SESSION_KEY, record.id),
-  ]);
+  const saved = this.context.workspaceState.update(ACTIVE_SESSION_KEY, record.id);
   this.refreshSessions(); this.refreshModels();
   this.syncActiveView();
   if (idle) this.postRun(record.id, 'idle', 'Ready');

@@ -11,6 +11,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'permissions', description: 'Show or change the approval mode for this workspace', usage: '/permissions [ask | auto | most | full]' },
   { name: 'schedule', description: 'Send a prompt later, at a time or after a delay', usage: SCHEDULE_USAGE },
   { name: 'shutdown', description: 'Shut the PC down once every chat and subagent finishes', usage: '/shutdown' },
+  { name: 'summary', description: 'Compact this chat now: the Summary model condenses it and the next message starts a fresh session', usage: '/summary [focus]' },
 ];
 
 /** Tool result an agent gets when it asks a question while `agents.noQuestions` is on. */

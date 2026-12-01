@@ -28,8 +28,7 @@ export function smartAutoReady(this: ExtensionHost): boolean {
 /** Leaves Smart Auto for a real model once it is turned off or can no longer pick one. */
 export async function dropSmartAuto(this: ExtensionHost): Promise<void> {
   if (this.selectedModel !== SMART_AUTO || this.smartAutoReady()) return;
-  const current = this.active && this.availableModel(this.active.modelName);
-  this.selectedModel = current && this.isUsable(current) ? current.name : this.availableModels().find(model => this.isUsable(model))?.name || '';
+  this.selectedModel = this.availableModels().find(model => this.isUsable(model))?.name || '';
   await this.context.workspaceState.update(SELECTED_MODEL_KEY, this.selectedModel);
   this.refreshModels(); await this.refreshAccount();
 }

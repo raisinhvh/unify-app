@@ -1,6 +1,7 @@
 import { buildHandoff, ChatMessage, HANDOFF_OPENING } from './handoff';
 
-export interface Checkpoint { summary: string; keepFiles: string[] }
+/** `source: 'summary'` marks one written by `/summary`, which already put its note in the feed. */
+export interface Checkpoint { summary: string; keepFiles: string[]; source?: 'summary' }
 
 /** Validate the model-supplied checkpoint without accepting empty text or invalid paths. */
 export function parseCheckpoint(args: Record<string, unknown>): Checkpoint {
