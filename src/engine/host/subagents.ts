@@ -20,7 +20,7 @@ import { parseCheckpoint } from '../runtime/checkpoint';
 import { displayTool, internalToolOf } from '../runtime/toolDisplay';
 import { LiveEdits } from '../unify/liveEdits';
 import { applyRangeEdit } from '../runtime/rangeEdit';
-import { compactStep, CompactWatch, MAX_SUBAGENT_SEGMENTS, PAUSED_NOTE, sendCompactRequest, subagentCheckpoint, subagentCompactRequest, subagentResumeTask, takeFollowUp, TurnChannel } from '../runtime/midTurnCompact';
+import { CHECKPOINT_MARKER, compactStep, CompactWatch, MAX_SUBAGENT_SEGMENTS, PAUSED_NOTE, sendCompactRequest, subagentCheckpoint, subagentCompactRequest, subagentResumeTask, takeFollowUp, TurnChannel } from '../runtime/midTurnCompact';
 import { CHAT_HISTORY_TOOL, chatHistoryReply } from '../runtime/handoff';
 import { memoryInstructions } from '../runtime/memory';
 import { diffSnapshots, snapshotFiles } from '../runtime/changeSnapshot';
@@ -221,6 +221,7 @@ export async function editRange(this: ExtensionHost, chat: Chat, owner: string, 
   if ('error' in outcome) return fail(outcome.error);
   const result = outcome;
   run?.changed.add(rel);
+  this.claimEdits(chat, [rel]);
   // The mirror scan feeds the review pane, exactly as an edit made by the agent's own tool does.
   await chat.mirror.scan();
   return { text: `Edited ${rel} lines ${result.startLine}-${result.endLine}.` };
@@ -389,10 +390,13 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
   // Text after a tool call opens a new message, so the subagent view keeps text and tools in order.
   let replySegment = 0;
   let segmentStarted = false;
+  // Runs after each piece of reply text; set by runtimes that must act on what the reply says.
+  let afterText: (() => void) | undefined;
   const onText = (raw: string): void => {
     const text = gap && reply.trim() && raw.trim() ? `${reply.endsWith('\n\n') ? '' : reply.endsWith('\n') ? '\n' : '\n\n'}${raw.trimStart()}` : raw;
     if (raw.trim()) gap = false;
     reply += text;
+    afterText?.();
     // A message that starts after a tool call drops the paragraph break that joined it to the reply.
     const shown = segmentStarted ? text : text.replace(/^\s+/, '');
     if (!shown) return;
@@ -416,6 +420,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         run.changed.add(rel);
         if (!run.files.some(file => pathCovers(file, rel))) run.outOfScope.add(rel);
       }
+      this.claimEdits(chat, edited);
       if (!shownRow) return;
       editRows.delete(id);
       const edit = liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined);
@@ -505,6 +510,11 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       if (cancelled) throw new Error('Cancelled.');
       turn = cli;
       run.say = text => cli.say(text);
+      // A session that wrote its checkpoint is replaced by a fresh one, so it must not wait on background tasks it
+      // started: Claude Code keeps the turn open for them, which held the next session back for up to two hours.
+      afterText = () => {
+        if (askedFrom >= 0 && reply.includes(CHECKPOINT_MARKER, askedFrom)) cli.endAfterReply();
+      };
       runSession = async sessionTask => {
         await this.promptPooled(cli, { account, cwd: chat.mirror.cwd, backend, effort, speed, readOnly, fullAccess: this.approvalMode === 'full',
           cacheTtl: explorer ? '5m' : undefined,

@@ -175,6 +175,38 @@ test('a message sent while Claude waits on background tasks goes to the live pro
   assert.equal(runtime.say('late'), false);
 });
 
+test('a turn told to end after its reply does not wait on background tasks', async () => {
+  const runtime = new ClaudeCliRuntime();
+  const result = runtime.prompt(turn());
+  const { child } = launches.at(-1);
+  send(child, { type: 'system', subtype: 'session_state_changed', state: 'running' });
+  send(child, { type: 'system', subtype: 'task_started', task_id: 't1', description: 'Render the scene' });
+  runtime.endAfterReply();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(child.stdin.writableEnded, false, 'input stays open until the reply is finished');
+  send(child, { type: 'result', result: 'CHECKPOINT\nRender running.' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(child.stdin.writableEnded, true, 'input ends at the result despite the running task');
+  assert.equal(runtime.waitingOnBackground(), false);
+  child.emit('close', 0);
+  await result;
+});
+
+test('ending after the reply also closes a turn already waiting on background tasks', async () => {
+  const runtime = new ClaudeCliRuntime();
+  const result = runtime.prompt(turn());
+  const { child } = launches.at(-1);
+  send(child, { type: 'system', subtype: 'session_state_changed', state: 'running' });
+  send(child, { type: 'system', subtype: 'task_started', task_id: 't1', description: 'Render the scene' });
+  send(child, { type: 'result', result: 'CHECKPOINT\nRender running.' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(runtime.waitingOnBackground(), true);
+  runtime.endAfterReply();
+  assert.equal(child.stdin.writableEnded, true);
+  child.emit('close', 0);
+  await result;
+});
+
 test('a CLI that exited ends the turn even when its output pipes stay open', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const result = new ClaudeCliRuntime().prompt(turn());

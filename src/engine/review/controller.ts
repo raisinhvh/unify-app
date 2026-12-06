@@ -82,6 +82,20 @@ export class ReviewController implements vscode.TextDocumentContentProvider, vsc
     });
   }
 
+  /**
+   * Another chat wrote `path` with `contents`: drop this chat's entry for it when that entry ends at exactly the other
+   * chat's text, since the change is not this chat's. Unlike a reject, nothing on disk is undone.
+   */
+  public disown(path: string, contents: string | undefined): void {
+    void this.enqueue(async () => {
+      const proposal = this.proposals.get(path);
+      if (!proposal || proposal.proposed !== contents) return;
+      this.proposals.delete(path);
+      this.fireDocs(path);
+      this.proposalsChanged.fire(this.list());
+    });
+  }
+
   private async markApplied(proposal: ReviewProposal, notify = true): Promise<void> {
     await this.recordApplied(proposal);
     if (notify) this.proposalsChanged.fire(this.list());

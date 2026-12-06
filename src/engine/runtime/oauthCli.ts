@@ -282,6 +282,7 @@ export class ClaudeCliRuntime {
   private cancelTurn?: () => void;
   private sayTurn?: (text: string) => boolean;
   private waitTurn?: () => boolean;
+  private endTurn?: () => void;
 
   cancel(): void { this.cancelled = true; this.cancelTurn?.(); }
 
@@ -294,6 +295,12 @@ export class ClaudeCliRuntime {
 
   /** True when the reply is finished and the process is only kept alive for background tasks. */
   waitingOnBackground(): boolean { return this.waitTurn?.() ?? false; }
+
+  /**
+   * Ends the running turn once its reply is finished (at once if it already is), without waiting on background tasks;
+   * they stop with the process. For a session that is about to be replaced, such as one that wrote its checkpoint.
+   */
+  endAfterReply(): void { this.endTurn?.(); }
 
   async prompt(turn: CliTurn): Promise<string | undefined> {
     if (this.child) throw new Error('An account turn is already running.');
@@ -357,7 +364,8 @@ export class ClaudeCliRuntime {
         clearTimeout(idleTimer);
         if (!child.stdin.writableEnded) child.stdin.end();
         if (!exitTimer) exitTimer = setTimeout(() => {
-          if (done || child.exitCode !== null || !turnOver) return;
+          // A turn told to end after its reply is stopped even if a background task woke it again after input closed.
+          if (done || child.exitCode !== null || (!turnOver && !endAfterReply)) return;
           stoppedLingering = true;
           terminateProcessTree(child);
         }, 15_000);
@@ -370,6 +378,12 @@ export class ClaudeCliRuntime {
           : sessionState === undefined ? 5_000
           : sessionState === 'idle' ? IDLE_CLOSE_MS : NO_IDLE_LIMIT_MS;
         idleTimer = setTimeout(endInput, wait);
+      };
+      // Set by endAfterReply: the next result closes input even while background tasks run.
+      let endAfterReply = false;
+      this.endTurn = () => {
+        endAfterReply = true;
+        if (turnOver && !done) endInput();
       };
       const noteSubagentText = (agent: string, message: string, text: string, append: boolean): void => {
         const messages = subagentMessages.get(agent) || new Map<string, string>();
@@ -395,6 +409,7 @@ export class ClaudeCliRuntime {
         this.cancelTurn = undefined;
         this.sayTurn = undefined;
         this.waitTurn = undefined;
+        this.endTurn = undefined;
         if (error) reject(error); else resolve(sessionId);
       };
       this.cancelTurn = () => { terminateProcessTree(child); finish(); };
@@ -476,8 +491,10 @@ export class ClaudeCliRuntime {
           }
           if (event.type === 'result') {
             turnOver = true;
+            // A turn told to end after its reply does not wait on background tasks; they stop with the process.
+            if (endAfterReply) endInput();
             // A CLI that reports session state is closed once it goes idle (settleInput); an older one right away.
-            if (!backgroundTasks.size) { if (sessionState === undefined) endInput(); }
+            else if (!backgroundTasks.size) { if (sessionState === undefined) endInput(); }
             else {
               waitingForTasks = true;
               reportWait([...backgroundTasks.values()]);

@@ -186,6 +186,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
   chat.delegationToolIds.clear();
   chat.subagentText.clear();
   chat.turnTools = [];
+  chat.turnEdits = new Set();
   let segment = 0;
   let segmentHasText = false;
   const postText = (text: string): void => { if (!text) return; chat.turnReply += text; segmentHasText = true; this.sidebar.postMessage({ type: 'assistantDelta', sessionId: record.id, entryId: `assistant:${turnEntryId}:${segment}`, text }); };
@@ -201,6 +202,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     if (chat.delegationToolIds.has(id)) return;
     if (state === 'running') this.noteRead(chat.mirror.cwd, readToolPath(title, detail));
     const shown = displayTool(title, detail);
+    if (state === 'complete') this.claimEdits(chat, liveEdits.targets(id));
     const edit = state === 'running' ? liveEdits.current(id) : liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined);
     const progress = this.toolProgressFor(`${record.id}:${id}`, shown.kind, shown.full ?? postedTools.get(id)?.full, state, chat.mirror.cwd);
     const event: SidebarToolEvent = {
@@ -962,6 +964,7 @@ export function onRuntimeUpdate(this: ExtensionHost, event: RuntimeEvent, key: s
     if (editInput && editName && state === 'running') liveEdits.update(id, editName, editInput, false);
     const contents = Array.isArray(update.content) ? update.content as Record<string, unknown>[] : [];
     const failure = contents.map(item => (item.content as Record<string, unknown> | undefined)?.text ?? item.text).filter(text => typeof text === 'string').join('\n').trim().slice(0, 300);
+    if (state === 'complete') this.claimEdits(chat, liveEdits.targets(id));
     const edit = state === 'running' ? liveEdits.current(id) : liveEdits.finish(id, state === 'error' ? failure || 'The edit failed.' : undefined);
     const shownKind = (shown.kind === 'other' ? toolKind : shown.kind) as SidebarToolEvent['kind'];
     const progress = this.toolProgressFor(`${chatId}:${id}`, shownKind, shown.full, state as SidebarToolEvent['state'], chat.mirror.cwd);

@@ -192,6 +192,21 @@ export class WorkspaceMirror implements vscode.Disposable {
     });
   }
 
+  /**
+   * Direct mode: another chat sharing this workspace wrote `path`, so its current text becomes this turn's baseline
+   * and the write is not listed in this chat's review. A rescan clears a change an earlier scan already reported.
+   */
+  public disown(path: string, contents: string | undefined): Promise<void> {
+    if (!this.direct || !this.tracking) return Promise.resolve();
+    return this.enqueue(async () => {
+      const rel = this.safeRelative(join(this.root.fsPath, path));
+      if (!rel || mirrorPathExcluded(rel.replaceAll('\\', '/'))) return;
+      if (contents === undefined) delete this.baseline[rel];
+      else this.baseline[rel] = contents;
+      await this.runScan();
+    });
+  }
+
   /** Drop gitignored files (build output and the like), which direct mode sees because it reads the real workspace. */
   private async skipIgnored(current: Map<string, string>): Promise<void> {
     const unknown = [...current.keys()].filter(path => !(path in this.baseline) && !this.ignored.has(path));

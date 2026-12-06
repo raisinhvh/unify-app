@@ -1,8 +1,8 @@
 /** Chat lifecycle: creating, loading, continuing, renaming and replaying chats, transcripts, reviews and diffs. */
 import type { Host as ExtensionHost } from '../extension';
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { readFile, rm } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import { ModelEntry } from '../accounts';
 import { OAuthCliProvider } from '../accounts/oauthCli';
@@ -114,6 +114,29 @@ export function adoptSave(this: ExtensionHost, document: vscode.TextDocument): v
   const path = relative(folder.uri.fsPath, document.uri.fsPath);
   if (!path || path.startsWith('..') || isAbsolute(path)) return;
   for (const chat of this.chats.values()) void chat.mirror.adopt(path, document.getText()).catch(() => undefined);
+}
+
+/**
+ * Direct-mode chats record every workspace change made during their turn. When one chat's edit tool writes a file,
+ * the other chats sharing that workspace drop it from their review, unless they edited it themselves this turn.
+ */
+export function claimEdits(this: ExtensionHost, chat: Chat, paths: string[]): void {
+  if (!chat.mirror.direct || !paths.length) return;
+  const cwd = chat.mirror.cwd;
+  const rels = paths.map(path => relative(cwd, resolve(cwd, path))).filter(rel => rel && !rel.startsWith('..') && !isAbsolute(rel));
+  const owned = chat.turnEdits ??= new Set();
+  for (const rel of rels) owned.add(rel);
+  const others = [...this.chats.values()].filter(other => other !== chat && other.mirror.direct && resolve(other.mirror.cwd) === resolve(cwd));
+  if (!others.length) return;
+  for (const rel of rels) {
+    void readFile(join(cwd, rel), 'utf8').then(text => text, () => undefined).then(contents => {
+      for (const other of others) {
+        if (other.turnEdits?.has(rel)) continue;
+        void other.mirror.disown(rel, contents).catch(() => undefined);
+        other.review.disown(rel, contents);
+      }
+    });
+  }
 }
 
 export function createReview(this: ExtensionHost, root: vscode.Uri, mirror: WorkspaceMirror, chatId: string): ReviewController {

@@ -162,6 +162,8 @@ export interface Chat {
   startedTools: Set<string>;
   /** Live edit preview of this turn's edit calls (spec "Live edit preview in chat"); reset when a turn starts. */
   liveEdits?: LiveEdits;
+  /** Workspace-relative paths this chat's own edit tools (and its subagents') wrote this turn; reset when a turn starts. */
+  turnEdits?: Set<string>;
   subagentIds: Set<string>;
   delegationToolIds: Set<string>;
   subagentText: Map<string, string>;
