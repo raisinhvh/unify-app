@@ -233,9 +233,14 @@
   margin: 0 0 calc(1.25em * var(--line-scale, 1));
 }
 
-.markdown ul,
+/* Indents follow the text size, so markers sit inside the bubble at any font or scale. Numbers get room for
+   "99." plus the marker gap; a fixed 20px clipped two-digit numbers in wide (monospace) fonts. */
+.markdown ul {
+  padding-left: 1.5em;
+}
+
 .markdown ol {
-  padding-left: 20px;
+  padding-left: 4ch;
 }
 
 .markdown li + li {
