@@ -32,6 +32,7 @@ export interface UnifyRuntimeRoute {
   baseURL?: string;
   /** Folder holding this agent's audience-filtered instructions (AGENTS.audience.md). */
   instructionsHome?: string;
+  builtinSkillsDir?: string;
 }
 
 export interface CursorRuntimeRoute {
@@ -59,6 +60,7 @@ export interface AcpPatchOptions {
   model: string;
   instructionsHome: string;
   dataHome: string;
+  builtinSkillsDir?: string;
   piAi?: string;
 }
 
@@ -78,6 +80,7 @@ export function buildAcpPatch(options: AcpPatchOptions): string {
     '- id: skill-filesystem',
     '  config:',
     `    dshHome: ${JSON.stringify(options.dataHome)}`,
+    `    customSkillDirs: ${JSON.stringify(options.builtinSkillsDir ? [options.builtinSkillsDir] : [])}`,
     '- id: tool-jobs',
     '  config:',
     '    waitTimeoutMs: 30000',
@@ -142,7 +145,7 @@ export class AcpRuntime implements vscode.Disposable {
       const runtimeBin = agentRuntimeBinFrom(route.agentRuntimeRoot);
       const piAi = isPiAiProvider(route.provider)
         ? piAiPatch(route.provider, route.envName, route.model, route.provider === SELF_HOSTED ? undefined : await piAiCatalog(route.provider, runtimeBin), route.efforts, route.baseURL) : '';
-      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, piAi }), 'utf8');
+      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, builtinSkillsDir: route.builtinSkillsDir, piAi }), 'utf8');
       this.secrets = [route.apiKey, route.webSearchKey].filter((value): value is string => !!value);
       // The runtime package reads `DSH_HOME`; Unify points it inside its own data home.
       env = { ...env, DSH_HOME: join(unifyHome(), 'agent-runtime'), [route.envName]: route.apiKey, ...(route.webSearchKey ? { DEEPSEEK_API_KEY: route.webSearchKey } : {}) };

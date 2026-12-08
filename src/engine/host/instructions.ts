@@ -6,13 +6,13 @@ import { homedir } from 'node:os';
 import * as vscode from 'vscode';
 import { OAuthCliAccount } from '../accounts/oauthCli';
 import { InstructionItem, InstructionRoots, listInstructions, removeInstruction, saveInstruction } from '../instructions/store';
-import { shareInstructions } from '../instructions/share';
+import { builtinSkillsDir, shareInstructions } from '../instructions/share';
 import { MEDIA_INSTRUCTIONS, SHOW_YOUR_WORK_INSTRUCTIONS } from '../runtime/media';
 import { IMAGE_INSTRUCTIONS } from '../runtime/imageGen';
 import { delegationInstructions } from '../runtime/delegation';
 import { SUMMARY_INSTRUCTIONS } from '../summaries/store';
 import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
-import { globalMemoryFolder, memoryInstructions, syncGlobalMemory } from '../runtime/memory';
+import { globalMemoryFolder, memoryInstructions, migrateGlobalMemory, setActiveGlobalMemory } from '../runtime/memory';
 import { chatStorageInstructions } from '../runtime/chatStorage';
 import { BATCH_INSTRUCTIONS } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
@@ -115,7 +115,7 @@ export function agentInstructions(this: ExtensionHost, chat: Chat, bridged: bool
     'End a turn only when everything the user asked for is done, or you are blocked on a question only they can answer. Answering the latest message, a checkpoint, a compaction or a resumed session is not a stopping point: carry on with any unfinished requests in the same turn.',
     BACKGROUND_CLEANUP,
     shellInstructions(),
-    memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled),
+    memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global),
     chatStorageInstructions(chat.mirror.cwd, chat.record.id),
     delegationInstructions(bridged, { explorer: this.delegationProfiles().some(profile => profile.name === 'explorer') }),
     bridged && this.feature('batching') ? BATCH_INSTRUCTIONS : '',
@@ -147,13 +147,15 @@ export async function offerSync(this: ExtensionHost): Promise<void> {
 /** Whether memory is on for this PC, and then the global memory folder. */
 export function memorySettings(this: ExtensionHost): { enabled: boolean; global?: string } {
   const enabled = vscode.workspace.getConfiguration?.('unify')?.get<boolean>('memory.enabled', true) !== false;
-  return { enabled, global: enabled ? globalMemoryFolder(this.instructionRoots().unifyHome) : undefined };
+  const global = enabled ? globalMemoryFolder(this.instructionRoots().unifyHome) : undefined;
+  setActiveGlobalMemory(global);
+  return { enabled, global };
 }
 
 /** Brings the global memory folder into the chat's working copy, or (after a turn) saves the agent's notes back to it. */
 export async function syncMemory(this: ExtensionHost, chat: Chat, after = false): Promise<void> {
   try {
-    const result = await syncGlobalMemory(this.memorySettings().global, chat.mirror.cwd);
+    const result = await migrateGlobalMemory(this.memorySettings().global, chat.mirror.cwd);
     if (result.skipped) this.output.appendLine(`Global memory not synced: ${result.skipped}.`);
     const changed = [...result.saved, ...result.conflicts];
     // Notes agents saved reach GitHub a few seconds later, as one commit.
@@ -201,7 +203,7 @@ export async function setMemory(this: ExtensionHost, enabled: boolean): Promise<
   await config.update('memory.enabled', false, vscode.ConfigurationTarget.Global);
   await rm(folder, { recursive: true, force: true });
   // Loaded chats drop their copies now; others drop theirs on their next turn.
-  for (const chat of this.chats.values()) if (!chat.running) await syncGlobalMemory(undefined, chat.mirror.cwd).catch(() => undefined);
+  for (const chat of this.chats.values()) if (!chat.running) await migrateGlobalMemory(undefined, chat.mirror.cwd).catch(() => undefined);
   this.output.appendLine(`Memory turned off; deleted ${folder}.`);
   this.refreshMemory();
 }
@@ -210,7 +212,10 @@ export async function setMemory(this: ExtensionHost, enabled: boolean): Promise<
 export async function shareGlobalInstructions(this: ExtensionHost, account: OAuthCliAccount): Promise<void> {
   try {
     const { unifyHome, agentsHome } = this.instructionRoots();
-    await shareInstructions(account.directory, { unifyHome, agentsHome }, this.feature('shareRules'));
+    await shareInstructions(account.directory, { unifyHome, agentsHome }, this.feature('shareRules'), {
+      builtinRoot: builtinSkillsDir(this.context.extensionPath),
+      rulesFile: account.provider === 'codex-cli' ? 'AGENTS.md' : 'CLAUDE.md',
+    });
   }
   catch (error) { this.output.appendLine(`Could not share global rules with ${runtimeLabel(account.provider)}: ${error instanceof Error ? error.message : String(error)}`); }
 }

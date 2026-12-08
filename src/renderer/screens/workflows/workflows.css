@@ -1,0 +1,500 @@
+/*
+ * Workflows (Figma 28 · Workflows 353:7852, 28b · File open 353:8930). Builds on knowledge.css: the panel, top bar,
+ * article and Details column reuse its kd-* / knowledge-* classes; this file adds what Workflows has on top.
+ */
+
+/* ---------------------------------------------------------------- panel */
+
+/* A workflow folder's label: its name, and a red mark when workflow.json is not valid. */
+.workflows-panel .tree-folder-row .tree-label {
+  min-width: 0;
+}
+
+.workflows-workflow-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.workflows-workflow-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflows-workflow-error {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--del);
+}
+
+/* ---------------------------------------------------------------- new workflow */
+
+.workflows-new {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 260px;
+  padding: 12px;
+}
+
+.workflows-new-title {
+  margin: 0;
+  color: var(--text2);
+}
+
+.workflows-new-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workflows-new-label {
+  color: var(--text3);
+}
+
+.workflows-new-input {
+  height: 28px;
+  padding: 0 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale, 1));
+  background: var(--fill-box);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.workflows-new-input:focus {
+  border-color: var(--text3);
+}
+
+.workflows-new-input::placeholder {
+  color: var(--text3);
+}
+
+.workflows-new-error {
+  margin: 0;
+  color: var(--del);
+}
+
+.workflows-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+.wd-caption {
+  display: inline-flex;
+  flex: none;
+  gap: 10px;
+  margin-right: 12px;
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.wd-caption.error {
+  color: var(--del);
+}
+
+.wd-run {
+  flex: none;
+  margin-right: 20px;
+}
+
+.wd-crumb-link {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.wd-crumb-link:hover {
+  color: var(--text2);
+}
+
+.wd-document > .confirm-bar {
+  margin: 12px 20px 0;
+}
+
+/* ---------------------------------------------------------------- page */
+
+.wd-article > * {
+  max-width: 620px;
+}
+
+.wd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+  row-gap: 4px;
+  margin-top: 16px;
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+}
+
+.wd-meta-item {
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wd-meta-label {
+  color: var(--text3);
+}
+
+.wd-meta-value {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-section + .wd-section {
+  margin-top: 24px;
+}
+
+.wd-section-title {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: calc(14px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.wd-inputs {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.wd-col-name {
+  width: 162px;
+}
+
+.wd-col-type {
+  width: 76px;
+}
+
+.wd-col-default {
+  width: 116px;
+}
+
+.wd-inputs th {
+  height: 18px;
+  padding: 0 12px 4px 0;
+  color: var(--text3);
+  font-weight: inherit;
+  font-size: calc(11px * var(--text-scale, 1));
+  line-height: 14px;
+  text-align: left;
+  border-bottom: var(--line-divider);
+}
+
+.wd-inputs td {
+  height: 33px;
+  padding: 0 12px 0 0;
+  overflow: hidden;
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: var(--line-divider);
+}
+
+.wd-inputs th:last-child,
+.wd-inputs td:last-child {
+  padding-right: 0;
+}
+
+.wd-input-name {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.wd-input-muted,
+.wd-input-description {
+  color: var(--text2);
+}
+
+.wd-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.wd-steps li {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.wd-step-number {
+  flex: none;
+  width: 14px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+
+.wd-step-label {
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* README: the chat's markdown, set like the Knowledge body (en-dash bullets, quiet headings). */
+.wd-readme {
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.wd-readme > :first-child {
+  margin-top: 0;
+}
+
+.wd-readme p {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+.wd-readme h1,
+.wd-readme h2,
+.wd-readme h3,
+.wd-readme h4 {
+  margin: 20px 0 8px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.wd-readme ul,
+.wd-readme ol {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.wd-readme li {
+  position: relative;
+  padding-left: 18px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.wd-readme ul > li::before {
+  content: '–';
+  position: absolute;
+  left: 0;
+  color: var(--text3);
+}
+
+.wd-readme ol {
+  counter-reset: readme-step;
+}
+
+.wd-readme ol > li::before {
+  counter-increment: readme-step;
+  content: counter(readme-step);
+  position: absolute;
+  left: 0;
+  color: var(--text3);
+}
+
+.wd-readme code {
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.wd-readme pre {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  color: var(--text2);
+  background: var(--bg);
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+}
+
+.wd-readme a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--text3);
+  text-underline-offset: 2px;
+}
+
+.wd-manifest-error {
+  margin-bottom: 24px;
+}
+
+.wd-manifest-error-text {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  color: var(--del);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+}
+
+.wd-manifest-error-hint {
+  margin: 0 0 12px;
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.wd-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wd-file-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--text-scale, 1));
+  background: none;
+  border: 0;
+  border-radius: var(--radius-row);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.wd-file-link:hover {
+  background: var(--fill-hover);
+}
+
+.wd-file-link .icon {
+  color: var(--text3);
+}
+
+/* ---------------------------------------------------------------- details */
+
+.wd-details {
+  padding-top: 32px;
+}
+
+.wd-details .kd-detail {
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.wd-details .kd-detail-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-runs-title {
+  margin-top: 34px;
+}
+
+.wd-runs-empty {
+  margin: 0;
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.wd-runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wd-run-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-rows: 16px 14px;
+  row-gap: 2px;
+  margin-bottom: 12px;
+}
+
+.wd-run-glyph {
+  display: grid;
+  place-items: center start;
+  color: var(--text3);
+}
+
+.wd-run-row.failed .wd-run-glyph,
+.wd-run-row.failed .wd-run-right {
+  color: var(--del);
+}
+
+.wd-run-dot {
+  width: 6px;
+  height: 6px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.wd-run-time {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-run-right {
+  padding-left: 8px;
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wd-run-summary {
+  grid-column: 2 / 4;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- file editor (28b) */
+
+.wd-editor {
+  flex: 1;
+  min-height: 0;
+}
+
+.wd-editor[hidden] {
+  display: none;
+}
+
+.wd-file-error {
+  margin: 24px 56px;
+}

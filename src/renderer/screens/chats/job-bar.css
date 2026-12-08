@@ -11,10 +11,11 @@
 }
 
 .job-bar {
+  box-shadow: var(--shadow-card);
   padding: 4px 8px 4px 10px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: var(--line-box);
+  border-radius: var(--radius-menu);
 }
 
 .job-bar-head {
@@ -120,8 +121,8 @@
   content: '';
   width: 8px;
   height: 8px;
-  border: 1px solid var(--text3);
-  border-radius: 2px;
+  border: var(--stroke-box) var(--stroke-style) var(--text3);
+  border-radius: calc(2px * var(--radius-k));
   box-sizing: border-box;
 }
 
@@ -210,11 +211,12 @@
 
 /* Source tag: a flat label, not a button. */
 .job-criterion-source {
+  background: var(--fill-box);
   flex: none;
   padding: 0 5px;
   color: var(--text3);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: var(--line-box);
+  border-radius: var(--radius-small);
   white-space: nowrap;
 }
 

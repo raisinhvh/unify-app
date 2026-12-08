@@ -170,7 +170,7 @@ async function walkFiles(root: string, budget = { left: MAX_MEMORY_FILES }): Pro
       if (budget.left <= 0 || entry.isSymbolicLink()) continue;
       const full = path.join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.')) await walk(full);
+        if (!entry.name.startsWith('.') && entry.name !== 'workflows') await walk(full);
         continue;
       }
       if (!entry.isFile()) continue;

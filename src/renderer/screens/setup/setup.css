@@ -14,7 +14,7 @@
   bottom: 0;
   left: 0;
   z-index: 2;
-  width: 280px;
+  width: var(--panel-width);
 }
 
 .setup-steps {
@@ -23,7 +23,7 @@
   height: 100%;
   padding: 0 12px;
   background: var(--surface);
-  border-right: 1px solid var(--border);
+  border-right: var(--line-divider);
 }
 
 .setup-brand {
@@ -90,7 +90,7 @@
   min-height: 100%;
   margin: 0 auto;
   padding: 120px 0 72px;
-  transform: translateX(140px);
+  transform: translateX(calc(var(--panel-width) / 2));
 }
 
 .setup-crumb {
@@ -116,9 +116,9 @@
 }
 
 .setup-rule {
-  height: 1px;
+  height: 0;
   margin: 24px 0;
-  background: var(--border);
+  border-top: var(--line-divider);
   flex: none;
 }
 
@@ -141,6 +141,8 @@
 .setup-section-head h2 {
   margin: 0;
   color: var(--text);
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
 }
 
 .setup-section-trailing {
@@ -174,7 +176,7 @@
 }
 
 .setup-row.clickable:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .setup-row-leading {
@@ -292,7 +294,7 @@
   gap: 16px;
   margin-top: 40px;
   padding-top: 20px;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
   flex: none;
 }
 
@@ -317,7 +319,7 @@
 @media (max-width: 1100px) {
   .setup-column {
     transform: none;
-    margin-left: 312px;
-    max-width: calc(100% - 344px);
+    margin-left: calc(var(--panel-width) + 32px);
+    max-width: calc(100% - var(--panel-width) - 64px);
   }
 }

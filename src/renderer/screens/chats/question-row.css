@@ -28,7 +28,7 @@
   padding: 6px 10px;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
   outline: none;
   resize: none;

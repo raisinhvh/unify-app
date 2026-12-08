@@ -30,6 +30,7 @@ import { SidebarWebviewMessage } from '../sidebar/provider';
 import { SidebarExplorerRange, SidebarMedia, SidebarSubagentTool } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
+import { WAIT_WORKFLOWS } from '../workflows/types';
 import type { SubagentProfile, ChildRun, BackgroundTask, Chat } from './types';
 import { pathCovers, isCliProvider, isCodexCliChat } from './helpers';
 
@@ -89,6 +90,9 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
   const child = [...this.childRuns].find(item => item.owner === owner);
   if (child) {
     if (child.parent.cancelRequested && !child.background) return { text: 'Cancelled.', isError: true };
+    if (tool === 'run_workflow') return this.runWorkflow(child.parent, { owner: child.owner, label: child.label, readOnly: child.readOnly }, args as unknown as import('../workflows/types').RunWorkflowArgs);
+    if (tool === 'cancel_workflow') return this.cancelWorkflow(args);
+    if (tool === WAIT_WORKFLOWS) return this.waitWorkflows(child.parent, child.owner, args);
     if (tool === SUMMARY_TOOL.name) return this.readSummaries(child.parent, args);
     if (tool === SEND_MEDIA) return this.sendMedia(child.parent, args, child);
     if (tool === GENERATE_IMAGE) return this.generateImage(child.parent, args, child);
@@ -127,6 +131,9 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
     const history = this.transcripts.get(chat.record.id) || [];
     return { text: chatHistoryReply(chat.running ? history.slice(0, -1) : history, Number(args.count) || 10, typeof args.query === 'string' ? args.query : undefined) };
   }
+  if (tool === 'run_workflow') return this.runWorkflow(chat, { owner: chat.ownerId, label: 'Main', readOnly: false }, args as unknown as import('../workflows/types').RunWorkflowArgs);
+  if (tool === 'cancel_workflow') return this.cancelWorkflow(args);
+  if (tool === WAIT_WORKFLOWS) return this.waitWorkflows(chat, chat.ownerId, args);
   if (tool === 'delegate_task') return this.runSubagent(chat, args);
   if (tool === WAIT_SUBAGENTS) return this.waitSubagents(chat, args);
   if (tool === CANCEL_SUBAGENT) return this.cancelSubagent(chat, args);
@@ -276,7 +283,7 @@ export async function waitSubagents(this: ExtensionHost, chat: Chat, args: Recor
   const asked = Array.isArray(args.ids) ? args.ids.filter((item): item is string => typeof item === 'string') : undefined;
   const unknown = asked?.filter(id => !chat.background.has(id)) || [];
   const tasks = [...chat.background.values()].filter(task => !asked || asked.includes(task.id));
-  if (!tasks.length) return { text: unknown.length ? `No background subagent with id ${unknown.join(', ')} is waiting to be collected.` : 'No background subagents are running or waiting to be collected.', isError: !!unknown.length };
+  if (!tasks.length) return { text: unknown.length ? `No background subagent with id ${unknown.join(', ')} is waiting to be collected. For workflow run ids use ${WAIT_WORKFLOWS}.` : 'No background subagents are running or waiting to be collected.', isError: !!unknown.length };
   const seconds = Number.isFinite(Number(args.timeout_seconds)) ? Math.max(0, Math.min(3000, Number(args.timeout_seconds))) : 1800;
   let timer: NodeJS.Timeout | undefined;
   let poll: NodeJS.Timeout | undefined;
@@ -374,7 +381,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     ? 'You are a READ-ONLY subagent. Do not modify, create or delete any files.'
     : `You may edit ONLY these paths: ${files.join(', ')}. Do not touch anything else; other agents are working in parallel.`;
   const summaries = profile.tools !== false && this.summariesOn() ? `${SUMMARY_INSTRUCTIONS}\n\n` : '';
-  const memory = memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled);
+  const memory = memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global);
   // Tied to the parent chat, so a subagent's scratch files go in the same folder and are deleted with it.
   const storage = `${chatStorageInstructions(chat.mirror.cwd, chat.record.id)}${readOnly ? ' This folder is the one exception to the no-files rule above.' : ''}`;
   const explorerNote = explorer ? explorerPromptNote() : '';
@@ -488,6 +495,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       // `codex exec` is single-turn and cannot receive a mid-turn compaction request.
       runSession = async sessionTask => {
         if (cancelled) throw new Error('Cancelled.');
+        await this.shareGlobalInstructions(route.oauthAccount);
         await cli.prompt({ account: route.oauthAccount, cwd: chat.mirror.cwd, backend: codexBackend(backend),
           effort, readOnly, fullAccess: this.approvalMode === 'full' && !readOnly,
           delegate: profile.tools === false ? undefined : this.delegateConfig(owner, true),

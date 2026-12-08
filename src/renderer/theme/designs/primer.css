@@ -1,0 +1,6 @@
+/* Primer design overrides. Every rule must be scoped under :root[data-design="primer"]. */
+
+/* GitHub's focus ring is a 2px accent outline. */
+:root[data-design="primer"] :focus-visible {
+  outline-color: var(--accent);
+}

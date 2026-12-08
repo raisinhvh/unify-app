@@ -10,6 +10,7 @@ import { agentEnv } from './agentShell';
 import { applyAgentPriority } from './priority';
 import { CLAUDE_MULTI_AGENT_TOOLS, CLAUDE_NATIVE_AGENT_TOOLS, nativeAgentsBlocked } from './nativeAgents';
 import { errorText as toolErrorText, isEditTool, parsePartialJson } from './editPreview';
+import { activeGlobalMemory } from './memory';
 
 /** Streamed edit input is parsed and reported at most this often per call. */
 const TOOL_INPUT_INTERVAL_MS = 50;
@@ -186,6 +187,7 @@ export function claudeArgs(turn: CliTurn): string[] {
       '--permission-prompt-tool', 'stdio',
       '--tools', EXPLORER_CLAUDE_TOOLS.join(','),
       '--strict-mcp-config', ...bridge,
+      ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
       '--disable-slash-commands',
       '--system-prompt', explorerSystem(turn.cwd, turn.system),
       '--include-partial-messages',
@@ -204,6 +206,7 @@ export function claudeArgs(turn: CliTurn): string[] {
     '--append-system-prompt', turn.system ?? delegationInstructions(canDelegate(turn.delegate)),
     ...bridge,
     '--include-partial-messages',
+    ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
     ...(turn.images?.length ? ['--add-dir', dirname(turn.images[0].path)] : []),
     '--permission-mode', 'default',
     ...effort,

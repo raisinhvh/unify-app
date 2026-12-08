@@ -26,9 +26,7 @@ export interface FeatureDefinition {
 }
 
 export const featureDefinitions = {
-	// Appearance (fonts: values are Fontsource ids, applied by theme/fonts.ts)
-	'appearance.uiFont': { group: 'Appearance', label: 'Interface font', description: 'Titles, labels and chat text.', defaultValue: 'space-mono', options: ['space-mono', 'ibm-plex-mono', 'jetbrains-mono', 'geist-mono', 'ibm-plex-sans', 'space-grotesk'], scope: 'ui' },
-	'appearance.codeFont': { group: 'Appearance', label: 'Code font', description: 'Code blocks, diffs, commands, the editor and the terminal.', defaultValue: 'jetbrains-mono', options: ['jetbrains-mono', 'fira-code', 'source-code-pro', 'ibm-plex-mono', 'geist-mono', 'cascadia-code'], scope: 'ui' },
+	// Appearance: design and scheme (Dark/Light/System) are renderer-persisted (theme/index.ts), not features; colours and fonts come from the design.
 
 	// Motion
 	'motion.organic': { group: 'Motion', label: 'Human-like edits', description: 'Agent edits look typed by a person (rename, create, delete, move).', defaultValue: true, scope: 'ui' },

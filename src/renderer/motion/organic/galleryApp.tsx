@@ -8,7 +8,7 @@ import { render } from 'solid-js/web';
 import { Button, Toggle } from '../../components';
 import { connectStore } from '../../store';
 import { feature, setFeature, type FeatureId } from '../../store/features';
-import { installTheme, setTheme, currentTheme, themes, type ThemeId } from '../../theme';
+import { installTheme, setDesign, currentDesign, designOrder, setScheme, currentScheme } from '../../theme';
 import { prefersReducedMotion, setAppReducedMotion } from '../reducedMotion';
 import { EditedLines } from './EditedLines';
 import { OrganicList } from './OrganicList';
@@ -375,8 +375,8 @@ function Controls(): JSX.Element {
     setOverrides(current => ({ ...current, [id]: value }));
     setFeature(id, value);
   };
-  const themeIds = Object.keys(themes) as ThemeId[];
-  const nextTheme = () => setTheme(pick(themeIds, themeIds.indexOf(currentTheme()) + 1));
+  const nextDesign = () => setDesign(pick(designOrder, designOrder.indexOf(currentDesign()) + 1));
+  const toggleScheme = () => setScheme(currentScheme() === 'dark' ? 'light' : 'dark');
   return (
     <div class="gallery-controls">
       <label class="gallery-toggle type-label">
@@ -400,7 +400,8 @@ function Controls(): JSX.Element {
           </label>
         )}
       </For>
-      <Button id="theme-next" variant="text" onClick={nextTheme}>Theme: {currentTheme()}</Button>
+      <Button id="design-next" variant="text" onClick={nextDesign}>Design: {currentDesign()}</Button>
+      <Button id="scheme-toggle" variant="text" onClick={toggleScheme}>Mode: {currentScheme()}</Button>
     </div>
   );
 }

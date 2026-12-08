@@ -95,11 +95,11 @@
 .ag-title {
   margin: 0;
   color: var(--text);
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: calc(20px * var(--text-scale, 1));
   font-weight: 700;
   line-height: 28px;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-title);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -127,6 +127,8 @@
 }
 
 .ag-section-heading {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   margin: 0;
   color: var(--text);
   font-size: calc(14px * var(--text-scale, 1));
@@ -155,8 +157,9 @@
   color: var(--text);
   font: inherit;
   font-size: calc(13px * var(--text-scale, 1));
-  background: transparent;
-  border: 1px solid var(--border);
+  background: var(--fill-box);
+  border: var(--line-box);
+  box-shadow: var(--shadow-control);
   border-radius: var(--radius-control);
   outline: none;
 }

@@ -5,8 +5,8 @@
 .notice-slot {
   position: absolute;
   top: var(--titlebar-height);
-  left: 8px;
-  right: 8px;
+  left: var(--screen-inset);
+  right: var(--screen-inset);
   height: calc(32px * var(--notice-progress, 0));
   overflow: visible;
   z-index: 30;
@@ -21,7 +21,7 @@
   height: 32px;
   padding: 0 4px 0 10px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
   font-family: var(--font-ui);
   font-size: calc(12px * var(--text-scale, 1));
@@ -102,7 +102,7 @@
   bottom: -1px;
   height: 2px;
   overflow: hidden;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
   background: var(--border);
   opacity: 0;
   pointer-events: none;
@@ -110,7 +110,7 @@
 
 .notice-meter-fill {
   height: 100%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
   background: var(--wood-light);
   transform: scaleX(0);
   transform-origin: left center;

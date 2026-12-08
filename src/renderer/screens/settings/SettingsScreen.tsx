@@ -30,7 +30,7 @@ import { appInfo, requestAppInfo } from './adapters';
 import { rowMatches, rowsIn, sectionById, sectionMatches, sections, settingRows, type SectionId } from './catalog';
 import { PageStack } from './PageStack';
 import { SettingRows } from './SettingControls';
-import { ThemeList } from './ThemePicker';
+import { DesignCards } from './ThemePicker';
 import './settings.css';
 
 /* Shared state (nav and page may live in different parents). */
@@ -208,11 +208,10 @@ function InfoRow(props: { label: JSX.Element; caption?: JSX.Element; leading?: J
 function AppearancePage(): JSX.Element {
   return (
     <>
-      <SectionHead title="Theme" />
-      <ThemeList />
+      <SectionHead title="Design" />
+      <DesignCards />
       <div class="settings-gap" />
       <SettingRows rows={rowsIn('appearance')} />
-      <p class="settings-note type-caption">The interface font is Space Mono everywhere; code uses the editor font.</p>
     </>
   );
 }

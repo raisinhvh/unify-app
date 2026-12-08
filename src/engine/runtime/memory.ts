@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
 import { existsSync, promises as fs, statSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /**
  * Memory: the user's knowledge vaults (Markdown notes, conventions, scripts), presented to agents as ordinary
- * folders in the working copy so every runtime can search, read and edit them with its own tools.
+ * folders that every runtime can search, read and edit with its own tools.
  *
- * Global memory lives in `unifyHome()/memory`. Each turn it is reconciled with a copy at GLOBAL_MEMORY_DIR in the working
- * copy: changes made on either side since the last sync are carried to the other, so notes an agent writes reach
- * the real folder and every other project. Unify's review skips .unify/, so these edits are not proposals.
+ * Global memory lives in `unifyHome()/memory`. Legacy working-copy copies are migrated once into the vault.
+ * Unify's review skips .unify/, so these edits are not proposals.
  * The project's memory (REPO_MEMORY_DIR) is ordinary project content and is reviewed like code.
  */
 export const GLOBAL_MEMORY_DIR = '.unify/global-memory';
@@ -25,9 +24,18 @@ export function globalMemoryFolder(unifyHome: string): string {
   return join(unifyHome, 'memory');
 }
 
-/** Whether a working-copy-relative path lies in the global copy or the project's memory. */
-export function isMemoryPath(rel: string): boolean {
+/** Set by the host when reading the memory preference; shared by runtime argument builders and batch tools. */
+let activeVault: string | undefined;
+export function setActiveGlobalMemory(root: string | undefined): void { activeVault = root; }
+export function activeGlobalMemory(): string | undefined { return activeVault; }
+
+/** Whether a path lies in project memory, a legacy copy, or the absolute vault. */
+export function isMemoryPath(rel: string, globalRoot = activeGlobalMemory()): boolean {
   const path = rel.replaceAll('\\', '/').replace(/^\.\//, '');
+  if (isAbsolute(rel) && globalRoot) {
+    const within = relative(resolve(globalRoot), resolve(rel));
+    return !within || (within !== '..' && !within.startsWith(`..${sep}`) && !isAbsolute(within));
+  }
   return [GLOBAL_MEMORY_DIR, REPO_MEMORY_DIR].some(root => path === root || path.startsWith(`${root}/`));
 }
 
@@ -37,18 +45,18 @@ const isDir = (path: string): boolean => { try { return statSync(path).isDirecto
  * The memory section of the agent's instructions: where memory is and what is worth saving. Empty when memory is
  * off, or when there is neither global memory nor project memory, so it costs nothing then.
  */
-export function memoryInstructions(cwd: string, enabled: boolean): string {
+export function memoryInstructions(cwd: string, enabled: boolean, globalRoot?: string): string {
   const start = (path: string): string => {
-    const index = INDEX_FILES.find(name => existsSync(join(cwd, path, name)));
+    const index = INDEX_FILES.find(name => existsSync(join(path, name)));
     return index ? ` (start at ${index})` : '';
   };
   if (!enabled) return '';
-  const global = isDir(join(cwd, GLOBAL_MEMORY_DIR));
+  const global = !!globalRoot && isDir(globalRoot);
   const repo = isDir(join(cwd, REPO_MEMORY_DIR));
   if (!global && !repo) return '';
   const places = [
-    global ? `Global, for every project: ${GLOBAL_MEMORY_DIR}/${start(GLOBAL_MEMORY_DIR)}.` : '',
-    `This project: ${REPO_MEMORY_DIR}/${repo ? start(REPO_MEMORY_DIR) : ' (create it when needed)'}.`,
+    global ? `Global, shared by every project: ${globalRoot!.replaceAll('\\', '/')}/${start(globalRoot!) }.` : '',
+    `This project: ${REPO_MEMORY_DIR}/${repo ? start(join(cwd, REPO_MEMORY_DIR)) : ' (create it when needed)'}.`,
   ].filter(Boolean).join(' ');
   return [
     `Memory: the user's notes, conventions and reusable code ([[name]] links a note). ${places} Check it with your usual search when a task may touch what it covers${global ? '; project notes override global ones' : ''}.`,
@@ -104,7 +112,28 @@ export function conflictName(rel: string, now = new Date()): string {
 
 /** Whether a sync has anything to do: a global vault is set, or a copy from an earlier one is left to remove. */
 export function memorySyncNeeded(globalRoot: string | undefined, cwd: string): boolean {
-  return !!globalRoot || existsSync(join(cwd, GLOBAL_MEMORY_DIR)) || existsSync(join(cwd, MANIFEST));
+  return existsSync(join(cwd, GLOBAL_MEMORY_DIR)) || existsSync(join(cwd, MANIFEST));
+}
+
+/** Reconcile any legacy copy once, then remove it only after a successful sync. */
+export async function migrateGlobalMemory(globalRoot: string | undefined, cwd: string): Promise<MemorySync> {
+  if (!memorySyncNeeded(globalRoot, cwd)) return { pulled: 0, saved: [], conflicts: [] };
+  // A manifest without its copy is not evidence of deletions; never propagate it to the vault.
+  if (!existsSync(join(cwd, GLOBAL_MEMORY_DIR))) {
+    await fs.rm(join(cwd, MANIFEST), { force: true });
+    return { pulled: 0, saved: [], conflicts: [] };
+  }
+  if (globalRoot && existsSync(join(cwd, MANIFEST))) {
+    try {
+      const previous = JSON.parse(await fs.readFile(join(cwd, MANIFEST), 'utf8')) as Manifest;
+      if (previous.root !== globalRoot) return { pulled: 0, saved: [], conflicts: [], skipped: 'legacy copy belongs to another vault' };
+    } catch { /* sync will preserve untracked copy files as conflicts */ }
+  }
+  const result = await syncGlobalMemory(globalRoot, cwd);
+  if (result.skipped) return result;
+  await fs.rm(join(cwd, GLOBAL_MEMORY_DIR), { recursive: true, force: true });
+  await fs.rm(join(cwd, MANIFEST), { force: true });
+  return result;
 }
 
 /** Keeps the copy's files out of git when the working copy is the user's real repository. */

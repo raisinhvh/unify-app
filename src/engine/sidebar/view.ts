@@ -5,6 +5,7 @@ import { RAIL_FALLBACK_ICONS } from '../runtime/naming';
 import { defaultVoiceCommands, VoiceCommand, VoicePart } from '../voice/dictation';
 import type { AgentInfo, AgentMessage } from '../unify/agentBus';
 import type { LocalHostMessage, LocalRequest } from '../local/types';
+import type { WorkflowRequest, WorkflowRun } from '../workflows/types';
 
 export interface SidebarImage { name: string; mimeType: string; data: string }
 
@@ -217,7 +218,9 @@ type SidebarWebviewPayload =
   /** Unify: (re)install a toolpack from the source in its folder on this PC; replies with `toolpacksState`. */
   | { type: 'reinstallToolpack'; id: string }
   /** Unify `@` mentions: fuzzy-search project files and folders; answered with `workspaceFileResults`. */
-  | { type: 'searchWorkspaceFiles'; requestId: string; query: string; limit?: number };
+  | { type: 'searchWorkspaceFiles'; requestId: string; query: string; limit?: number }
+  /** Workflows: Run button and run-card actions (see docs/contracts/workflows.md). */
+  | Extract<WorkflowRequest, { type: 'askAgentToRunWorkflow' | 'cancelWorkflowRun' | 'rerunWorkflow' | 'openWorkflowRunFolder' }>;
 
 /**
  * UI → engine messages. `chatId` names the chat a message concerns; omitted means the active chat.
@@ -517,7 +520,9 @@ export type SidebarTimelineItem =
   /** A short line from Unify itself, such as the model Smart Auto picked. */
   | { id: string; kind: 'note'; icon?: string; text: string }
   /** Unify: an agent-to-agent message that involves this chat's agents ("who → who"). Shown behind agents.messaging.showInChat. */
-  | { id: string; kind: 'agentMessage'; message: AgentMessage };
+  | { id: string; kind: 'agentMessage'; message: AgentMessage }
+  /** Unify: one workflow run's live card (docs/contracts/workflows.md). The id is `workflow:${run.runId}`; every workflowEvent replaces `run`. */
+  | { id: string; kind: 'workflow'; run: WorkflowRun };
 
 type SidebarHostPayload =
   /** `reset` replaces everything, including agent messages a resent timeline would otherwise keep. */
@@ -567,6 +572,8 @@ type SidebarHostPayload =
   /** Adds a media entry, or replaces the items and status of the entry with this id. */
   | { type: 'mediaMessage'; sessionId: string; entryId: string; caption?: string; items: SidebarMedia[]; generated?: boolean; status?: SidebarMediaStatus }
   | { type: 'noteMessage'; sessionId: string; entryId: string; icon?: string; text: string }
+  /** Unify: a workflow run's full snapshot. Adds the `workflow:${runId}` timeline entry, or replaces its run. Throttled by the engine. */
+  | { type: 'workflowEvent'; sessionId: string; run: WorkflowRun }
   | { type: 'runState'; sessionId: string; state: 'idle' | 'thinking' | 'tool' | 'cancelling'; label?: string }
   | { type: 'toolEvent'; event: SidebarToolEvent; sessionId?: string; entryId?: string }
   | { type: 'toolState'; tools: SidebarToolEvent[] }

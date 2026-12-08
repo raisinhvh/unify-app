@@ -25,7 +25,7 @@ import { pathCovers, isRiskyAction } from './helpers';
  * `background` marks a request from a background subagent, which stays open when the parent's turn ends.
  * `prefix` is the command prefix an "Always allow" answer would remember.
  */
-export function askInChat(this: ExtensionHost, sessionId: string | undefined, title: string, detail: string, background = false, prefix?: string): Promise<boolean> {
+export function askInChat(this: ExtensionHost, sessionId: string | undefined, title: string, detail: string, background = false, prefix?: string, onAlways?: () => void): Promise<boolean> {
   if (!sessionId) return Promise.resolve(false);
   const asking = this.sessions().find(item => item.id === sessionId);
   const project = asking?.noFolder ? undefined : asking?.project?.path || this.currentProject()?.path;
@@ -38,14 +38,14 @@ export function askInChat(this: ExtensionHost, sessionId: string | undefined, ti
       this.output.appendLine(`Approval request "${title}" went unanswered for 10 minutes; rejecting it so the turn can finish.`);
       this.settleApproval(id, false);
     }, APPROVAL_TIMEOUT_MS);
-    this.pendingApprovals.set(id, { sessionId, background, resolve, timer, ...(project ? { project } : {}), ...(prefix ? { prefix } : {}) });
+    this.pendingApprovals.set(id, { sessionId, background, resolve, timer, ...(project ? { project } : {}), ...(prefix ? { prefix } : {}), ...(onAlways ? { onAlways } : {}) });
     this.sidebar.postMessage({
       type: 'approvalRequest',
       sessionId,
       id,
       title,
       detail: detail.slice(0, 2000),
-      canAlwaysAllow: Boolean(project && prefix),
+      canAlwaysAllow: Boolean(onAlways || (project && prefix)),
     });
     this.notifyDesktop(title, detail.slice(0, 300));
   });
@@ -116,7 +116,10 @@ export function settleApproval(this: ExtensionHost, id: string, allow: boolean, 
   this.pendingApprovals.delete(id);
   clearTimeout(pending.timer);
   // "Always allow" remembers the command prefix for this project, so later matching requests skip the prompt.
-  if (allow && always && pending.project && pending.prefix) {
+  if (allow && always && pending.onAlways) {
+    try { pending.onAlways(); } catch (error) { this.output.appendLine(`Could not trust workflow: ${String(error)}`); }
+  }
+  if (allow && always && !pending.onAlways && pending.project && pending.prefix) {
     try {
       addAllowRule(pending.project, pending.prefix);
       this.output.appendLine(`Always allowing "${pending.prefix}" in ${pending.project}.`);
@@ -199,12 +202,13 @@ export async function decideApprovalInner(this: ExtensionHost, chat: Chat, actor
     if (conflict) return `"${path}" is locked by subagent "${conflict.label}" until it finishes. Edit other files or wait.`;
     // Memory vaults are part of every agent's permissions, like any file in the project, unless the user
     // turned off agent writes to the knowledge folders (knowledge.agentWrites); then edits are asked about.
-    if (path && isMemoryPath(path) && this.memorySettings().enabled && getUnifyFeature('knowledge.agentWrites')) return true;
+    if (path && isMemoryPath(path, this.memorySettings().global) && this.memorySettings().enabled && getUnifyFeature('knowledge.agentWrites')) return true;
     // Outside the working copy nothing reviews the edit, so only full or most access skips asking.
     const outsidePath = !path ? this.rawToolPath(info.input) : undefined;
     if (outsidePath) {
       const outsideConflict = this.lockConflict(chat, this.fileKey(chat, outsidePath), actor.owner);
       if (outsideConflict) return `"${outsidePath}" is locked by subagent "${outsideConflict.label}" until it finishes. Edit other files or wait.`;
+      if (isMemoryPath(outsidePath, this.memorySettings().global) && this.memorySettings().enabled && getUnifyFeature('knowledge.agentWrites')) return true;
       if (this.approvalMode === 'most') {
         const reason = recklessPathReason(outsidePath);
         return reason ? this.blockReckless(chat, actor, reason, outsidePath) : true;
@@ -220,8 +224,8 @@ export async function decideApprovalInner(this: ExtensionHost, chat: Chat, actor
   if (this.approvalMode === 'full' || (this.approvalMode === 'auto' && !isRiskyAction(description))) return true;
   // Only shell commands can be remembered as an allow rule ("Always allow").
   const command = info && typeof info.input.command === 'string' ? info.input.command : '';
-  const prefix = command ? commandPrefix(command) : undefined;
-  return this.askInChat(chat.record.id, actor.owner === PARENT.owner ? 'Permission requested' : `Subagent "${actor.label}" requests permission`, description, background, prefix);
+  const prefix = info?.workflowApproval ? undefined : command ? commandPrefix(command) : undefined;
+  return this.askInChat(chat.record.id, info?.workflowApproval ? `Run workflow ${info.workflowApproval.name}` : actor.owner === PARENT.owner ? 'Permission requested' : `Subagent "${actor.label}" requests permission`, description, background, prefix, info?.workflowApproval?.onAlways);
 }
 
 /** Full and Most access both skip the approval prompts for reads outside the project and for sensitive paths. */

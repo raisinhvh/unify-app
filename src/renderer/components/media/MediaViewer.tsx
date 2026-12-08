@@ -207,7 +207,7 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
       const moved = Math.abs(rest) > 0.0005;
       element.style.transformOrigin = 'top left';
       element.style.transform = moved ? `translate(${from.x * rest}px, ${from.y * rest}px) scale(${scaleX}, ${scaleY})` : '';
-      element.style.borderRadius = moved ? `${4 / Math.max(0.02, scaleX)}px / ${4 / Math.max(0.02, scaleY)}px` : '';
+      element.style.borderRadius = moved ? `calc(var(--radius-small) / ${Math.max(0.02, scaleX)}) / calc(var(--radius-small) / ${Math.max(0.02, scaleY)})` : '';
       element.style.opacity = String(fade);
       return;
     }

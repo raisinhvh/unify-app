@@ -1,0 +1,7 @@
+/* Terminal design overrides. Every rule must be scoped under :root[data-design="terminal"]. */
+
+/* strokeStyle dashed is for the rules between rows and sections; box outlines (buttons, inputs, cards) stay solid
+   so controls read as solid blocks rather than dotted noise. */
+:root[data-design="terminal"] {
+  --line-box: var(--stroke-box) solid var(--border);
+}

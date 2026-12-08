@@ -14,6 +14,7 @@ import { post } from '../../bridge';
 import type { JSX } from 'solid-js';
 import type { SidebarFeatures } from '../../protocol';
 import { viewState } from '../../store';
+import { designOrder, designs, schemeSetting, setScheme, type SchemeSetting } from '../../theme';
 import { feature, featureDefinitions, setFeature, type FeatureDefinition, type FeatureId, type FeatureValue } from '../../store/features';
 
 export type SectionId =
@@ -43,7 +44,16 @@ export interface SectionInfo {
 
 /** Nav order. Appearance first (Figma 25), then features, then the hand-drawn sections. */
 export const sections: SectionInfo[] = [
-  { id: 'appearance', title: 'Appearance', lede: 'How Unify looks on this device.', keywords: 'theme colour color dark light walnut graphite paper slate moss ink oled density size text' },
+  {
+    id: 'appearance',
+    title: 'Appearance',
+    lede: 'How Unify looks on this device.',
+    keywords: [
+      'theme design style look font radius corners density compact palette colour color dark light system scheme',
+      ...designOrder.map(id => designs[id].name),
+      'oled size text',
+    ].join(' ').toLowerCase(),
+  },
   { id: 'motion', title: 'Motion', lede: 'How things move. The real value always changes at once; motion is only for show.' },
   { id: 'chats', title: 'Chats', lede: 'The Chats panel, panes and what each message carries.' },
   { id: 'agents', title: 'Agents', lede: 'How chat agents run. Subagents, the explorer, helper models and messaging live in Agents.', keywords: 'subagent profile explorer helper models decider smart auto rank review name summary messaging' },
@@ -263,8 +273,25 @@ function accessibilityRow<Key extends keyof Accessibility>(
   };
 }
 
+/** Dark / Light / System for the chosen design (theme/index.ts). Leads the Appearance rows, under the design cards. */
+export const schemeRow: SettingRow = {
+  key: 'theme:scheme',
+  section: 'appearance',
+  label: 'Mode',
+  description: 'Every design has a dark and a light version. System follows your OS.',
+  kind: 'select',
+  options: [
+    { value: 'dark', label: 'Dark' },
+    { value: 'light', label: 'Light' },
+    { value: 'system', label: 'System' },
+  ],
+  read: () => schemeSetting(),
+  write: value => setScheme(value as SchemeSetting),
+};
+
 function engineExtraRows(): SettingRow[] {
   return [
+    schemeRow,
     accessibilityRow('spacing', 'appearance', 'Density', 'Compact fits more rows in lists and panes.', {
       options: [
         { value: 'compact', label: 'Compact' },

@@ -56,6 +56,8 @@ import {
 } from './setup';
 import { handleHubRequest } from './hub';
 import { RequestPaths, requestPaths, titleFromId } from './state';
+import { handleWorkflowRequest } from '../../workflows/requests';
+import type { WorkflowRequest } from '../../workflows/types';
 import { Audience, KnowledgeDraft, KnowledgeScope, PackSetupState, SetupSummary, ToolKind, ToolPolicy, UnifyRequestContext, UnifyRequestMessage } from './types';
 
 export { disposeUnifyRequestWatchers } from './workspace';
@@ -220,6 +222,13 @@ export async function handleUnifyRequest(
 
   if (isFilesType(type)) {
     return handleFilesRequest(message, type, send, reply, projectContext(message, context));
+  }
+
+  /* Workflows --------------------------------------------------------------------------------------------- */
+
+  if (['workflowList', 'readWorkflowFile', 'saveWorkflowFile', 'createWorkflow', 'removeWorkflow', 'workflowRuns'].includes(type)) {
+    const selected = projectContext(message, context);
+    return handleWorkflowRequest(message as Extract<WorkflowRequest, { type: 'workflowList' | 'readWorkflowFile' | 'saveWorkflowFile' | 'createWorkflow' | 'removeWorkflow' | 'workflowRuns' }>, reply, selected.workspaceRoot);
   }
 
   /* Knowledge --------------------------------------------------------------------------------------------- */

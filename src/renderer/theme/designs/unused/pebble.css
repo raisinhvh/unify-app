@@ -1,0 +1,7 @@
+/* Pebble design overrides. Every rule must be scoped under :root[data-design="pebble"]. */
+
+/* Softer strokes: box outlines and dividers are a lighter mix of --border so the round shapes stay gentle. */
+:root[data-design="pebble"] {
+  --line-box: var(--stroke-box) var(--stroke-style) color-mix(in srgb, var(--border) 75%, transparent);
+  --line-divider: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--border) 65%, transparent);
+}

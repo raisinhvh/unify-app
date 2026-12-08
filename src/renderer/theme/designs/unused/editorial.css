@@ -1,0 +1,24 @@
+/* Editorial design overrides. Every rule must be scoped under :root[data-design="editorial"]. */
+
+/* Box outlines are off, so single-line fields that sit on the pane colour would vanish: rule them underneath
+   like a form on paper. */
+:root[data-design="editorial"] .question-notes-input,
+:root[data-design="editorial"] .question-other-input {
+  background: transparent;
+  border-bottom: var(--stroke-divider) solid var(--border);
+  border-radius: 0;
+}
+
+:root[data-design="editorial"] .question-notes-input:focus,
+:root[data-design="editorial"] .question-other-input:focus {
+  border-bottom-color: var(--text3);
+}
+
+/* Secondary buttons keep a faint tint so they still read as buttons without an outline. */
+:root[data-design="editorial"] .button-secondary {
+  background: var(--fill-hover);
+}
+
+:root[data-design="editorial"] .button-secondary:hover:not(:disabled) {
+  background: var(--fill-selected);
+}

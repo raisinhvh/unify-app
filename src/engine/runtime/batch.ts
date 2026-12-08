@@ -6,6 +6,7 @@ import { getUnifyFeature } from '../unify/settings';
 import { isLineRange, mergeLineRanges, RANGE_CONTEXT_LINES, rangeHash } from './rangeEdit';
 import type { LineRange } from './rangeEdit';
 import { activeRustTool } from './rustTools';
+import { isMemoryPath } from './memory';
 
 /**
  * Advanced batching: one `batch` call on the Unify bridge runs several tool calls and returns one result.
@@ -382,12 +383,12 @@ function absolutePath(cwd: string, path: unknown): { value: string; absolute: st
 /** Whether a path leaves the working copy, directly or through a symlink. A path that does not exist is judged by its text. */
 export async function outsideWorkingCopy(cwd: string, path: unknown): Promise<boolean> {
   const { absolute } = absolutePath(cwd, path);
-  if (leavesRoot(relative(cwd, absolute))) return true;
+  const outside = leavesRoot(relative(cwd, absolute));
   try {
     const [root, real] = await Promise.all([realpath(cwd), realpath(absolute)]);
-    return leavesRoot(relative(root, real));
+    return (outside || leavesRoot(relative(root, real))) && !isMemoryPath(real);
   } catch {
-    return false;
+    return outside && !isMemoryPath(absolute);
   }
 }
 

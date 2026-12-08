@@ -5,12 +5,12 @@
   gap: 6px;
   width: 40px;
   padding: 6px 0;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   transition: background-color 120ms ease;
 }
 
 .usage-meter:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .usage-bar {
@@ -22,12 +22,12 @@
 .usage-bar-slim {
   width: 20px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: calc(2px * var(--radius-k));
 }
 
 .usage-bar-wide {
   height: 6px;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--radius-k));
   margin: 4px 8px 8px;
 }
 
@@ -86,7 +86,7 @@
 
 .usage-row:hover,
 .usage-row:focus-visible {
-  background-color: var(--hover);
+  background-color: var(--fill-hover);
 }
 
 .usage-glyph {

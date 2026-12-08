@@ -3,10 +3,11 @@
  * editor and its languages only load when the Files screen opens.
  *
  *   workers   Vite `?worker` imports; no Vite plugin and no CDN, so they pass the app's CSP ('self').
- *   theme     'unify' is built from the live CSS variables, so it matches all 7 themes. It is re-defined
- *             whenever the app theme changes (theme/currentTheme). The find widget (Ctrl+F) is themed as a
- *             raised popover with the FindBar's match tints.
- *   font      the code font (JetBrains Mono, var(--font-mono)) at 12/18 like the Figma editor.
+ *   theme     'unify' is built from the live CSS variables, so it matches every design in both schemes. It is
+ *             re-defined whenever the written look changes (theme/appliedLook: design + scheme). The find widget
+ *             (Ctrl+F) is themed as a raised popover with the FindBar's match tints.
+ *   font      the design's code font (var(--font-mono)) at 12/18 like the Figma editor. FilesEditor re-applies
+ *             editorFont() when the look changes.
  */
 import * as monaco from 'monaco-editor';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
@@ -14,8 +15,7 @@ import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
 import CssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
-import { FONT_FAMILY_CODE } from '../../theme/fonts';
-import { currentTheme, lightThemes } from '../../theme';
+import { appliedLook } from '../../theme';
 
 export type Monaco = typeof monaco;
 
@@ -34,10 +34,16 @@ const quietDiagnostics = { noSemanticValidation: true, noSyntaxValidation: false
 monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(quietDiagnostics);
 monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(quietDiagnostics);
 
-/** Monaco needs a literal family, so this resolves var(--font-mono) at mount time. */
+const FALLBACK_CODE_FONT = "'JetBrains Mono', ui-monospace, monospace";
+
+function codeFontFamily(): string {
+  return getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || FALLBACK_CODE_FONT;
+}
+
+/** Monaco needs a literal family, so this resolves var(--font-mono) when called (mount and design changes). */
 export function editorFont() {
   return {
-    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || FONT_FAMILY_CODE,
+    fontFamily: codeFontFamily(),
     fontSize: 12,
     lineHeight: 18,
     fontLigatures: true,
@@ -85,7 +91,7 @@ function token(name: string, alpha = 1): string {
 }
 
 export function defineUnifyTheme(): void {
-  const light = lightThemes.has(currentTheme());
+  const light = appliedLook().scheme === 'light';
   const wood = light ? 'wood-dark' : 'wood-light';
   monaco.editor.defineTheme('unify', {
     base: light ? 'vs' : 'vs-dark',
@@ -193,15 +199,20 @@ export function defineUnifyTheme(): void {
   monaco.editor.setTheme('unify');
 }
 
-let fontsMeasured = false;
+let measuredFamily = '';
+
+/** Remeasures glyph widths once the current code font has loaded (first mount and after a design change). */
+export function remeasureCodeFont(): void {
+  const family = codeFontFamily();
+  if (family === measuredFamily) return;
+  measuredFamily = family;
+  void document.fonts.load(`12px ${family}`).then(() => monaco.editor.remeasureFonts());
+}
 
 /** Call once per editor mount: defines the theme and remeasures once the code font has loaded. */
 export function prepareMonaco(): Monaco {
   defineUnifyTheme();
-  if (!fontsMeasured) {
-    fontsMeasured = true;
-    void document.fonts.load(`12px ${FONT_FAMILY_CODE}`).then(() => monaco.editor.remeasureFonts());
-  }
+  remeasureCodeFont();
   return monaco;
 }
 

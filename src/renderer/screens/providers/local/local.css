@@ -75,6 +75,8 @@
 }
 
 .pv-local-group-heading {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   margin: 14px 0 2px;
   color: var(--text2);
   font-size: calc(12px * var(--text-scale, 1));
@@ -276,7 +278,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .pv-local-engine-row:last-child {
@@ -403,8 +405,9 @@
   overflow: auto;
   color: var(--text2);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border: var(--line-box);
+  border-radius: calc(6px * var(--radius-k));
+  box-shadow: var(--shadow-card);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -448,8 +451,9 @@
   bottom: 8px;
   padding: 2px 8px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
 }
 
 .pv-local-settings {

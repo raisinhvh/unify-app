@@ -30,8 +30,8 @@
   max-width: 72px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: var(--line-box);
+  border-radius: var(--radius-small);
   background: var(--raised);
   cursor: pointer;
   transition: border-color 140ms ease-out;
@@ -74,7 +74,7 @@
 }
 
 .media-print:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: var(--stroke-focus) solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -123,7 +123,7 @@
   top: 0;
   left: 0;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: #000;
   transform-origin: top left;
   will-change: transform, opacity;

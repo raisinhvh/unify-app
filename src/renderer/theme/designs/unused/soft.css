@@ -1,0 +1,19 @@
+/* Soft design overrides. Every rule must be scoped under :root[data-design="soft"]. */
+
+/* Pane outlines (dark palettes only, light ones are strokeless) are softened so the shadow does the lifting. */
+:root[data-design="soft"] {
+  --line-pane: var(--stroke-pane) solid color-mix(in srgb, var(--pane-border) 55%, transparent);
+}
+
+/* Strokeless boxes that don't read --fill-box would vanish: give them the raised fill. */
+:root[data-design="soft"] .button-secondary {
+  background-color: var(--fill-box);
+}
+
+:root[data-design="soft"] .button-secondary:hover:not(:disabled) {
+  background-color: var(--fill-hover);
+}
+
+:root[data-design="soft"] .question-notes-input {
+  background: var(--fill-box);
+}

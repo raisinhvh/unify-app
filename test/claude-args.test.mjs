@@ -24,7 +24,7 @@ globalThis.__dshClaudeArgsTestSpawn = (command, args, options) => {
 };
 
 const bundled = await build({
-  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts';", resolveDir: 'src/engine', loader: 'ts' },
+  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';", resolveDir: 'src/engine', loader: 'ts' },
   bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'fake-cli', setup(builder) {
     builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'process', namespace: 'fake' }));
@@ -34,7 +34,7 @@ const bundled = await build({
       : 'export const cliCommand = provider => provider; export const cliEnv = () => ({ HOME: "home" });' }));
   } }],
 });
-const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, setActiveGlobalMemory, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 resetUnifySettingsCache();
 after(async () => {
   if (originalUnifyHome === undefined) delete process.env.UNIFY_HOME;
@@ -45,6 +45,18 @@ after(async () => {
 const delegate = { command: 'node', args: ['delegate-server.js'], env: { DSH_DELEGATE_OWNER: 'owner' } };
 const turn = (extras = {}) => ({ account: { provider: 'claude-cli' }, cwd: process.cwd(), backend: 'configured-model', prompt: 'Say hi', onText() {}, onTool() {}, ...extras });
 const send = (child, event) => child.stdout.write(JSON.stringify(event) + '\n');
+
+test('Claude grants the active vault to normal and read-only explorer turns', () => {
+  const vault = 'C:\\Users\\Someone\\.unify\\memory';
+  setActiveGlobalMemory(vault);
+  try {
+    for (const extras of [{}, { explorer: true }]) {
+      const args = claudeArgs(turn(extras));
+      assert.equal(args[args.indexOf('--add-dir') + 1], vault);
+    }
+  } finally { setActiveGlobalMemory(undefined); }
+  assert.ok(!claudeArgs(turn()).includes('--add-dir'));
+});
 
 test('a normal Claude turn keeps the arguments it had before the refactor', () => {
   const args = claudeArgs(turn({ delegate, system: 'Rules', effort: 'high', sessionId: 'session-1' }));

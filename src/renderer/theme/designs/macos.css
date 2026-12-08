@@ -1,0 +1,10 @@
+/* macOS design overrides. Every rule must be scoped under :root[data-design="macos"]. */
+
+/* Quieter separators like AppKit's, and the wide translucent accent focus ring. */
+:root[data-design="macos"] {
+  --line-divider: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+:root[data-design="macos"] :focus-visible {
+  outline-color: color-mix(in srgb, var(--accent-light) 55%, transparent);
+}

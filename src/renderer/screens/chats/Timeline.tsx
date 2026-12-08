@@ -42,6 +42,7 @@ import { EditRow, LiveEditDetail } from './EditPreview';
 import { InternalIcon, internalLoader } from './internalTools';
 import { SubagentStrip, ToolMediaLine } from './MediaLines';
 import { QuestionRow } from './QuestionRow';
+import { WorkflowCard } from './workflow/WorkflowCard';
 import { handleMarkdownClick, handleMarkdownKeyDown, renderMarkdown } from './markdown';
 import './timeline.css';
 
@@ -1061,6 +1062,9 @@ function FeedRow(props: {
           </Match>
           <Match when={item().kind === 'note' && (item() as Extract<FeedItem, { kind: 'note' }>)}>
             {note => <NoteEntry item={note()} />}
+          </Match>
+          <Match when={item().kind === 'workflow' && (item() as Extract<FeedItem, { kind: 'workflow' }>)}>
+            {workflow => <WorkflowCard chatId={props.chatId} run={workflow().run} />}
           </Match>
           <Match when={item().kind === 'subagent' && (item() as Extract<FeedItem, { kind: 'subagent' }>)}>
             {subagent => (

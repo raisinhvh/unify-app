@@ -517,6 +517,23 @@ export function applyHostMessage(message: SidebarHostMessage): void {
           if (!timeline.some(item => item.id === id)) timeline.push({ id, kind: 'agentMessage', message: message.message });
         }));
         break;
+      case 'workflowEvent':
+      {
+        // Every event carries the full run snapshot. The first adds the card; later ones reconcile into it
+        // (elements keyed by id), so the card's element components keep their state and animate between values.
+        const id = `workflow:${message.run.runId}`;
+        const index = (viewState.timeline[message.sessionId] || []).findIndex(item => item.id === id);
+        if (index < 0) {
+          setViewState(produce(state => {
+            timelineOf(state, message.sessionId).push({ id, kind: 'workflow', run: message.run });
+          }));
+        } else {
+          setViewState('timeline', message.sessionId, index, produce(item => {
+            if (item.kind === 'workflow') item.run = reconcile(message.run, { key: 'id' })(item.run);
+          }));
+        }
+      }
+        break;
       case 'agentRoster':
         setAgentRoster(message.agents || []);
         break;

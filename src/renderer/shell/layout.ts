@@ -16,7 +16,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { bridge } from '../bridge';
 import { readPersisted, writePersisted } from '../persist';
 
-export type PaneKind = 'chat' | 'files' | 'knowledge' | 'terminal' | 'image' | 'git';
+export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git';
 
 export interface PaneInstance {
   id: string;
@@ -117,8 +117,8 @@ export const presetNames: Record<PresetId, string> = {
   cols3Stack: 'Columns + stack',
 };
 
-const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'terminal', 'image', 'git'];
-const singletonKinds: PaneKind[] = ['files', 'knowledge'];
+const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git'];
+const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows'];
 
 // ---------------------------------------------------------------------------------------------
 // Keys and builders

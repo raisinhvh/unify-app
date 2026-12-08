@@ -1,11 +1,10 @@
 /**
  * DEV ONLY preview of the Setup wizard over Home (covered), as the Shell will mount it.
  *
- *   /dev-o3/o3-setup.html?step=welcome|providers|project|tools|extras|done&accounts=none&theme=walnutLight
+ *   /dev-o3/o3-setup.html?step=welcome|providers|project|tools|extras|done&accounts=none&design=walnut&scheme=light
  *
  * App modules load after the mock bridge is installed (the store reads it at module scope).
  */
-import type { ThemeId } from '../theme';
 import { accountMessages, mockEmit } from './o3-fixtures';
 
 const projects = [
@@ -34,8 +33,7 @@ async function boot(): Promise<void> {
   await import('./o3-preview.css');
 
   theme.installTheme();
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
 
   for (const project of projects) chatsProjects.selectProject(project);
   const step = (params.get('step') ?? 'welcome') as Parameters<typeof state.goToStep>[0];

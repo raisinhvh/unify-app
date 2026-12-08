@@ -38,7 +38,7 @@
   right: -1px;
   top: 0;
   bottom: 0;
-  border-radius: 2px;
+  border-radius: calc(2px * var(--radius-k));
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   transform-origin: left center;
   transform: scaleX(0);
@@ -82,7 +82,7 @@
   top: -0.06em;
   bottom: -0.06em;
   width: 1.5px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
 }
 
 /* ---------- Rolling number ---------- */

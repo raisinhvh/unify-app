@@ -3,7 +3,7 @@
  *
  *   chats      Home underneath + the tiled workspace (chats, Files, Terminal, Source Control and image panes;
  *              the Shell draws the rail entries for the panes, see shell/Shell.tsx)
- *   knowledge, toolpacks, agents, providers   rail items with their own screen
+ *   knowledge, workflows, toolpacks, agents, providers   rail items with their own screen
  *   files      no longer a route: kept in the union so a persisted route can be read; the Shell opens
  *              the Files pane and moves to chats (shell/Shell.tsx)
  *   hub        reached from Toolpacks (no rail item, as in Figma)
@@ -18,9 +18,9 @@ import { createSignal } from 'solid-js';
 import type { IconName } from './components';
 import { readPersisted, writePersisted } from './persist';
 
-export type RouteId = 'chats' | 'files' | 'knowledge' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'settings' | 'updates' | 'setup';
+export type RouteId = 'chats' | 'files' | 'knowledge' | 'workflows' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'settings' | 'updates' | 'setup';
 
-const routeIds: RouteId[] = ['chats', 'files', 'knowledge', 'toolpacks', 'hub', 'agents', 'providers', 'settings', 'updates', 'setup'];
+const routeIds: RouteId[] = ['chats', 'files', 'knowledge', 'workflows', 'toolpacks', 'hub', 'agents', 'providers', 'settings', 'updates', 'setup'];
 
 export interface RouteInfo {
   id: RouteId;
@@ -35,6 +35,7 @@ export interface RouteInfo {
 export const railRoutes: RouteInfo[] = [
   { id: 'chats', label: 'Chats', icon: 'chats' },
   { id: 'knowledge', label: 'Knowledge', icon: 'knowledge' },
+  { id: 'workflows', label: 'Workflows', icon: 'workflow' },
   { id: 'toolpacks', label: 'Toolpacks', icon: 'toolpacks' },
   { id: 'agents', label: 'Agents', icon: 'bot' },
   { id: 'providers', label: 'Providers', icon: 'providers' },

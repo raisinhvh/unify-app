@@ -1,12 +1,11 @@
 /**
  * DEV ONLY preview of Settings, framed like the Shell (rail | settings nav in the panel slot | content card).
  *
- *   /dev-o3/o3-settings.html?section=power&power=countdown|armed|failed|off&github=in|token|out|error&theme=walnutLight
+ *   /dev-o3/o3-settings.html?section=power&power=countdown|armed|failed|off&github=in|token|out|error&design=walnut&scheme=light
  *
  * App modules load after the mock bridge and the boot state are in place (the store reads both at module scope).
  */
 import type { SidebarViewState } from '../protocol';
-import type { ThemeId } from '../theme';
 import { accountMessages, mockEmit, previewModels, writeBootState } from './o3-fixtures';
 
 type GitHubState = NonNullable<SidebarViewState['github']>;
@@ -69,8 +68,7 @@ async function boot(): Promise<void> {
   await import('./o3-preview.css');
 
   theme.installTheme();
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
   const section = params.get('section');
   if (section) settings.openSettingsSection(section as Parameters<typeof settings.openSettingsSection>[0]);
 

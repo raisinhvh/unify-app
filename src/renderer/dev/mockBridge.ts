@@ -68,7 +68,7 @@ async function loadFixture(name: string): Promise<Fixture> {
   };
 }
 
-const timeKeys = new Set(['updatedAt', 'resetsAt', 'fetchedAt']);
+const timeKeys = new Set(['updatedAt', 'resetsAt', 'fetchedAt', 'startedAt', 'endedAt', 'until']);
 const epochThreshold = 1e11;
 
 type UnifyFeatureValue = boolean | number | string;
@@ -120,6 +120,271 @@ function resolveTimes<T>(value: T, now: number): T {
   return result as T;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Workflows (screens/workflows): a small library so the screen renders and can be clicked through.
+
+const minute = 60000;
+const day = 24 * 60 * minute;
+const workflowGlobalRoot = 'C:\\Users\\you\\.unify\\global-memory\\workflows';
+const workflowProjectRoot = 'C:\\Projects\\Farming RNG\\.unify\\workflows';
+
+const renderTurntableManifest = {
+  name: 'render-turntable',
+  description: 'Renders a 360° turntable of a Blender scene and encodes it to MP4 for store pages and previews.',
+  runtime: 'python',
+  entry: 'render.py',
+  toolpack: 'blender',
+  version: 3,
+  inputs: {
+    blend_file: {
+      type: 'path',
+      required: true,
+      description: 'Scene to render; the active camera is used as the starting angle',
+    },
+    frames: {
+      type: 'integer',
+      default: 120,
+      description: 'Frames for one full rotation',
+    },
+    resolution: {
+      type: 'enum',
+      default: '1080p',
+      options: ['720p', '1080p', '4k'],
+      description: '720p, 1080p or 4k',
+    },
+    samples: {
+      type: 'integer',
+      default: 64,
+      description: 'Cycles samples per frame',
+    },
+    output_dir: {
+      type: 'path',
+      default: './renders',
+      description: 'Frames, MP4 and contact sheet go here',
+    },
+  },
+  steps: [
+    'Open the scene in Blender headless',
+    'Add a turntable rig: camera orbits the origin once',
+    'Render the frames with Cycles',
+    'Encode turntable.mp4 with ffmpeg at 24 fps',
+    'Write a 4 × 3 contact sheet',
+  ],
+};
+
+const renderTurntableReadme = [
+  '# render-turntable',
+  '',
+  'Run it on a saved .blend with the subject at the world origin. The rig is added to a copy of the scene, so the original file is never changed. Frames that already exist in output_dir are skipped, which makes re-runs after a crash cheap.',
+  '',
+  '- Needs Blender 4.1 or newer and ffmpeg on PATH',
+  '- The blender toolpack must be connected for the live preview',
+  '',
+].join('\n');
+
+const renderTurntableScript = [
+  '"""render-turntable: 360° turntable of a .blend, encoded to MP4."""',
+  'import json',
+  'import subprocess',
+  'from pathlib import Path',
+  '',
+  'import bpy  # provided by the blender toolpack runtime',
+  'from unify import step, progress, preview, files',
+  '',
+  'def add_rig(frames: int) -> None:',
+  '    # Parent the active camera to an empty and spin it once over the range.',
+  '    pivot = bpy.data.objects.new("turntable_pivot", None)',
+  '    bpy.context.scene.collection.objects.link(pivot)',
+  '    camera = bpy.context.scene.camera',
+  '    camera.parent = pivot',
+  '    pivot.rotation_euler = (0, 0, 0)',
+  '    pivot.keyframe_insert("rotation_euler", frame=1)',
+  '    pivot.rotation_euler = (0, 0, 6.283185)',
+  '    pivot.keyframe_insert("rotation_euler", frame=frames + 1)',
+  '',
+  'def main(inputs: dict) -> None:',
+  '    out = Path(inputs["output_dir"]) / Path(inputs["blend_file"]).stem',
+  '    out.mkdir(parents=True, exist_ok=True)',
+  '',
+  '    with step("Open the scene in Blender headless"):',
+  '        bpy.ops.wm.open_mainfile(filepath=inputs["blend_file"])',
+  '',
+  '    with step("Add a turntable rig"):',
+  '        add_rig(inputs["frames"])',
+  '',
+  '    with step("Render the frames with Cycles"):',
+  '        scene = bpy.context.scene',
+  '        scene.cycles.samples = inputs["samples"]',
+  '        for frame in range(1, inputs["frames"] + 1):',
+  '            target = out / f"turntable_{frame:04d}.png"',
+  '            if target.exists():',
+  '                continue  # re-runs skip finished frames',
+  '            scene.frame_set(frame)',
+  '            scene.render.filepath = str(target)',
+  '            bpy.ops.render.render(write_still=True)',
+  '            progress(frame, inputs["frames"], label="Rendering frames")',
+  '            preview(target, live=True)',
+  '',
+  '    with step("Encode turntable.mp4 with ffmpeg at 24 fps"):',
+  '        subprocess.run(["ffmpeg", "-y", "-framerate", "24",',
+  '                        "-i", str(out / "turntable_%04d.png"),',
+  '                        "-pix_fmt", "yuv420p", str(out / "turntable.mp4")], check=True)',
+  '',
+  '    with step("Write a 4 × 3 contact sheet"):',
+  '        files([out / "turntable.mp4", out / "contact_sheet.png"])',
+  '',
+  'if __name__ == "__main__":',
+  '    main(json.loads(Path("inputs.json").read_text()))',
+  '',
+].join('\n');
+
+interface MockWorkflowDefinition {
+  scope: 'global' | 'project';
+  topic: string[];
+  name: string;
+  description?: string;
+  runtime?: string;
+  entry?: string;
+  toolpack?: string;
+  /** Replaces the generated manifest (render-turntable). */
+  manifest?: Record<string, unknown>;
+  /** A broken workflow.json: the folder is listed with this error and no manifest. */
+  error?: string;
+  /** Days ago it was created and last edited. */
+  createdDaysAgo: number;
+  editedDaysAgo: number;
+}
+
+const mockWorkflowDefinitions: MockWorkflowDefinition[] = [
+  { scope: 'global', topic: ['animation'], name: 'retarget-mixamo-clip', description: 'Retargets a Mixamo FBX onto an R15 rig and bakes the result.', runtime: 'python', entry: 'retarget.py', toolpack: 'blender', createdDaysAgo: 40, editedDaysAgo: 12 },
+  { scope: 'global', topic: ['animation'], name: 'loop-check', description: 'Checks that a clip\'s first and last poses match within a tolerance.', runtime: 'python', entry: 'check.py', toolpack: 'blender', createdDaysAgo: 33, editedDaysAgo: 33 },
+  { scope: 'global', topic: ['blender'], name: 'render-turntable', manifest: renderTurntableManifest, createdDaysAgo: 67, editedDaysAgo: 2 },
+  { scope: 'global', topic: ['blender'], name: 'bake-normal-maps', description: 'Bakes high-poly detail onto a low-poly mesh as a tangent-space normal map.', runtime: 'python', entry: 'bake.py', toolpack: 'blender', createdDaysAgo: 50, editedDaysAgo: 9 },
+  { scope: 'global', topic: ['blender'], name: 'decimate-for-roblox-ugc', description: 'Decimates a mesh under the UGC triangle budget and exports an FBX.', runtime: 'python', entry: 'decimate.py', toolpack: 'blender', createdDaysAgo: 21, editedDaysAgo: 4 },
+  { scope: 'global', topic: ['images'], name: 'remove-background', description: 'Cuts the subject out of every image in a folder.', runtime: 'python', entry: 'cutout.py', createdDaysAgo: 80, editedDaysAgo: 30 },
+  { scope: 'global', topic: ['images'], name: 'icon-sheet', description: 'Packs icons into a padded sprite sheet with a JSON index.', runtime: 'node', entry: 'sheet.mjs', createdDaysAgo: 18, editedDaysAgo: 6 },
+  { scope: 'global', topic: ['video'], name: 'trim-silence', description: 'Cuts silent stretches out of a recording.', runtime: 'bash', entry: 'trim.sh', createdDaysAgo: 44, editedDaysAgo: 44 },
+  { scope: 'global', topic: ['video'], name: 'make-gif', description: 'Turns a clip into a small looping GIF.', runtime: 'powershell', entry: 'gif.ps1', createdDaysAgo: 15, editedDaysAgo: 3 },
+  { scope: 'project', topic: ['roblox'], name: 'export-animation-clips', description: 'Exports every animation in the rig to KeyframeSequences.', runtime: 'luau', entry: 'export.luau', toolpack: 'roblox-studio', createdDaysAgo: 12, editedDaysAgo: 1 },
+  { scope: 'project', topic: ['roblox'], name: 'publish-to-creator-store', description: 'Uploads a model to the Creator Store with its thumbnail.', runtime: 'node', entry: 'publish.mjs', toolpack: 'roblox-studio', createdDaysAgo: 9, editedDaysAgo: 9 },
+  { scope: 'project', topic: ['farming'], name: 'crop-balance-sheet', error: 'workflow.json: Unexpected token } in JSON at position 214 (line 9, column 3)', entry: 'balance.py', createdDaysAgo: 5, editedDaysAgo: 0 },
+];
+
+interface MockWorkflow {
+  summary: {
+    id: string;
+    scope: 'global' | 'project';
+    topic: string[];
+    path: string;
+    manifest?: Record<string, unknown>;
+    error?: string;
+    files: string[];
+    createdAt: number;
+    updatedAt: number;
+  };
+  contents: Map<string, string>;
+}
+
+function scriptStub(definition: MockWorkflowDefinition): string {
+  const header = definition.description ?? definition.name;
+  switch (definition.runtime) {
+    case 'node':
+      return `// ${definition.name}: ${header}\nimport { step } from 'unify';\n\nawait step('Run', async () => {\n  // ...\n});\n`;
+    case 'bash':
+      return `#!/usr/bin/env bash\n# ${definition.name}: ${header}\nset -euo pipefail\n`;
+    case 'powershell':
+      return `# ${definition.name}: ${header}\n$ErrorActionPreference = 'Stop'\n`;
+    case 'luau':
+      return `-- ${definition.name}: ${header}\nlocal Unify = require("unify")\n\nUnify.step("Run", function()\nend)\n`;
+    default:
+      return `"""${definition.name}: ${header}"""\nfrom unify import step\n\nwith step("Run"):\n    pass\n`;
+  }
+}
+
+function createMockWorkflows(now: number): Map<string, MockWorkflow> {
+  const workflows = new Map<string, MockWorkflow>();
+  for (const definition of mockWorkflowDefinitions) {
+    const workflow = buildMockWorkflow(definition, now);
+    workflows.set(workflow.summary.id, workflow);
+  }
+  return workflows;
+}
+
+function buildMockWorkflow(definition: MockWorkflowDefinition, now: number): MockWorkflow {
+  const relative = [...definition.topic, definition.name].join('/');
+  const root = definition.scope === 'global' ? workflowGlobalRoot : workflowProjectRoot;
+  const manifest = definition.error
+    ? undefined
+    : definition.manifest ?? {
+      name: definition.name,
+      description: definition.description ?? '',
+      runtime: definition.runtime ?? 'python',
+      entry: definition.entry ?? 'main.py',
+      ...(definition.toolpack ? { toolpack: definition.toolpack } : {}),
+      version: 1,
+      steps: ['Read the inputs', 'Do the work', 'Report the result'],
+    };
+  const entry = String(manifest?.entry ?? definition.entry ?? 'main.py');
+  const contents = new Map<string, string>();
+  // The broken manifest has a trailing comma and a stray brace, which is what the listed error describes.
+  contents.set('workflow.json', definition.error
+    ? `{\n  "name": "${definition.name}",\n  "runtime": "python",\n  "entry": "${entry}",\n  "inputs": {\n    "season": { "type": "string" },\n  }\n  }\n}\n`
+    : `${JSON.stringify(manifest, null, 2)}\n`);
+  contents.set(entry, definition.name === 'render-turntable' ? renderTurntableScript : scriptStub(definition));
+  contents.set('README.md', definition.name === 'render-turntable'
+    ? renderTurntableReadme
+    : `# ${definition.name}\n\n${definition.description ?? ''}\n`);
+  return {
+    summary: {
+      id: `${definition.scope}:${relative}`,
+      scope: definition.scope,
+      topic: definition.topic,
+      path: `${root}\\${relative.split('/').join('\\')}`,
+      ...(manifest ? { manifest } : {}),
+      ...(definition.error ? { error: definition.error } : {}),
+      files: [...contents.keys()],
+      createdAt: now - definition.createdDaysAgo * day,
+      updatedAt: now - definition.editedDaysAgo * day - 2 * 60 * minute,
+    },
+    contents,
+  };
+}
+
+/** Epoch ms for today/yesterday/days ago at a wall-clock time. */
+function wallClock(daysAgo: number, hours: number, minutes: number): number {
+  const date = new Date();
+  date.setDate(date.getDate() - daysAgo);
+  date.setHours(hours, minutes, 0, 0);
+  return date.getTime();
+}
+
+function mockWorkflowRuns(workflowId: string): Record<string, unknown>[] {
+  if (workflowId !== 'global:blender/render-turntable') {
+    if (workflowId.startsWith('project:farming')) return [];
+    const startedAt = wallClock(3, 10, 15);
+    return [{ runId: `${workflowId}:1`, workflowId, state: 'done', startedAt, endedAt: startedAt + 48000, startedBy: 'Main', summary: 'Finished without warnings' }];
+  }
+  // Today's runs are pinned to "2h ago" and earlier, so the caption reads "Last run 2h ago" whenever it is shot.
+  const now = Date.now();
+  const runs: [number, number, string, string][] = [
+    [now - 2 * 60 * minute, 161, 'done', 'Sword turntable for the store page'],
+    [now - 4 * 60 * minute - 25 * minute, 178, 'done', 'Shield and sword preview renders'],
+    [wallClock(1, 18, 20), 0, 'failed', 'Encode crashed on missing frames'],
+    [wallClock(3, 9, 12), 190, 'done', 'Pumpkin crop turntable'],
+    [wallClock(5, 16, 45), 142, 'done', 'Farmer NPC idle preview'],
+  ];
+  return runs.map(([startedAt, seconds, state, summary], index) => ({
+    runId: `run-${index + 1}`,
+    workflowId,
+    chatId: 's1',
+    state,
+    startedAt,
+    endedAt: startedAt + (seconds || 37) * 1000,
+    startedBy: 'Main',
+    summary,
+  }));
+}
+
 export async function installMockBridge(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const fixtureName = params.get('fixture') || 'home';
@@ -132,6 +397,12 @@ export async function installMockBridge(): Promise<void> {
   // `?theme=<id>` overrides the persisted theme (tools/shot.mjs --theme).
   const themeOverride = params.get('theme');
   if (themeOverride) state = { ...(state as Record<string, unknown>), theme: themeOverride };
+  // `?design=<id>` overrides the persisted design (tools/shot.mjs --design).
+  const designOverride = params.get('design');
+  if (designOverride) state = { ...(state as Record<string, unknown>), design: designOverride };
+  // `?scheme=dark|light|system` overrides the persisted mode (tools/shot.mjs --scheme).
+  const schemeOverride = params.get('scheme');
+  if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
   // Engine feature values live in the same persisted state; the mock seeds the engine defaults and then
   // answers setUnifyFeature itself, so toggles work with no engine attached.
   let features: Record<string, UnifyFeatureValue> = { ...featureDefaults, ...(stateFeatures(state) || {}) };
@@ -198,7 +469,91 @@ export async function installMockBridge(): Promise<void> {
     });
   };
 
+  const workflows = createMockWorkflows(Date.now());
+  const emitWorkflows = () => emit({
+    type: 'workflowState',
+    project: 'C:\\Projects\\Farming RNG',
+    roots: [
+      { scope: 'global', path: workflowGlobalRoot },
+      { scope: 'project', path: workflowProjectRoot },
+    ],
+    items: [...workflows.values()].map(workflow => workflow.summary),
+  } as unknown as SidebarHostMessage);
+
+  /** Answers the Workflows screen's requests (WorkflowRequest in @engine/workflows/types); false when not one. */
+  const handleWorkflowRequest = (raw: SidebarWebviewMessage): boolean => {
+    const message = raw as unknown as Record<string, unknown> & { type: string; requestId?: string; id?: string; file?: string };
+    const reply = (body: Record<string, unknown>) => window.setTimeout(() => emit({ requestId: message.requestId, ...body } as unknown as SidebarHostMessage), 120);
+    const workflow = message.id ? workflows.get(message.id) : undefined;
+    const missing = () => reply({ type: 'workflowError', message: `No workflow ${message.id}` });
+    switch (message.type) {
+      case 'workflowList':
+        emitWorkflows();
+        return true;
+      case 'readWorkflowFile': {
+        const content = workflow?.contents.get(String(message.file));
+        if (content === undefined) missing();
+        else reply({ type: 'workflowFileContent', id: message.id, file: message.file, content });
+        return true;
+      }
+      case 'saveWorkflowFile':
+        if (!workflow) {
+          missing();
+          return true;
+        }
+        workflow.contents.set(String(message.file), String(message.content));
+        workflow.summary = { ...workflow.summary, updatedAt: Date.now() };
+        reply({ type: 'workflowSaved', item: workflow.summary });
+        return true;
+      case 'createWorkflow': {
+        const scope = message.scope === 'project' ? 'project' : 'global';
+        const topic = Array.isArray(message.topic) ? message.topic.map(String) : [];
+        const definition: MockWorkflowDefinition = {
+          scope,
+          topic,
+          name: String(message.name),
+          description: 'New workflow',
+          runtime: String(message.runtime),
+          entry: ({ node: 'main.mjs', bash: 'main.sh', powershell: 'main.ps1', luau: 'main.luau' } as Record<string, string>)[String(message.runtime)] ?? 'main.py',
+          createdDaysAgo: 0,
+          editedDaysAgo: 0,
+        };
+        const created = buildMockWorkflow(definition, Date.now());
+        workflows.set(created.summary.id, created);
+        reply({ type: 'workflowSaved', item: created.summary });
+        window.setTimeout(emitWorkflows, 200);
+        return true;
+      }
+      case 'removeWorkflow':
+        if (message.id) workflows.delete(message.id);
+        reply({ type: 'workflowRemoved', id: message.id });
+        window.setTimeout(emitWorkflows, 200);
+        return true;
+      case 'workflowRuns':
+        reply({ type: 'workflowRunList', id: message.id, runs: mockWorkflowRuns(String(message.id)) });
+        return true;
+      case 'askAgentToRunWorkflow': {
+        console.info(`[mock] ask agent to run ${message.id}${message.chatId ? ` in ${message.chatId}` : ' in a new chat'}`);
+        const chatId = typeof message.chatId === 'string' ? message.chatId : undefined;
+        const target = chatId ?? `mock-${Date.now()}`;
+        if (!chatId) {
+          sessions.unshift({ id: target, name: 'Run workflow', updatedAt: Date.now() });
+          activeSessionId = target;
+          sendSessions();
+          emit({ type: 'timelineState', sessionId: target, timeline: [], subagents: {} });
+        }
+        const path = workflow ? workflow.summary.path : String(message.id);
+        emit({ type: 'userMessage', sessionId: target, text: `Run the workflow at ${path}.`, entryId: `user:${Date.now()}` });
+        streamReply(target, 'This is the dev mock. The engine is not connected, so the workflow did not run.');
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
   const handle = (message: SidebarWebviewMessage) => {
+    if (handleWorkflowRequest(message)) return;
     const sessionId = message.chatId || activeSessionId;
     switch (message.type) {
       case 'ready': {

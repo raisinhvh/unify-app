@@ -1,0 +1,20 @@
+/* Flat design overrides. Every rule must be scoped under :root[data-design="flat"]. */
+
+/* No pane outline or shadow, so on dark palettes panes step up to --surface to stand off the near-black canvas.
+   Light palettes already separate --bg panes from a clearly darker canvas. */
+:root[data-design="flat"][data-scheme="dark"] .pane {
+  background: var(--surface);
+}
+
+/* Strokeless boxes that don't read --fill-box would vanish: give them the raised fill. */
+:root[data-design="flat"] .button-secondary {
+  background-color: var(--fill-box);
+}
+
+:root[data-design="flat"] .button-secondary:hover:not(:disabled) {
+  background-color: var(--fill-hover);
+}
+
+:root[data-design="flat"] .question-notes-input {
+  background: var(--fill-box);
+}

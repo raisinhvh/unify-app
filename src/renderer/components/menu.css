@@ -5,6 +5,8 @@
 }
 
 .menu-group {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   padding: 8px 8px 4px;
   color: var(--text3);
 }
@@ -35,7 +37,7 @@
 }
 
 .menu-item.highlighted {
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .menu-item:disabled {

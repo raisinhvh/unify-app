@@ -11,10 +11,11 @@
 }
 
 .schedule-bar {
+  box-shadow: var(--shadow-card);
   padding: 2px 4px 2px 10px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: var(--line-box);
+  border-radius: var(--radius-menu);
 }
 
 .schedule-row {
@@ -73,5 +74,5 @@
 
 .schedule-row-send.button:hover {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-hover);
 }

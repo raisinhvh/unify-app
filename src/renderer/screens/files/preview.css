@@ -27,14 +27,14 @@ body,
 /* Figma: the screen's card sits 8px in from the panel and the window edges. */
 .preview-card {
   position: absolute;
-  inset: 8px;
+  inset: var(--screen-inset);
   display: flex;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: var(--stroke-pane) var(--stroke-style) var(--border);
   border-radius: var(--radius-pane);
   overflow: hidden;
 }
 
 .preview-composite {
-  inset: 8px;
+  inset: var(--screen-inset);
 }

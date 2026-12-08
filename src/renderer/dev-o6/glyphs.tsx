@@ -1,9 +1,9 @@
 /**
- * DEV ONLY contact sheet of the provider glyphs: every glyph at 12, 16 and 24px, one column per theme.
+ * DEV ONLY contact sheet of the provider glyphs: every glyph at 12, 16 and 24px, one column per design and scheme.
  *
  *   /dev-o6/glyphs.html
  *
- * Each column paints its own theme tokens inline, so all seven themes sit on one sheet.
+ * Each column paints its own palette tokens inline, so every design palette sits on one sheet.
  */
 import { For } from 'solid-js';
 import type * as GlyphModule from '../components/ProviderGlyph';
@@ -12,15 +12,27 @@ import type * as ThemeModule from '../theme';
 // App modules load after the mock bridge (the theme reads persisted state at module scope).
 let ProviderGlyph: typeof GlyphModule.ProviderGlyph;
 let providerGlyphs: typeof GlyphModule.providerGlyphs;
-let themes: typeof ThemeModule.themes;
-let themeNames: typeof ThemeModule.themeNames;
-let themeOrder: typeof ThemeModule.themeOrder;
+let designs: typeof ThemeModule.designs;
+let designOrder: typeof ThemeModule.designOrder;
 
 const sizes = [12, 16, 24];
 
-function ThemeColumn(props: { theme: ThemeModule.ThemeId }) {
+const schemes: ThemeModule.Scheme[] = ['dark', 'light'];
+
+/** One column of the sheet: a design drawn in one of its two palettes. */
+interface PaletteColumn {
+  design: ThemeModule.DesignId;
+  scheme: ThemeModule.Scheme;
+}
+
+/** Every design in both schemes, in picker order. */
+function paletteColumns(): PaletteColumn[] {
+  return designOrder.flatMap(design => schemes.map(scheme => ({ design, scheme })));
+}
+
+function ThemeColumn(props: { column: PaletteColumn }) {
   const glyphNames = Object.keys(providerGlyphs) as GlyphModule.ProviderGlyphName[];
-  const tokens = themes[props.theme];
+  const tokens = designs[props.column.design].palette[props.column.scheme];
   return (
     <div
       style={{
@@ -39,7 +51,7 @@ function ThemeColumn(props: { theme: ThemeModule.ThemeId }) {
           'font-weight': '600',
         }}
       >
-        {themeNames[props.theme]}
+        {designs[props.column.design].name} {props.column.scheme}
       </div>
       <For each={glyphNames}>
         {name => (
@@ -87,12 +99,12 @@ function ContactSheet() {
     <div
       style={{
         display: 'grid',
-        'grid-template-columns': `repeat(${themeOrder.length}, 1fr)`,
+        'grid-template-columns': `repeat(${paletteColumns().length}, 1fr)`,
         'font-family': 'var(--font-sans, system-ui)',
         'min-height': '100vh',
       }}
     >
-      <For each={themeOrder}>{theme => <ThemeColumn theme={theme} />}</For>
+      <For each={paletteColumns()}>{column => <ThemeColumn column={column} />}</For>
     </div>
   );
 }
@@ -105,7 +117,7 @@ async function boot(): Promise<void> {
     import('../theme'),
     import('../components/ProviderGlyph'),
   ]);
-  ({ themes, themeNames, themeOrder } = theme);
+  ({ designs, designOrder } = theme);
   ({ ProviderGlyph, providerGlyphs } = components);
   theme.installTheme();
   document.body.style.margin = '0';

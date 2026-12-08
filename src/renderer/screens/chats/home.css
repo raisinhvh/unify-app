@@ -16,6 +16,7 @@
 }
 
 .home-title {
+  font-family: var(--font-display);
   margin: 0 0 24px;
   color: var(--text);
 }
@@ -43,7 +44,7 @@
 
 .home-project-chip.open {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 /* Project picker popover (306:11820): 300px, caption, tree, separator, Open folder. */
@@ -53,6 +54,8 @@
 }
 
 .project-picker-caption {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   padding: 2px 8px 6px;
   color: var(--text3);
 }

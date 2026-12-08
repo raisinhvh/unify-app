@@ -29,7 +29,7 @@
   width: 36px;
   height: 3px;
   background: var(--border);
-  border-radius: 2px;
+  border-radius: calc(2px * var(--radius-k));
 }
 
 .activity-peek-item {
@@ -56,7 +56,7 @@
 }
 
 .activity-subagent-row:hover {
-  background-color: var(--hover);
+  background-color: var(--fill-hover);
 }
 
 .activity-status,

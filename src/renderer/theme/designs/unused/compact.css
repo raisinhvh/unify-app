@@ -1,0 +1,18 @@
+/* Compact design overrides. Every rule must be scoped under :root[data-design="compact"]. */
+
+/* List rows only shrink their padding under the user's Compact density; this design is dense by default, so its
+   rows always follow --row-pad-y (which already carries the design's density). */
+:root[data-design="compact"] .menu-item,
+:root[data-design="compact"] .chat-row,
+:root[data-design="compact"] .setting-row,
+:root[data-design="compact"] .model-picker-row {
+  padding-top: var(--row-pad-y);
+  padding-bottom: var(--row-pad-y);
+}
+
+/* Tree rows (chats, files, providers) have a fixed 28px height that ignores density. */
+:root[data-design="compact"] .tree-row {
+  height: var(--row-h);
+  padding-top: 0;
+  padding-bottom: 0;
+}

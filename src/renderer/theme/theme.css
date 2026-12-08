@@ -24,22 +24,74 @@
   --wood-dark: #8B6A35;
   --loader-dim: #4A3A28;
 
-  /* fonts.ts sets --font-ui and --font-code at runtime. Weights are the intended ones (spec); a UI font without
-     them falls back to its nearest real weight. */
-  --font-ui: ui-sans-serif, system-ui, sans-serif;
+  /*
+   * Design tokens. theme/index.ts writes them per design (theme/designs/*.ts); these defaults are Walnut's.
+   * Screen CSS must use these instead of literal values:
+   *
+   *   Fonts       --font-ui (interface), --font-display (titles, headings), --font-mono (code; = --font-code)
+   *   Weights     --weight-display / -title / -heading / -label
+   *   Tracking    --tracking-display (display, hero titles), --tracking-title (screen and pane titles)
+   *   Sections    --section-case, --section-tracking: text-transform / letter-spacing of section heads and
+   *               group labels ("Accounts", "Recent")
+   *   Radii       --radius-small (chips, kbd, thumbs, tags), --radius-control (buttons, inputs, selects),
+   *               --radius-row (rows, menu items), --radius-menu (menus, popovers, tooltips, dialogs),
+   *               --radius-card (cards, boxed sections, code blocks, bubbles, composer), --radius-pane,
+   *               --radius-round (toggles, sliders, scrollbar thumb); any other literal radius Npx becomes
+   *               calc(Npx * var(--radius-k)). Circles (50%) that are dots or avatars stay 50%.
+   *   Strokes     border: var(--line-box)      a box outline (cards, inputs, buttons, menus, bubbles)
+   *               border-top: var(--line-divider)   hairline dividers between rows/sections, panel edges
+   *               border: var(--line-pane)     pane and screen outlines
+   *               other colours: var(--stroke-box) var(--stroke-style) <colour>; focus rings: var(--stroke-focus)
+   *   Fills       --fill-box (outlined boxes that are transparent in Walnut), --fill-hover, --fill-selected
+   *   Elevation   --shadow-pop (menus, popovers, dialogs), --shadow-pane, --shadow-card (cards, composer),
+   *               --shadow-control (buttons, inputs)
+   *   Frame       --titlebar-height, --rail-width, --panel-width, --screen-inset
+   */
+  --font-ui: 'Space Mono', ui-monospace, monospace;
+  --font-display: var(--font-ui);
+  --font-code: 'JetBrains Mono', ui-monospace, monospace;
   --font-mono: var(--font-code, ui-monospace, monospace);
+  /* Weights are the intended ones (spec); a font without them falls back to its nearest real weight. */
   --weight-display: 900;
   --weight-title: 800;
   --weight-heading: 700;
   --weight-label: 500;
+  --tracking-display: -0.03em;
+  --tracking-title: -0.015em;
+  --section-case: none;
+  --section-tracking: normal;
 
+  --radius-k: 1;
+  --radius-small: 4px;
   --radius-control: 6px;
-  --radius-menu: 8px;
   --radius-row: 6px;
+  --radius-menu: 8px;
+  --radius-card: 10px;
   --radius-pane: 12px;
+  --radius-round: 999px;
+
+  --stroke-box: 1px;
+  --stroke-divider: 1px;
+  --stroke-pane: 1px;
+  --stroke-focus: 1px;
+  --stroke-style: solid;
+  --line-box: var(--stroke-box) var(--stroke-style) var(--border);
+  --line-divider: var(--stroke-divider) var(--stroke-style) var(--border);
+  --line-pane: var(--stroke-pane) solid var(--pane-border);
+
+  --fill-box: transparent;
+  --fill-hover: var(--hover);
+  --fill-selected: var(--hover);
+
+  --shadow-card: none;
+  --shadow-control: none;
+
   --rail-width: 56px;
   --panel-width: 280px;
   --titlebar-height: 32px;
+  --screen-inset: 8px;
+  --design-text-scale: 1;
+  --design-density: 1;
 
   /* Accessibility scales. theme/accessibility.ts sets --text-scale, --line-scale and --space-scale inline on
      <html>; these defaults are the neutral values. Row tokens derive from --space-scale (Density). */
@@ -50,8 +102,8 @@
   --row-pad-y: calc(4px * var(--space-scale));
 
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.24);
-  /* A resting pane's lift off the canvas. theme/index.ts sets it per theme: soft in light themes, none in dark
-     ones (a shadow can't show on near-black, so dark themes rely on --pane-border). */
+  /* A resting pane's lift off the canvas. The design sets it per palette: Walnut is soft on light palettes and
+     none on dark ones (a shadow can't show on near-black, so dark palettes rely on --pane-border). */
   --shadow-pane: none;
 
   color-scheme: dark;
@@ -99,7 +151,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 1px solid var(--text3);
+  outline: var(--stroke-focus) solid var(--text3);
   outline-offset: 1px;
 }
 
@@ -121,7 +173,7 @@ textarea {
   min-width: 32px;
   background-color: color-mix(in srgb, var(--text3) 35%, transparent);
   border: 3px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-round);
   background-clip: padding-box;
 }
 
@@ -147,20 +199,23 @@ textarea {
 /* Type scale */
 /* Sizes multiply by --text-scale (Text size); line heights are ratios times --line-scale (Line spacing). */
 .type-display {
+  font-family: var(--font-display);
   font-weight: var(--weight-display);
   font-size: calc(56px * var(--text-scale));
   line-height: calc(1 * var(--line-scale));
-  letter-spacing: -0.03em;
+  letter-spacing: var(--tracking-display);
 }
 
 .type-title {
+  font-family: var(--font-display);
   font-weight: var(--weight-title);
   font-size: calc(20px * var(--text-scale));
   line-height: calc(1.4 * var(--line-scale));
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-title);
 }
 
 .type-heading {
+  font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: calc(14px * var(--text-scale));
   line-height: calc(1.4286 * var(--line-scale));

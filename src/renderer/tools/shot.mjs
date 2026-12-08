@@ -1,10 +1,13 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Screenshots renderer pages with headless Edge against the vite dev server and the dev mock bridge.
  *
  *   node tools/shot.mjs                      every fixture in tools/fixtures (except base)
  *   node tools/shot.mjs home shell2x2        just these
- *   node tools/shot.mjs home --size 1440x900 --theme walnutLight --wait 2500
+ *   node tools/shot.mjs home --size 1440x900 --scheme light --wait 2500
+ *   node tools/shot.mjs home --design primer the design (theme/designs) to capture in; combines with --scheme
+ *   node tools/shot.mjs home --scheme light  dark | light | system (--theme walnutLight still works, via the migration)
+ *   node tools/shot.mjs home --out <dir>     write the PNGs there instead of tools/out (parallel agents)
  *   node tools/shot.mjs "home?open=picker"   extra query params reach the page (and the file name)
  *   node tools/shot.mjs chat --eval "document.querySelector('.x').click()"
  *                                            runs JS in the page after the wait, prints its (awaited) result,
@@ -15,10 +18,10 @@
  *
  * Captures through the Chrome DevTools Protocol after a real-time wait (needs Node 22+ for WebSocket).
  * Starts vite on 5173 itself (or reuses one already running there) and stops what it started.
- * Output: tools/out/<fixture>[-<theme>].png. Compare with the Figma exports in .ref/.
+ * Output: tools/out/<fixture>[-<design>][-<theme>].png. Compare with the Figma exports in .ref/.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,11 +32,14 @@ const outDir = join(toolsDir, 'out');
 const port = 5173;
 
 function parseArgs(argv) {
-  const options = { fixtures: [], size: '1440x900', theme: '', wait: 2500, eval: '', click: '', after: 800 };
+  const options = { fixtures: [], size: '1440x900', theme: '', design: '', scheme: '', out: '', wait: 2500, eval: '', click: '', after: 800 };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--size') options.size = argv[++index];
     else if (arg === '--theme') options.theme = argv[++index];
+    else if (arg === '--design') options.design = argv[++index];
+    else if (arg === '--scheme') options.scheme = argv[++index];
+    else if (arg === '--out') options.out = resolve(argv[++index]);
     else if (arg === '--wait') options.wait = Number(argv[++index]);
     else if (arg === '--eval') options.eval = argv[++index];
     else if (arg === '--click') options.click = argv[++index];
@@ -83,7 +89,8 @@ async function startVite() {
   return server;
 }
 
-const debugPort = 9333;
+/** Per-process debug port and Edge profile, so parallel runs (several agents at once) never grab each other's pages. */
+const debugPort = 9333 + (process.pid % 2000);
 
 function delay(milliseconds) {
   return new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
@@ -103,7 +110,7 @@ async function launchEdge(edge, size) {
     '--force-device-scale-factor=1',
     `--window-size=${width},${height}`,
     `--remote-debugging-port=${debugPort}`,
-    `--user-data-dir=${join(tmpdir(), 'unify-shot-edge-profile')}`,
+    `--user-data-dir=${join(tmpdir(), `unify-shot-edge-profile-${process.pid}`)}`,
     'about:blank',
   ];
   const child = spawn(edge, args, { stdio: 'ignore' });
@@ -186,7 +193,8 @@ async function screenshot(cdp, url, file, size, wait, script, after, click) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  mkdirSync(outDir, { recursive: true });
+  const targetDir = options.out || outDir;
+  mkdirSync(targetDir, { recursive: true });
   const edge = findEdge();
   const server = await startVite();
   const browser = await launchEdge(edge, options.size);
@@ -198,11 +206,14 @@ async function main() {
       const query = new URLSearchParams(extraQuery ?? '');
       query.set('fixture', fixtureName);
       if (options.theme) query.set('theme', options.theme);
-      const suffix = [options.theme, ...[...query.entries()].filter(([key]) => key !== 'fixture' && key !== 'theme').map(([key, value]) => `${key}-${value}`)]
+      if (options.design) query.set('design', options.design);
+      if (options.scheme) query.set('scheme', options.scheme);
+      const named = ['fixture', 'theme', 'design', 'scheme'];
+      const suffix = [options.design, options.scheme, options.theme, ...[...query.entries()].filter(([key]) => !named.includes(key)).map(([key, value]) => `${key}-${value}`)]
         .filter(Boolean)
         .join('-');
       const name = suffix ? `${fixtureName}-${suffix}` : fixtureName;
-      const file = join(outDir, `${name}.png`);
+      const file = join(targetDir, `${name}.png`);
       await screenshot(cdp, `http://127.0.0.1:${port}/?${query}`, file, options.size, options.wait, options.eval, options.after, options.click);
       console.log(existsSync(file) ? `wrote ${file}` : `FAILED ${file}`);
     }
@@ -210,6 +221,12 @@ async function main() {
     cdp.close();
     browser.child.kill();
     await server?.close();
+    await delay(500);
+    try {
+      rmSync(join(tmpdir(), `unify-shot-edge-profile-${process.pid}`), { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // Edge still holds a file; the temp folder is harmless.
+    }
   }
 }
 

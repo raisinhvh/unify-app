@@ -9,7 +9,7 @@
   padding: 0 8px 0 10px;
   color: var(--text2);
   background: none;
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
   font: inherit;
   text-align: left;

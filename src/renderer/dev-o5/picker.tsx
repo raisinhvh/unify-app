@@ -1,13 +1,12 @@
 /**
  * DEV ONLY preview of the ModelPicker: closed lines in a composer bar and settings rows, plus one picker to open.
  *
- *   /dev-o5/picker.html?scenario=default|long|many|nosmart|noeffort|search&theme=walnutLight
+ *   /dev-o5/picker.html?scenario=default|long|many|nosmart|noeffort|search&design=walnut&scheme=light
  *
  * App modules load after the mock bridge is installed (the store reads it at module scope). The preview answers
  * selectModel / selectEffort / selectSpeed itself, so picks update the lines like the engine would.
  */
 import type { SidebarAccount, SidebarHostMessage, SidebarModel, SidebarWebviewMessage } from '../protocol';
-import type { ThemeId } from '../theme';
 
 interface Scenario {
   models: SidebarModel[];
@@ -150,8 +149,7 @@ async function boot(): Promise<void> {
   await import('./preview.css');
 
   theme.installTheme();
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
 
   let selected = { modelId: scenario.selectedModelId, effort: scenario.selectedEffort, speed: scenario.selectedSpeed };
   const modelState = (): SidebarHostMessage => ({

@@ -27,6 +27,36 @@ async function skill(home, name, body = name) {
   return dir;
 }
 
+test('built-ins persist when sharing is off, user skills win, and removed built-ins are cleaned', async t => {
+  const r = await roots(t);
+  const builtinRoot = join(r.unifyHome, 'builtins');
+  await mkdir(builtinRoot);
+  await mkdir(join(builtinRoot, 'shared'));
+  await writeFile(join(builtinRoot, 'shared', 'SKILL.md'), 'built-in');
+  await mkdir(join(builtinRoot, 'gone'));
+  await writeFile(join(builtinRoot, 'gone', 'SKILL.md'), 'temporary');
+  const options = { builtinRoot };
+  assert.deepEqual((await shareInstructions(r.directory, r, false, options)).skills, ['gone', 'shared']);
+  await skill(r.agentsHome, 'shared', 'user');
+  await shareInstructions(r.directory, r, true, options);
+  assert.equal(await text(join(r.directory, 'skills', 'shared', 'SKILL.md')), 'user');
+  await rm(join(builtinRoot, 'gone'), { recursive: true });
+  await shareInstructions(r.directory, r, false, options);
+  assert.equal(await exists(join(r.directory, 'skills', 'gone')), false);
+  assert.equal(await text(join(r.directory, 'skills', 'shared', 'SKILL.md')), 'built-in');
+});
+
+test('Codex writes AGENTS.md and cleans stale managed CLAUDE.md without changing private rules', async t => {
+  const r = await roots(t);
+  await mkdir(r.directory);
+  await writeFile(join(r.directory, 'CLAUDE.md'), `Private\n\n${START}\nOld\n${END}`);
+  await writeFile(join(r.directory, 'AGENTS.md'), 'Codex private');
+  await writeFile(join(r.unifyHome, 'AGENTS.md'), 'Global');
+  await shareInstructions(r.directory, r, true, { rulesFile: 'AGENTS.md' });
+  assert.equal(await text(join(r.directory, 'CLAUDE.md')), 'Private');
+  assert.equal(await text(join(r.directory, 'AGENTS.md')), `Codex private\n\n${START}\nGlobal\n${END}`);
+});
+
 test('Claude preserves user rules, updates in place, avoids writes, and removes its block', async t => {
   const r = await roots(t);
   await mkdir(r.directory);

@@ -11,7 +11,7 @@
   height: 32px;
   padding: 0 4px 0 10px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-pop);
   will-change: transform, opacity;
@@ -69,7 +69,7 @@
 
 .find-bar-case:hover {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .find-bar-case.active {
@@ -105,7 +105,7 @@
 .find-snippet-match {
   color: var(--text);
   background: color-mix(in srgb, var(--warn) 34%, transparent);
-  border-radius: 2px;
+  border-radius: calc(2px * var(--radius-k));
 }
 
 /* Behind a transparent textarea: same metrics, invisible text; only the highlights show. */

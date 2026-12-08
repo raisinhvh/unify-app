@@ -6,8 +6,9 @@
   container-type: inline-size;
   margin-top: 16px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-card);
   font-size: calc(12px * var(--text-scale, 1));
   line-height: 16px;
 }
@@ -61,7 +62,7 @@
 }
 
 .tp-setup-body {
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
 }
 
 .tp-setup-steps {
@@ -77,7 +78,7 @@
 }
 
 .tp-setup-step + .tp-setup-step {
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
 }
 
 .tp-setup-tick {
@@ -101,11 +102,11 @@ button.tp-setup-tick {
 }
 
 button.tp-setup-tick:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 button.tp-setup-tick:focus-visible {
-  outline: 1px solid var(--text3);
+  outline: var(--stroke-focus) solid var(--text3);
   outline-offset: 1px;
 }
 
@@ -175,8 +176,10 @@ button.tp-setup-tick:focus-visible {
   margin-top: 4px;
   padding: 2px 6px;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-row);
+  background: var(--fill-box);
+  box-shadow: var(--shadow-card);
   color: var(--text2);
   font-size: calc(11px * var(--text-scale, 1));
   line-height: 16px;
@@ -212,7 +215,7 @@ button.tp-setup-tick:focus-visible {
   gap: 4px;
   min-height: 36px;
   padding: 4px 8px 4px 12px;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
 }
 
 .tp-setup-footer-error {

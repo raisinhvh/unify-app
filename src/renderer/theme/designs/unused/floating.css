@@ -1,0 +1,17 @@
+/* Floating design overrides. Every rule must be scoped under :root[data-design="floating"]. */
+
+/* A wider margin between the pane grid and the window edges (the gap between panes is a user setting), so panes
+   read as cards set on the canvas rather than tiles filling it. */
+:root[data-design="floating"] .pane-grid {
+  inset: calc(var(--titlebar-height) + 32px * var(--notice-progress, 0)) 8px 8px 4px;
+}
+
+/* On dark palettes a shadow alone can't lift a pane off near-black, so panes take a slightly lighter fill
+   and a faint outline. */
+:root[data-design="floating"][data-scheme="dark"] .pane {
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+
+:root[data-design="floating"][data-scheme="dark"] {
+  --line-pane: var(--stroke-pane) solid color-mix(in srgb, var(--pane-border) 60%, transparent);
+}

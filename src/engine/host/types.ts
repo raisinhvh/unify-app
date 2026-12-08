@@ -88,7 +88,7 @@ export interface SubagentProfile { name: string; description?: string; model: st
 
 export interface Actor { owner: string; label: string; readOnly: boolean }
 
-export interface ToolInfo { tool: string; input: Record<string, unknown>; autoAllowEdits?: boolean }
+export interface ToolInfo { tool: string; input: Record<string, unknown>; autoAllowEdits?: boolean; workflowApproval?: { name: string; onAlways: () => void } }
 
 /** The contract's SidebarMedia, plus the hash and size the renderer reads (view.ts predates them). */
 export type MediaItem = SidebarMedia & { hash: string; width?: number; height?: number };

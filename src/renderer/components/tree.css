@@ -14,11 +14,11 @@
 }
 
 .tree-row:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .tree-row.selected {
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .tree-chevron {

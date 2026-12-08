@@ -1,14 +1,13 @@
-/**
+﻿/**
  * DEV ONLY preview of the Knowledge, Toolpacks and Hub screens.
  *
- *   /dev-o2/screens-o2.html?screen=knowledge|toolpacks|hub&theme=walnutDark|walnutLight&github=in|out
+ *   /dev-o2/screens-o2.html?screen=knowledge|toolpacks|hub&design=walnut|material|primer|macos|geist&scheme=dark|light&github=in|out
  *
  * Every app module is imported *after* the mock bridge is installed: the store reads the persisted state
  * at module scope, so a static import would touch `window.unify` before it exists and blank the page.
  * viewState.github has no host message yet, so it is seeded through #boot-state before the store loads.
  */
 import type { SidebarHostMessage, SidebarViewState } from '../protocol';
-import type { ThemeId } from '../theme';
 
 type PreviewPack = SidebarViewState['toolpacks'][number] & {
   name?: string;
@@ -117,8 +116,7 @@ async function boot(): Promise<void> {
   await import('./preview.css');
 
   theme.installTheme();
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');
 

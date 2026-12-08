@@ -6,14 +6,13 @@
  *   /dev-o4/o4-loaders.html?mode=matrix         every from → to pair, 120 ms into the morph
  *   /dev-o4/o4-loaders.html?mode=live           real time, cells cycling through every pair
  *   /dev-o4/o4-loaders.html?mode=live&interrupt=1   the same, switching again mid-morph
- *   &theme=walnutLight
+ *   &design=walnut&scheme=light
  *
  * Film and matrix replace performance.now / requestAnimationFrame with a virtual clock before any app module
  * loads, so springs and the loader clock only move when the page advances them. `window.__o4Ready` is set once
  * everything is drawn (the capture script waits for it).
  */
 import type { LoaderShape } from '../components/loaders';
-import type { ThemeId } from '../theme';
 
 type Shape = LoaderShape | undefined;
 
@@ -90,8 +89,7 @@ async function boot(): Promise<void> {
   ]);
   await import('./o4-preview.css');
   theme.installTheme();
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
 
   const shapes: Shape[] = [undefined, ...loaders.loaderInfo.map(info => info.id), 'done'];
   const root = document.getElementById('root');

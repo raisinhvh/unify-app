@@ -32,7 +32,7 @@ import {
 import { pressable, Presence, flipList } from '../../motion';
 import { EditedLines, RetypeText } from '../../motion/organic';
 import { feature, setFeature } from '../../store/features';
-import { currentTheme } from '../../theme';
+import { appliedLook } from '../../theme';
 import { baseName, languageFor, openExternally, writeFile, type FileLineChanges } from './adapter';
 import { FileDelta } from './FilesPanel';
 import {
@@ -442,7 +442,14 @@ function MonacoCode(props: { path: string; onSave: () => void; registerFind: Reg
         setReveal(undefined);
       });
       createEffect(() => editor?.updateOptions({ minimap: { enabled: feature<boolean>('editor.minimap') } }));
-      createEffect(on(currentTheme, () => module.defineUnifyTheme(), { defer: true }));
+      // appliedLook changes once a design or scheme switch has written its variables (fonts included).
+      createEffect(on(appliedLook, () => module.defineUnifyTheme(), { defer: true }));
+      createEffect(on(() => appliedLook().design, () => {
+        requestAnimationFrame(() => {
+          editor?.updateOptions(module.editorFont());
+          module.remeasureCodeFont();
+        });
+      }, { defer: true }));
       onCleanup(unregisterFind);
       // Drop models of closed tabs.
       createEffect(() => {
@@ -558,7 +565,13 @@ function DiffCode(props: { tabKey: string; registerFind: RegisterFind }): JSX.El
           shownKey = key;
         }
       });
-      createEffect(on(currentTheme, () => module.defineUnifyTheme(), { defer: true }));
+      createEffect(on(appliedLook, () => module.defineUnifyTheme(), { defer: true }));
+      createEffect(on(() => appliedLook().design, () => {
+        requestAnimationFrame(() => {
+          diffEditor.updateOptions(module.editorFont());
+          module.remeasureCodeFont();
+        });
+      }, { defer: true }));
       onCleanup(unregisterFind);
       // Drop models of closed diff tabs (detach first when it is the one on screen).
       createEffect(() => {

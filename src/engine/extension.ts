@@ -57,6 +57,7 @@ import * as voice from './host/voice';
 import * as smartAuto from './host/smartAuto';
 import * as sidebarMessages from './host/sidebarMessages';
 import * as local from './host/local';
+import * as workflows from './host/workflows';
 import { LocalInferenceManager } from './local/manager';
 import { postToRenderer } from '../shim/vscode/host';
 
@@ -133,7 +134,7 @@ class ExtensionHost implements vscode.Disposable {
   /** Images a background subagent sent its parent; they ride the parent's next tool result. */
   readonly pendingParentMedia = new Map<string, { item: MediaItem; shownBy: string; run?: ChildRun }[]>();
   readonly disposables: vscode.Disposable[] = [];
-  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; timer: NodeJS.Timeout; /** Allow rule this request would store with "Always allow". */ project?: string; prefix?: string }>();
+  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; timer: NodeJS.Timeout; project?: string; prefix?: string; onAlways?: () => void }>();
   readonly pendingQuestions = new Map<string, { sessionId: string; resolve: (answers: string[] | null) => void; timer: NodeJS.Timeout }>();
   knowledgeTimer: ReturnType<typeof setTimeout> | undefined;
   /** When each account last reported a usage limit, so later runs try it last. */
@@ -165,7 +166,14 @@ class ExtensionHost implements vscode.Disposable {
     const savedChats = this.chatStore.loadAll();
     this.timelines = savedChats.timelines;
     for (const [id, items] of savedChats.transcripts) this.transcripts.set(id, items);
-    for (const saved of Object.values(this.timelines)) for (const item of saved.timeline) if (item.kind === 'question' && item.status === 'pending') item.status = 'skipped';
+    for (const saved of Object.values(this.timelines)) for (const item of saved.timeline) {
+      if (item.kind === 'question' && item.status === 'pending') item.status = 'skipped';
+      if (item.kind === 'workflow' && item.run.state === 'running') {
+        item.run.state = 'cancelled';
+        item.run.endedAt = Date.now();
+        item.run.summary = 'Unify closed during the run';
+      }
+    }
     this.toolpacks = new ToolpackRegistry({
       dir: join(context.globalStorageUri.fsPath, 'toolpacks'),
       workerPath: join(context.extensionPath, 'dist', 'toolpack-worker.js'),
@@ -326,12 +334,12 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows);
 
 let host: ExtensionHost | undefined;
 

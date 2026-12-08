@@ -1,116 +1,152 @@
 /**
- * Theme pickers (Figma 25b Themes 306:12078 and the 26e Extras cards).
+ * Look picker (Figma 25b Themes 306:12078 and the 26e Extras cards). A design is the whole look, colours included
+ * (theme/index.ts); the Dark / Light / System scheme is a separate select row (settings/catalog.ts).
  *
- *   <ThemeList />    Settings: one flat row per theme (preview, name, kind) with a check on the current one
- *   <ThemeCards />   Setup: a wrapping grid of small previews with the name underneath
+ *   <DesignCards />          Settings: a grid of live mini windows, one per design, with name and description
+ *   <DesignCards compact />  Setup: the same cards, smaller, name only
  *
- * Both call setTheme, which crossfades the whole window (theme/index.ts). Previews draw from the theme's own
- * colours, so every preview shows its theme whatever theme is active.
+ * Cards call setDesign, which crossfades the whole window. Each preview applies its design's own palette (for the
+ * current scheme), variables and fonts on its root, so every card shows its own look whatever is active.
+ * Everything comes from the registry: no per-design styling here.
  */
-import { For, type JSX } from 'solid-js';
+import { For, onMount, Show, type JSX } from 'solid-js';
 import { Icon } from '../../components';
 import { createSpring, pressable } from '../../motion';
-import { currentTheme, setTheme, themeNames, themeOrder, themes, type ThemeId } from '../../theme';
+import {
+  currentDesign,
+  currentScheme,
+  designOrder,
+  designs,
+  FONTS,
+  setDesign,
+  sharedTokens,
+  type DesignId,
+  type Themed,
+} from '../../theme';
 
-export const themeKinds: Record<ThemeId, string> = {
-  walnutDark: 'Dark, default',
-  walnutLight: 'Light',
-  graphite: 'Dark',
-  paper: 'Light',
-  slate: 'Dark',
-  moss: 'Dark',
-  ink: 'Dark, true black for OLED',
-  dusk: 'Dark',
-  tide: 'Dark',
-  ember: 'Dark',
-  linen: 'Light',
-  mist: 'Light',
-  sage: 'Light',
-};
+/** camelCase design var name → CSS custom property, the same conversion theme/index.ts uses. */
+function cssVarName(name: string): string {
+  return '--' + name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
+}
 
-/** A tiny window in the theme's colours: a side panel, two lines of text and the accent. Drawn at 48×32. */
-export function ThemePreview(props: { id: ThemeId; width?: number; height?: number }): JSX.Element {
-  const tokens = () => themes[props.id];
+function resolveThemed(value: Themed, light: boolean): string {
+  if (typeof value === 'string') return value;
+  return light ? value.light : value.dark;
+}
+
+/** The design's palette, variables and font stacks as inline custom properties, for the current scheme. */
+function designPreviewStyle(id: DesignId): JSX.CSSProperties {
+  const design = designs[id];
+  const scheme = currentScheme();
+  const light = scheme === 'light';
+  const style: Record<string, string> = {};
+  for (const [name, value] of Object.entries(design.palette[scheme])) {
+    style[cssVarName(name)] = value;
+  }
+  for (const [name, value] of Object.entries(sharedTokens)) {
+    style[cssVarName(name)] = value;
+  }
+  for (const [name, value] of Object.entries(design.vars)) {
+    style[cssVarName(name)] = resolveThemed(value as Themed, light);
+  }
+  style['--font-ui'] = FONTS[design.fonts.ui].family;
+  style['--font-display'] = FONTS[design.fonts.display].family;
+  style['--font-code'] = FONTS[design.fonts.code].family;
+  return style as JSX.CSSProperties;
+}
+
+/** Loads a design's three fonts so its preview draws in them (the loaders are cached imports). */
+function loadDesignFonts(id: DesignId): void {
+  const fonts = designs[id].fonts;
+  for (const font of [fonts.ui, fonts.display, fonts.code]) {
+    FONTS[font].load().catch(() => undefined);
+  }
+}
+
+/**
+ * A tiny window in the design's own variables: the rail on the canvas, then a pane holding a list with a selected
+ * row and a page with a title in the display font, a bubble and a line of code, all in the design's own colours.
+ * `ring` (0..1) fades the selection ring, which follows the design's own card radius.
+ */
+export function DesignPreview(props: { id: DesignId; ring?: number }): JSX.Element {
   return (
-    <svg
-      class="theme-preview"
-      width={props.width ?? 48}
-      height={props.height ?? 32}
-      viewBox="0 0 48 32"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <rect x="0.5" y="0.5" width="47" height="31" rx="4.5" fill={tokens().bg} stroke={tokens().border} />
-      <path d="M5 0.5H12.5V31.5H5A4.5 4.5 0 0 1 0.5 27V5A4.5 4.5 0 0 1 5 0.5Z" fill={tokens().surface} stroke={tokens().border} />
-      <rect x="3.5" y="6" width="5" height="1.5" rx="0.75" fill={tokens().text3} />
-      <rect x="3.5" y="10" width="5" height="1.5" rx="0.75" fill={tokens().text3} />
-      <rect x="19" y="8" width="22" height="2" rx="1" fill={tokens().text} />
-      <rect x="19" y="13" width="15" height="2" rx="1" fill={tokens().text2} />
-      <rect x="38" y="22" width="5" height="5" rx="1" fill={tokens().accent} />
-    </svg>
+    <span class="design-preview" style={designPreviewStyle(props.id)} aria-hidden="true">
+      <span class="design-preview-window">
+        <span class="design-preview-rail">
+          <span class="design-preview-rail-dot selected" />
+          <span class="design-preview-rail-dot" />
+          <span class="design-preview-rail-dot" />
+        </span>
+        <span class="design-preview-pane">
+          <span class="design-preview-list">
+            <span class="design-preview-row">
+              <span class="design-preview-bar" style={{ width: '70%' }} />
+            </span>
+            <span class="design-preview-row selected">
+              <span class="design-preview-bar strong" style={{ width: '82%' }} />
+            </span>
+            <span class="design-preview-row">
+              <span class="design-preview-bar" style={{ width: '58%' }} />
+            </span>
+          </span>
+          <span class="design-preview-page">
+            <span class="design-preview-title">Aa Title</span>
+            <span class="design-preview-bubble">
+              <span class="design-preview-bar strong" style={{ width: '90%' }} />
+              <span class="design-preview-bar" style={{ width: '62%' }} />
+            </span>
+            <span class="design-preview-code">fn run()</span>
+          </span>
+        </span>
+      </span>
+      <Show when={props.ring !== undefined}>
+        <span class="design-preview-ring" style={{ opacity: Math.max(0, Math.min(1, props.ring ?? 0)) }} />
+      </Show>
+    </span>
   );
 }
 
-function ThemeRow(props: { id: ThemeId }): JSX.Element {
-  const selected = () => currentTheme() === props.id;
+function DesignCard(props: { id: DesignId; compact: boolean }): JSX.Element {
+  const design = () => designs[props.id];
+  const selected = () => currentDesign() === props.id;
+  const ring = createSpring(() => (selected() ? 1 : 0), 'indicator', { fadeOnly: true });
   const mark = createSpring(() => (selected() ? 1 : 0), 'pop');
+  onMount(() => loadDesignFonts(props.id));
   return (
     <button
       type="button"
-      class="theme-row"
+      class="design-card"
       classList={{ selected: selected() }}
       role="radio"
       aria-checked={selected()}
-      ref={element => pressable(element, 0.99)}
-      onClick={() => setTheme(props.id)}
+      aria-label={`${design().name}. ${design().description}`}
+      title={props.compact ? design().description : undefined}
+      ref={element => pressable(element, 0.97)}
+      onClick={() => setDesign(props.id)}
     >
-      <ThemePreview id={props.id} />
-      <span class="theme-row-text">
-        <span class="theme-row-name">{themeNames[props.id]}</span>
-        <span class="theme-row-kind type-caption">{themeKinds[props.id]}</span>
+      <DesignPreview id={props.id} ring={ring()} />
+      <span class="design-card-text">
+        <span class="design-card-name-line">
+          <span class="design-card-name">{design().name}</span>
+          <Icon
+            name="check"
+            size={14}
+            class="design-card-check"
+            style={{ opacity: Math.max(0, Math.min(1, mark())), transform: `scale(${0.6 + 0.4 * mark()})` }}
+          />
+        </span>
+        <Show when={!props.compact}>
+          <span class="design-card-description type-caption">{design().description}</span>
+        </Show>
       </span>
-      <Icon
-        name="check"
-        class="theme-row-check"
-        style={{ opacity: Math.max(0, Math.min(1, mark())), transform: `scale(${0.6 + 0.4 * mark()})` }}
-      />
     </button>
   );
 }
 
-export function ThemeList(): JSX.Element {
+export function DesignCards(props: { compact?: boolean }): JSX.Element {
   return (
-    <div class="theme-list" role="radiogroup" aria-label="Theme">
-      <For each={themeOrder}>{id => <ThemeRow id={id} />}</For>
-    </div>
-  );
-}
-
-function ThemeCard(props: { id: ThemeId }): JSX.Element {
-  const selected = () => currentTheme() === props.id;
-  const ring = createSpring(() => (selected() ? 1 : 0), 'indicator', { fadeOnly: true });
-  return (
-    <button
-      type="button"
-      class="theme-card"
-      role="radio"
-      aria-checked={selected()}
-      ref={element => pressable(element, 0.96)}
-      onClick={() => setTheme(props.id)}
-    >
-      <span class="theme-card-frame">
-        <ThemePreview id={props.id} width={72} height={48} />
-        <span class="theme-card-ring" style={{ opacity: Math.max(0, Math.min(1, ring())) }} />
-      </span>
-      <span class="theme-card-name type-caption" classList={{ selected: selected() }}>{themeNames[props.id]}</span>
-    </button>
-  );
-}
-
-export function ThemeCards(): JSX.Element {
-  return (
-    <div class="theme-cards" role="radiogroup" aria-label="Theme">
-      <For each={themeOrder}>{id => <ThemeCard id={id} />}</For>
+    <div class="design-cards" classList={{ compact: !!props.compact }} role="radiogroup" aria-label="Design">
+      <For each={designOrder}>{id => <DesignCard id={id} compact={!!props.compact} />}</For>
     </div>
   );
 }

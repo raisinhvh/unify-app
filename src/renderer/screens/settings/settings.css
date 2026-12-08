@@ -17,7 +17,7 @@
 }
 
 .settings-screen.with-nav .settings-nav {
-  border-right: 1px solid var(--border);
+  border-right: var(--line-divider);
 }
 
 .settings-panel .settings-nav {
@@ -47,8 +47,9 @@
   flex: none;
   color: var(--text2);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
   transition: border-color 140ms ease;
 }
 
@@ -99,7 +100,7 @@
   right: 0;
   height: 28px;
   border-radius: var(--radius-row);
-  background: var(--hover);
+  background: var(--fill-selected);
   pointer-events: none;
 }
 
@@ -192,6 +193,8 @@
 
 .settings-section-head h2 {
   margin: 0;
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
 }
 
 .settings-section-actions {
@@ -238,89 +241,228 @@
   white-space: nowrap;
 }
 
-/* Theme rows (25b) */
-.theme-row {
+/* Design cards: a live mini window per design, name and description underneath */
+.design-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 22px 16px;
+  padding-top: 10px;
+}
+
+.design-cards.compact {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 14px 12px;
+  padding-top: 4px;
+}
+
+.design-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  height: 55px;
-  border-bottom: 1px solid var(--border);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
   text-align: left;
 }
 
-.theme-preview {
-  display: block;
-  flex: none;
+.design-cards.compact .design-card {
+  gap: 6px;
 }
 
-.theme-row-text {
+.design-card-text {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  gap: 2px;
   min-width: 0;
 }
 
-.theme-row-name {
+.design-card-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.design-card-name {
+  overflow: hidden;
   color: var(--text2);
   font-size: calc(13px * var(--text-scale, 1));
   line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: color 140ms ease;
 }
 
-.theme-row:hover .theme-row-name,
-.theme-row.selected .theme-row-name {
+.design-cards.compact .design-card-name {
+  font-size: calc(11px * var(--text-scale, 1));
+  line-height: 14px;
+}
+
+.design-card:hover .design-card-name,
+.design-card.selected .design-card-name {
   color: var(--text);
 }
 
-.theme-row-kind {
-  color: var(--text3);
-}
-
-.theme-row-check {
+.design-card-check {
   flex: none;
-  margin-right: 4px;
   color: var(--text2);
 }
 
-/* Theme cards (26e) */
-.theme-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  gap: 14px 8px;
+.design-card-description {
+  color: var(--text3);
 }
 
-.theme-card {
+/* The preview reads only design tokens; the preview root carries the design's own values inline. Composite
+   tokens are declared again here so they pick up those values instead of the window's. */
+.design-preview {
+  --line-box: var(--stroke-box) var(--stroke-style) var(--border);
+  --line-divider: var(--stroke-divider) var(--stroke-style) var(--border);
+  --line-pane: var(--stroke-pane) solid var(--pane-border);
+  --font-mono: var(--font-code);
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.design-preview-window {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 4px;
+  padding: 4px 4px 4px 0;
+  overflow: hidden;
+  background: var(--canvas);
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+}
+
+.design-preview-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  width: 16px;
+  padding-top: 5px;
+}
+
+.design-preview-rail-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: calc(2px * var(--radius-k));
+  background: var(--text3);
+  opacity: 0.6;
+}
+
+.design-preview-rail-dot.selected {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.design-preview-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: var(--line-pane);
+  border-radius: max(0px, calc(var(--radius-pane) - 4px));
+  box-shadow: var(--shadow-pane);
+}
+
+.design-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+  width: 38%;
+  padding: 5px 4px;
+  background: var(--surface);
+  border-right: var(--line-divider);
+}
+
+.design-preview-row {
+  display: flex;
+  align-items: center;
+  height: 11px;
+  padding: 0 4px;
+  border-radius: max(0px, calc(var(--radius-row) - 2px));
+}
+
+.design-preview-row.selected {
+  background: var(--fill-selected);
+}
+
+.design-preview-bar {
+  display: block;
+  height: 3px;
+  border-radius: calc(1.5px * var(--radius-k));
+  background: var(--text3);
+}
+
+.design-preview-bar.strong {
+  background: var(--text2);
+}
+
+.design-preview-page {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 5px;
+  flex: 1;
   min-width: 0;
-  text-align: left;
+  padding: 6px 7px;
 }
 
-.theme-card-frame {
-  position: relative;
-  display: block;
+.design-preview-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-weight: var(--weight-title);
+  font-size: 11px;
+  line-height: 13px;
+  letter-spacing: var(--tracking-title);
+  text-overflow: clip;
+  white-space: nowrap;
 }
 
-.theme-card-ring {
+.design-cards.compact .design-preview-title {
+  font-size: 9px;
+  line-height: 11px;
+}
+
+.design-preview-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 5px;
+  background: var(--fill-box);
+  border: var(--line-box);
+  border-radius: max(0px, calc(var(--radius-card) - 4px));
+  box-shadow: var(--shadow-card);
+}
+
+.design-preview-code {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 10px;
+  white-space: nowrap;
+}
+
+/* Selection ring: follows the previewed design's own card radius */
+.design-preview-ring {
   position: absolute;
   inset: -3px;
-  border: 1.5px solid var(--text);
-  border-radius: 7px;
+  border: 1.5px solid var(--accent);
+  border-radius: calc(var(--radius-card) + 3px * min(1, var(--radius-k)));
   pointer-events: none;
-}
-
-.theme-card-name {
-  color: var(--text3);
-  overflow-wrap: anywhere;
-  transition: color 140ms ease;
-}
-
-.theme-card:hover .theme-card-name,
-.theme-card-name.selected {
-  color: var(--text);
 }
 
 /* Setting rows */
@@ -335,7 +477,7 @@
   /* One tree column per level: a 16px glyph plus a 10px gap, so a child's glyph sits under its parent's label. */
   --tree-column: 26px;
   padding-left: calc(var(--depth, 0) * var(--tree-column));
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
   text-align: left;
 }
 
@@ -362,7 +504,7 @@
 .setting-row-guide,
 .setting-row.open::after {
   position: absolute;
-  border-left: 1px solid var(--border);
+  border-left: var(--line-divider);
   pointer-events: none;
 }
 
@@ -372,7 +514,7 @@
   left: calc((var(--depth) - 1) * var(--tree-column) + 7px);
   width: calc(var(--tree-column) - 10px);
   height: 50%;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .setting-row.child:not(.last-child)::before {
@@ -381,7 +523,7 @@
   top: 50%;
   bottom: -1px;
   left: calc((var(--depth) - 1) * var(--tree-column) + 7px);
-  border-left: 1px solid var(--border);
+  border-left: var(--line-divider);
   pointer-events: none;
 }
 
@@ -511,8 +653,9 @@
   padding: 0 10px;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
   transition: border-color 140ms ease;
 }
 

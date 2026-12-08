@@ -8,17 +8,18 @@
   flex: none;
   color: var(--text);
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
+  box-shadow: var(--shadow-card);
 }
 
 .glyph-tile-40 {
   width: 40px;
   height: 40px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--radius-k));
 }
 
 .glyph-tile-32 {
   width: 32px;
   height: 32px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--radius-k));
 }

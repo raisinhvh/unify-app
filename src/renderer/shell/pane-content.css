@@ -19,7 +19,7 @@
 .pane-side {
   position: relative;
   flex: none;
-  width: min(280px, 45%);
+  width: min(var(--panel-width), 45%);
   height: 100%;
   min-width: 0;
 }
@@ -125,12 +125,13 @@
 
 /* Tree | Editor toggle in the header, shown only when narrow. */
 .pane-segmented {
+  background: var(--fill-box);
   display: flex;
   flex: 0 1 auto;
   min-width: 0;
   margin-right: 4px;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
 }
 
@@ -141,12 +142,12 @@
   color: var(--text2);
   font-size: calc(11px * var(--text-scale, 1));
   white-space: nowrap;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
 }
 
 .pane-segmented button[aria-pressed='true'] {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 /* Layout menu in the title strip of the content area (Shell.tsx); right inset set inline, clear of the controls. */
@@ -259,8 +260,10 @@
   padding: 28px 20px 18px;
   box-sizing: border-box;
   text-align: center;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  border: var(--stroke-box) dashed var(--border);
+  border-radius: var(--radius-card);
+  background: var(--fill-box);
+  box-shadow: var(--shadow-card);
 }
 
 .pane-empty-card.focused {
@@ -308,10 +311,10 @@
   width: 24px;
   height: 24px;
   color: var(--text3);
-  border-radius: 4px;
+  border-radius: var(--radius-small);
 }
 
 .pane-empty-close:hover {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-hover);
 }

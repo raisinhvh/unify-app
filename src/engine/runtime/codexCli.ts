@@ -10,6 +10,7 @@ import { isUsageLimitText, UsageLimitError } from './limits';
 import { agentEnv } from './agentShell';
 import { applyAgentPriority } from './priority';
 import { codexNativeAgentArgs } from './nativeAgents';
+import { activeGlobalMemory } from './memory';
 
 /** One ChatGPT (Codex) account turn run by the native `codex` CLI. */
 export interface CodexTurn {
@@ -139,6 +140,8 @@ export function codexArgs(turn: CodexTurn): string[] {
   // `exec resume` does not expose --sandbox/-C/--add-dir, so the sandbox is set through a config override
   // that both forms accept. exec never prompts for approvals, hence no approval flag.
   args.push('--json', '--skip-git-repo-check', '-c', `sandbox_mode=${tomlString(codexSandboxMode(turn))}`);
+  const vault = activeGlobalMemory();
+  if (vault && codexSandboxMode(turn) === 'workspace-write') args.push('-c', `sandbox_workspace_write.writable_roots=${tomlArray([vault])}`);
   if (turn.backend && turn.backend !== 'default') args.push('-m', turn.backend);
   if (turn.effort) args.push('-c', `model_reasoning_effort=${tomlString(turn.effort)}`);
   if (turn.system) args.push('-c', `developer_instructions=${tomlString(turn.system)}`);

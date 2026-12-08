@@ -11,12 +11,12 @@
  */
 import { createEffect, createMemo, createSignal, For, onMount, Show, type JSX } from 'solid-js';
 import { bridge } from '../../bridge';
-import { Button, Icon, TreeFolder, TreeItem } from '../../components';
+import { Button, Icon, Select, TreeFolder, TreeItem } from '../../components';
 import { ModelPicker } from '../../components/ModelPicker';
 import { LogoMark } from '../../backdrop/Backdrop';
 import { createSpring, pressable } from '../../motion';
 import type { SidebarProject } from '../../protocol';
-import { currentTheme, themeNames } from '../../theme';
+import { currentDesign, designs, schemeSetting, setScheme, type SchemeSetting } from '../../theme';
 import { knownProjects, parentFolder, projectName, relativeAge, selectedProject, selectProject, shortPath } from '../chats/projects';
 import { modelOptions } from '../chats/models';
 import { AddProviderDialog } from '../providers/AddProviderDialog';
@@ -33,7 +33,8 @@ import {
 import { ProviderGlyph } from '../../components/ProviderGlyph';
 import { setAddProviderOpen } from '../providers/selection';
 import { PageStack } from '../settings/PageStack';
-import { ThemeCards } from '../settings/ThemePicker';
+import { schemeRow } from '../settings/catalog';
+import { DesignCards } from '../settings/ThemePicker';
 import { checkTools, fixTool, markSetupComplete, requestSetupState, setDefaultProject, tools, type ToolStatus } from './adapters';
 import {
   fixFailed,
@@ -436,7 +437,7 @@ function ExtrasStep(): JSX.Element {
     <StepLayout
       id="extras"
       title="Make it yours"
-      lede="Optional. Pick a theme now, or change it any time in Settings."
+      lede="Optional. Pick a design and dark or light now, or change them any time in Settings."
       footer={{
         secondary: {
           label: 'Skip',
@@ -451,10 +452,19 @@ function ExtrasStep(): JSX.Element {
         },
       }}
     >
-      <SetupSection title="Theme" trailing={themeNames[currentTheme()]}>
+      <SetupSection title="Design" trailing={designs[currentDesign()].name}>
         <div class="setup-theme-cards">
-          <ThemeCards />
+          <DesignCards compact />
         </div>
+      </SetupSection>
+      <SetupSection title={schemeRow.label}>
+        <SetupRow label="Dark or light" caption={schemeRow.description}>
+          <Select
+            value={schemeSetting()}
+            options={schemeRow.options ?? []}
+            onChange={value => setScheme(value as SchemeSetting)}
+          />
+        </SetupRow>
       </SetupSection>
     </StepLayout>
   );
@@ -465,13 +475,14 @@ function ExtrasStep(): JSX.Element {
 function DoneStep(): JSX.Element {
   const working = () => allAccounts().filter(account => account.status === 'connected');
   const foundTools = () => tools().filter(tool => tool.state === 'found').map(tool => tool.id);
+  const schemeLabel = () => schemeRow.options?.find(option => option.value === schemeSetting())?.label ?? 'Dark';
   const finish = () => {
     const project = projectChoice() ?? selectedProject();
     markSetupComplete({
       accounts: working().map(account => account.id),
       project,
       tools: foundTools(),
-      theme: currentTheme(),
+      theme: `${currentDesign()} ${schemeSetting()}`,
     });
   };
   return (
@@ -500,8 +511,11 @@ function DoneStep(): JSX.Element {
             {missingRequiredTools().length ? `${missingRequiredTools().join(', ')} still missing` : 'All found'}
           </span>
         </SetupRow>
-        <SetupRow label="Theme">
-          <span class="setup-value">{themeNames[currentTheme()]}</span>
+        <SetupRow label="Design">
+          <span class="setup-value">{designs[currentDesign()].name}</span>
+        </SetupRow>
+        <SetupRow label="Mode">
+          <span class="setup-value">{schemeLabel()}</span>
         </SetupRow>
       </SetupSection>
     </StepLayout>

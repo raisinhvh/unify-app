@@ -26,6 +26,7 @@
 }
 
 .popout-title {
+  font-family: var(--font-display);
   min-width: 0;
   overflow: hidden;
   color: var(--text2);
@@ -36,11 +37,11 @@
 /* Drawn like a pane in the main grid. */
 .popout-card {
   position: absolute;
-  inset: var(--titlebar-height) 8px 8px 8px;
+  inset: var(--titlebar-height) var(--screen-inset) var(--screen-inset) var(--screen-inset);
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: var(--stroke-pane) solid var(--border);
   border-radius: var(--radius-pane);
   overflow: hidden;
 }

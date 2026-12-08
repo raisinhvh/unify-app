@@ -7,7 +7,7 @@
   height: 100%;
   flex: none;
   background: var(--surface);
-  border-right: 1px solid var(--border);
+  border-right: var(--line-divider);
   -webkit-app-region: drag;
 }
 
@@ -30,8 +30,8 @@
   left: 8px;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
-  background: var(--hover);
+  border-radius: var(--radius-card);
+  background: var(--fill-selected);
   pointer-events: none;
 }
 
@@ -92,7 +92,7 @@
   left: 10px;
   width: 20px;
   height: 1px;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
   background: var(--border);
   pointer-events: none;
 }
@@ -150,7 +150,7 @@
 }
 
 .rail-footer:focus-visible {
-  outline: 1px solid var(--border);
+  outline: var(--stroke-focus) solid var(--border);
   outline-offset: 1px;
 }
 
@@ -164,7 +164,7 @@
 
 .rail-dev-badge {
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
   font-size: calc(9px * var(--text-scale));

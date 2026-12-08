@@ -2,7 +2,7 @@
   "name": "unify",
   "displayName": "Unify",
   "description": "A native desktop app for AI agents.",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -26,8 +26,14 @@
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.0-rc.2",
     "@fontsource-variable/fira-code": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource-variable/roboto": "^5.3.1",
+    "@fontsource-variable/roboto-mono": "^5.3.1",
     "@fontsource-variable/source-code-pro": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@fontsource/cascadia-code": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",

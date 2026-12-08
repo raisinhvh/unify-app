@@ -11,6 +11,8 @@
 }
 
 .slash-heading {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   padding: 4px 8px 4px;
   color: var(--text3);
 }
@@ -30,7 +32,7 @@
   height: 0;
   opacity: 0;
   border-radius: var(--radius-row);
-  background: var(--hover);
+  background: var(--fill-selected);
   pointer-events: none;
   will-change: transform;
 }

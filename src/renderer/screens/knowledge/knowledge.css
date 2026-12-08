@@ -34,7 +34,7 @@
   display: flex;
   align-items: stretch;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
 }
 
@@ -45,7 +45,7 @@
   bottom: 2px;
   left: 0;
   background: var(--raised);
-  border-radius: calc(var(--radius-control) - 2px);
+  border-radius: max(0px, calc(var(--radius-control) - 2px));
   pointer-events: none;
 }
 
@@ -104,8 +104,10 @@
   margin: 0 0 8px;
   padding: 0 10px;
   color: var(--text3);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
+  background: var(--fill-box);
+  box-shadow: var(--shadow-control);
   transition: border-color 140ms ease;
 }
 
@@ -274,7 +276,7 @@
   gap: 8px;
   height: 48px;
   padding: 0 12px 0 20px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .kd-crumbs {
@@ -352,11 +354,11 @@
   width: 100%;
   margin: 0;
   color: var(--text);
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-weight: var(--weight-title);
   font-size: calc(20px * var(--text-scale, 1));
   line-height: 28px;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-title);
   overflow-wrap: anywhere;
 }
 
@@ -388,7 +390,7 @@
   height: 0;
   margin: 24px 0 24px;
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
 }
 
 .kd-body {
@@ -398,6 +400,7 @@
 }
 
 .kd-heading {
+  font-family: var(--font-display);
   margin: 28px 0 10px;
   font-weight: var(--weight-heading);
   font-size: calc(14px * var(--text-scale, 1));
@@ -440,13 +443,14 @@
 }
 
 .kd-pre {
+  box-shadow: var(--shadow-card);
   margin: 0 0 12px;
   padding: 10px 12px;
   overflow-x: auto;
   color: var(--text2);
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-menu);
+  border: var(--line-box);
+  border-radius: var(--radius-card);
 }
 
 .kd-muted {
@@ -465,7 +469,7 @@
 /* Over the text column, clear of the 280px Details column (.kd-details). */
 .kd-find {
   top: 56px;
-  right: calc(280px + 16px);
+  right: calc(var(--panel-width) + 16px);
 }
 
 .kd-editor-wrap {
@@ -504,13 +508,15 @@
   top: 0;
   flex: none;
   align-self: stretch;
-  width: 280px;
+  width: var(--panel-width);
   min-height: 100%;
   padding: 36px 24px 24px;
-  border-left: 1px solid var(--border);
+  border-left: var(--line-divider);
 }
 
 .kd-details-title {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   margin: 0 0 16px;
   color: var(--text3);
   font-weight: var(--weight-label);
@@ -561,9 +567,12 @@
   transition: background-color 120ms ease;
 }
 
-.kd-audience:hover,
+.kd-audience:hover {
+  background: var(--fill-hover);
+}
+
 .kd-audience.open {
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .kd-audience-line {

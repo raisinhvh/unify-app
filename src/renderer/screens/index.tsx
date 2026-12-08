@@ -13,11 +13,13 @@ import { ProvidersScreen } from './providers/ProvidersScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { ToolpacksScreen } from './toolpacks/ToolpacksScreen';
 import { UpdatesScreen } from './updates/UpdatesScreen';
+import { WorkflowsScreen } from './workflows/WorkflowsScreen';
 
-type ScreenRoute = 'knowledge' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'settings' | 'updates' | 'setup';
+type ScreenRoute = 'knowledge' | 'workflows' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'settings' | 'updates' | 'setup';
 
 const screens: Record<ScreenRoute, () => JSX.Element> = {
   knowledge: () => <KnowledgeScreen />,
+  workflows: () => <WorkflowsScreen />,
   toolpacks: () => <ToolpacksScreen />,
   hub: () => <HubScreen />,
   agents: () => <AgentsScreen />,

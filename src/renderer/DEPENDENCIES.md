@@ -10,8 +10,7 @@ Versions are the ones the renderer was built and tested with.
 | --- | --- | --- |
 | `solid-js` | ^1.9.3 (tested 1.9.20) | UI framework (signals, `render`, `<For>`, `<Show>`...) |
 | `markdown-it` | ^14.1.0 (tested 14.3.3) | Assistant message markdown (`screens/chats/markdown.ts`), same parser family as DSH |
-| `@fontsource/space-mono` | ^5.3.0 | UI font, bundled locally (`theme/ui-font.ts`) |
-| `@fontsource/jetbrains-mono` | ^5.3.0 | Mono font for code, diffs, commands (`theme/fonts.ts`) |
+| `@fontsource/*`, `@fontsource-variable/*` | ^5.3 | Design fonts, bundled locally and lazy-loaded per design (`theme/fonts.ts` `FONTS` registry): space-mono, jetbrains-mono, ibm-plex-mono, ibm-plex-sans, cascadia-code (static); geist-mono, fira-code, source-code-pro, roboto-mono, space-grotesk, inter, geist, roboto, nunito, source-serif-4 (variable). Installed in both `unify-app/` and `src/renderer/` |
 | `monaco-editor` | ^0.52.2 | Files screen code editor (`screens/files/monaco.ts`, lazy-loaded). Workers use Vite `?worker` imports, no plugin or CDN, so the app CSP (`'self'`) is enough |
 
 ## devDependencies
@@ -38,4 +37,4 @@ Versions are the ones the renderer was built and tested with.
 ## Notes
 
 - `tools/shot.mjs` uses Node's built-in `WebSocket` (Node 22+) and an installed Microsoft Edge; it has no npm deps of its own.
-- The Inter text styles in Figma are not bundled: the UI font was switched to Space Mono (`theme/ui-font.ts`). If Inter comes back, add `@fontsource-variable/inter` and import it there.
+- Fonts come from the active design (`theme/designs/`); there is no user font setting. Add a font by installing its Fontsource package and adding an entry to `FONTS`.

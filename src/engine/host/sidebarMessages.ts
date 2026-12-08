@@ -1,6 +1,8 @@
 /** Routing of messages from the sidebar webview to the host. */
 import type { Host as ExtensionHost } from '../extension';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import * as vscode from 'vscode';
 import { locateInstruction, readInstruction } from '../instructions/store';
 import { SELF_HOSTED, normalizeBaseURL } from '../runtime/selfHosted';
@@ -18,6 +20,8 @@ import { getGithubAuth, clearGithubToken, setGithubToken } from '../unify/github
 import { CURSOR_ACCOUNT_ID, APPROVAL_KEY, PROVIDER_USAGE_URLS } from './constants';
 import { isOAuthProvider } from './helpers';
 import { LOCAL_REQUEST_TYPES } from '../local/types';
+import { resolveWorkflow } from '../workflows/store';
+import type { WorkflowRequest } from '../workflows/types';
 import type { LocalRequest } from '../local/types';
 
 function isLocalRequest(message: SidebarWebviewMessage): message is LocalRequest & { chatId?: string } {
@@ -32,6 +36,25 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       return;
     }
     switch (message.type) {
+      case 'askAgentToRunWorkflow': {
+        // The Workflows screen may have picked another project than the open one.
+        const picked = message.project && isAbsolute(message.project) && existsSync(message.project) ? message.project : undefined;
+        const project = picked ?? this.currentProject()?.path;
+        const workflow = resolveWorkflow(message.id, project);
+        if (workflow) await this.sendPrompt(`Run the workflow at ${workflow.path}.`, undefined, undefined, undefined, 'interrupt', { chatId: message.chatId });
+        break;
+      }
+      case 'cancelWorkflowRun': this.cancelWorkflow({ runId: message.runId }); break;
+      case 'rerunWorkflow': {
+        const target = this.chats.get(message.chatId) || await (async () => { const record = this.sessions().find(item => item.id === message.chatId); return record ? this.loadChat(record) : undefined; })();
+        if (target) void this.rerunWorkflow(target, message.runId);
+        break;
+      }
+      case 'openWorkflowRunFolder': {
+        const folder = this.workflowRunFolder(message.runId);
+        if (folder) await vscode.env.openExternal(vscode.Uri.file(folder));
+        break;
+      }
       case 'checkDependencies': await this.refreshDependencies(); break;
       case 'installProvider': await this.installProvider(message.provider); break;
       case 'pageChanged': this.sidebar.setPage(message.page); if (message.page === 'accounts') this.refreshUsage(); if (message.page === 'instructions') await this.refreshInstructions(); break;

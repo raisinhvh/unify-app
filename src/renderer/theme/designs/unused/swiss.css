@@ -1,0 +1,8 @@
+/* Swiss design overrides. Every rule must be scoped under :root[data-design="swiss"]. */
+
+/* Heavy strokes need strong contrast: mix the text colour into the border colour so outlines read as rules. */
+:root[data-design="swiss"] {
+  --line-box: var(--stroke-box) var(--stroke-style) color-mix(in srgb, var(--text) 38%, var(--border));
+  --line-divider: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--text) 22%, var(--border));
+  --line-pane: var(--stroke-pane) solid color-mix(in srgb, var(--text) 45%, var(--border));
+}

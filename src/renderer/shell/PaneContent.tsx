@@ -21,6 +21,8 @@ import { FilesEditor, FilesPanel } from '../screens/files/FilesScreen';
 import { activePath } from '../screens/files/state';
 import { KnowledgeContent, KnowledgePanel } from '../screens/knowledge/KnowledgeScreen';
 import { selection } from '../screens/knowledge/state';
+import { WorkflowsContent, WorkflowsPanel } from '../screens/workflows/WorkflowsScreen';
+import { workflowSelection } from '../screens/workflows/state';
 import { GitView } from '../screens/git/GitView';
 import { TerminalView } from '../screens/terminal/TerminalView';
 import { fillSlot, openPane, setPaneCwd, setPaneTitle, type PaneInstance } from './layout';
@@ -63,6 +65,17 @@ export function PaneContent(props: { context: PaneContext }): JSX.Element {
           wakeOn={selection}
           panel={() => <KnowledgePanel />}
           main={() => <KnowledgeContent />}
+        />
+      </Match>
+      <Match when={kind() === 'workflows'}>
+        <SplitPane
+          context={props.context}
+          title="Workflows"
+          treeLabel="Tree"
+          mainLabel="Workflow"
+          wakeOn={workflowSelection}
+          panel={() => <WorkflowsPanel />}
+          main={() => <WorkflowsContent />}
         />
       </Match>
       <Match when={kind() === 'terminal'}>

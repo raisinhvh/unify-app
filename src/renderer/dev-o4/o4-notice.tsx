@@ -1,16 +1,16 @@
 /**
  * DEV ONLY preview of the top notice (components/Notice.tsx).
  *
- *   /dev-o4/o4-notice.html?notice=error|long|none&fixture=shell2x2&theme=walnutLight
+ *   /dev-o4/o4-notice.html?notice=error|long|none&fixture=shell2x2&design=walnut&scheme=light
  *       the real app (mock bridge) with the engine error notice under the title bar
- *   /dev-o4/o4-notice.html?view=tones&theme=walnutLight
+ *   /dev-o4/o4-notice.html?view=tones&design=walnut&scheme=light
  *       error / warning / info, with and without an action, stacked in a plain column
  *
  * From the console (and the motion audit's eval steps):
  *   __o4Notice.set('message')   show or replace the engine notice
  *   __o4Notice.clear()          dismiss it
  */
-import type { ThemeId } from '../theme';
+export {};
 
 const params = new URLSearchParams(location.search);
 
@@ -36,8 +36,7 @@ async function boot(): Promise<void> {
   if (params.get('view') === 'tones') {
     const [{ render }, { Notice }] = await Promise.all([import('solid-js/web'), import('../components/Notice')]);
     theme.installTheme();
-    const themeName = params.get('theme');
-    if (themeName) theme.setTheme(themeName as ThemeId);
+    theme.applyLookFromQuery(params);
     const examples = [
       { message: messages.error, tone: 'error' as const },
       { message: 'Codex is near its weekly limit (92%).', tone: 'warning' as const, action: { label: 'Switch account', run: () => undefined } },
@@ -61,8 +60,7 @@ async function boot(): Promise<void> {
 
   const { startApp } = await import('../App');
   startApp(root);
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
   const notice = params.get('notice') ?? 'error';
   if (notice !== 'none') {
     window.setTimeout(() => store.setEngineError(messages[notice] ?? notice), 300);

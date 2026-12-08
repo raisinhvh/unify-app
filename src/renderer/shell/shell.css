@@ -33,7 +33,7 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border-right: 1px solid var(--border);
+  border-right: var(--line-divider);
 }
 
 .content {
@@ -67,9 +67,9 @@
 
 .content-screen {
   position: absolute;
-  inset: calc(var(--titlebar-height) + 40px * var(--notice-progress, 0)) 8px 8px 8px;
+  inset: calc(var(--titlebar-height) + 40px * var(--notice-progress, 0)) var(--screen-inset) var(--screen-inset) var(--screen-inset);
   background: var(--surface);
-  border: 1px solid var(--pane-border);
+  border: var(--line-pane);
   border-radius: var(--radius-pane);
   box-shadow: var(--shadow-pane);
   overflow: hidden;
@@ -91,7 +91,7 @@
   display: flex;
   flex-direction: column;
   background: var(--bg);
-  border: 1px solid var(--pane-border);
+  border: var(--line-pane);
   border-radius: var(--radius-pane);
   box-shadow: var(--shadow-pane);
   overflow: hidden;
@@ -133,7 +133,7 @@
   content: '';
   position: absolute;
   background: var(--text3);
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -178,7 +178,7 @@ body.dragging-pane * {
 .drop-zone {
   position: absolute;
   z-index: 10;
-  border: 1px solid var(--text2);
+  border: var(--stroke-box) var(--stroke-style) var(--text2);
   border-radius: var(--radius-pane);
   background: var(--accent-tint);
   pointer-events: none;
@@ -189,7 +189,7 @@ body.dragging-pane * {
   position: absolute;
   z-index: 9;
   border-radius: var(--radius-pane);
-  outline: 1px solid color-mix(in srgb, var(--text3) 30%, transparent);
+  outline: var(--stroke-focus) solid color-mix(in srgb, var(--text3) 30%, transparent);
   pointer-events: none;
 }
 
@@ -265,8 +265,8 @@ body.dragging-pane * {
   position: absolute;
   z-index: 13;
   padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: var(--line-box);
+  border-radius: var(--radius-small);
   background: var(--raised);
   box-shadow: var(--shadow-pop);
   color: var(--text2);
@@ -286,7 +286,7 @@ body.dragging-pane * {
   width: 272px;
   padding: 8px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-pop);
 }
@@ -305,7 +305,7 @@ body.dragging-pane * {
   min-width: 0;
   padding: 6px 4px 5px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-row);
   background: transparent;
   color: var(--text2);
   font: inherit;
@@ -313,12 +313,12 @@ body.dragging-pane * {
 }
 
 .layout-menu-tile:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .layout-menu-tile .layout-thumb-cell {
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .layout-menu-tile:hover .layout-thumb-cell {
@@ -359,7 +359,7 @@ body.dragging-pane * {
 }
 
 .layout-menu-row:hover {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 /* Layout picker (Figma 11b): twelve presets, six per row. */
@@ -376,7 +376,7 @@ body.dragging-pane * {
   max-width: calc(100% - 16px);
   padding: 10px 12px 8px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-menu);
   box-shadow: var(--shadow-pop);
   pointer-events: none;
@@ -396,8 +396,8 @@ body.dragging-pane * {
 
 .layout-thumb-cell {
   position: absolute;
-  border-radius: 3px;
-  background: var(--hover);
+  border-radius: calc(3px * var(--radius-k));
+  background: var(--fill-selected);
   transition: background-color 120ms ease;
 }
 

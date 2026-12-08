@@ -27,7 +27,7 @@
 
 .edit-file-button {
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--radius-k));
 }
 
 .edit-file-button:hover {
@@ -139,7 +139,7 @@
   min-height: 17px;
   line-height: 17px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--radius-k));
 }
 
 .edit-line:has(.edit-line-removed) {
@@ -214,7 +214,7 @@
   color: var(--text3);
   font-size: calc(11px * var(--text-scale, 1));
   line-height: 16px;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--radius-k));
   cursor: pointer;
 }
 
@@ -293,7 +293,7 @@
   line-height: 15px;
   color: var(--text);
   background: var(--raised);
-  border-radius: 4px;
+  border-radius: var(--radius-small);
 }
 
 .edit-live-chip.edit-live-added {

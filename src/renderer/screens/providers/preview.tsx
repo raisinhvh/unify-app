@@ -7,7 +7,6 @@
  * at module scope, so a static import would touch `window.unify` before it exists and blank the page.
  */
 import type { SidebarAccount, SidebarHostMessage, SidebarModel, SidebarWebviewMessage } from '../../protocol';
-import type { ThemeId } from '../../theme';
 
 const minute = 60_000;
 const at = (minutes: number): number => Date.now() + minutes * minute;
@@ -196,8 +195,7 @@ async function boot(): Promise<void> {
 
   theme.installTheme();
   const params = new URLSearchParams(location.search);
-  const themeName = params.get('theme');
-  if (themeName) theme.setTheme(themeName as ThemeId);
+  theme.applyLookFromQuery(params);
   const state = params.get('state') || 'usage';
   const accountId = params.get('account') || 'anthropic-work';
   const root = document.getElementById('root');

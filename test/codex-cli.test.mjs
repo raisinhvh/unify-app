@@ -35,7 +35,7 @@ globalThis.__dshCodexCliTestSpawn = (command, args, options) => {
 
 const bundled = await build({
   stdin: {
-    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts';",
+    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';",
     resolveDir: 'src/engine', loader: 'ts',
   },
   bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
@@ -48,7 +48,7 @@ const bundled = await build({
   } }],
 });
 const {
-  CodexCliRuntime, codexArgs, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature,
+  CodexCliRuntime, codexArgs, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 after(async () => {
@@ -96,6 +96,18 @@ test('new Codex turns get JSON exec arguments, sandbox, bridge, images and stdin
     images: [{ path: 'C:\\images\\one.png', mimeType: 'image/png' }, { path: 'C:\\docs\\notes.pdf', mimeType: 'application/pdf' }],
   })), 'Say hi\n\nAttached files (read these files):\nC:\\docs\\notes.pdf');
   assert.equal(codexPrompt(turn()), 'Say hi');
+});
+
+test('workspace-write grants vault access in new and resumed Codex turns', () => {
+  setActiveGlobalMemory('C:\\Users\\Someone\\.unify\\memory');
+  try {
+    for (const extras of [{}, { sessionId: 'thread-1' }]) {
+      const args = codexArgs(turn(extras));
+      assert.ok(args.includes('sandbox_workspace_write.writable_roots=["C:\\\\Users\\\\Someone\\\\.unify\\\\memory"]'));
+      assert.ok(!args.includes('--add-dir'));
+    }
+    assert.ok(!codexArgs(turn({ readOnly: true })).some(arg => arg.includes('writable_roots')));
+  } finally { setActiveGlobalMemory(undefined); }
 });
 
 test('resumed Codex turns use only shared options and honour sandbox precedence', () => {

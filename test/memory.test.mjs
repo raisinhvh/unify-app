@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conflictName, globalMemoryFolder, isMemoryPath, memoryInstructions, memorySyncNeeded, syncGlobalMemory } from '../dist/runtime/memory.mjs';
+import { conflictName, globalMemoryFolder, isMemoryPath, memoryInstructions, memorySyncNeeded, migrateGlobalMemory, syncGlobalMemory } from '../dist/runtime/memory.mjs';
 
 const read = path => readFile(path, 'utf8');
 async function setup() {
@@ -28,6 +28,9 @@ test('global memory has a fixed home beside DSH\'s rules, and both memory folder
   assert.ok(isMemoryPath('.unify\\memory\\notes.md'));
   assert.ok(!isMemoryPath('.unify/memoryx/a.md'));
   assert.ok(!isMemoryPath('src/a.ts'));
+  const vault = join(tmpdir(), 'unify-vault');
+  assert.ok(isMemoryPath(join(vault, 'nested', 'note.md'), vault));
+  assert.ok(!isMemoryPath(join(tmpdir(), 'unify-vault-extra', 'note.md'), vault));
   assert.equal(conflictName('tools/rig.md', new Date(2026, 10, 4, 15, 30)), 'tools/rig (conflict 2026-11-04 1530).md');
 });
 
@@ -78,6 +81,37 @@ test('the global vault syncs both ways through the working copy, and conflicts k
   } finally { await rm(base, { recursive: true, force: true }); }
 });
 
+test('legacy copy migrates pending edits and conflicts once, leaving git exclusions intact', async () => {
+  const { base, vault, cwd, copy } = await setup();
+  try {
+    await mkdir(join(cwd, '.git', 'info'), { recursive: true });
+    await syncGlobalMemory(vault, cwd);
+    await touch(join(copy, 'tools', 'rig.md'), 'Agent version\n');
+    await touch(join(vault, 'tools', 'rig.md'), 'Vault version\n');
+    await writeFile(join(copy, 'new.md'), 'Pending note\n');
+    const result = await migrateGlobalMemory(vault, cwd);
+    assert.equal(result.conflicts.length, 1);
+    assert.equal(await read(join(vault, 'new.md')), 'Pending note\n');
+    assert.equal(await read(join(vault, result.conflicts[0])), 'Agent version\n');
+    assert.ok(!existsSync(copy));
+    assert.ok(!existsSync(join(cwd, '.unify', 'global-memory.json')));
+    assert.match(await read(join(cwd, '.git', 'info', 'exclude')), /global-memory/);
+    assert.ok(!memorySyncNeeded(vault, cwd));
+    assert.deepEqual((await migrateGlobalMemory(vault, cwd)).saved, []);
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
+test('orphaned manifest cannot delete vault notes during migration', async () => {
+  const { base, vault, cwd, copy } = await setup();
+  try {
+    await syncGlobalMemory(vault, cwd);
+    await rm(copy, { recursive: true });
+    await migrateGlobalMemory(vault, cwd);
+    assert.equal(await read(join(vault, 'Home.md')), '# Home\n');
+    assert.ok(!memorySyncNeeded(vault, cwd));
+  } finally { await rm(base, { recursive: true, force: true }); }
+});
+
 test('switching to another vault replaces the copy instead of merging the old notes into it', async () => {
   const { base, vault, cwd, copy } = await setup();
   const other = join(base, 'other');
@@ -110,16 +144,16 @@ test('the memory instruction says where memory is and what is worth saving, and 
   try {
     assert.equal(memoryInstructions(cwd, true), '');
     await syncGlobalMemory(vault, cwd);
-    const text = memoryInstructions(cwd, true);
+    const text = memoryInstructions(cwd, true, vault);
     assert.match(text, /reusable code/);
     assert.doesNotMatch(text, /script|attachment|model/i);
-    assert.match(text, /Global, for every project: \.unify\/global-memory\/ \(start at Home\.md\)\./);
+    assert.ok(text.includes(`Global, shared by every project: ${vault.replaceAll('\\', '/')}/ (start at Home.md).`));
     assert.match(text, /This project: \.unify\/memory\/ \(create it when needed\)\./);
     assert.match(text, /Save only what helps a future task/);
     assert.match(text, /Skip details that only matter to the current task/);
     assert.match(text, /Cross-project goes global; project-specific goes in the project/);
     assert.match(text, /project notes override global ones/);
-    assert.ok(text.length < 650, String(text.length));
+    assert.ok(text.length < 800, String(text.length));
     // With memory off, nothing is said, even with a global copy or project memory in the working copy.
     await mkdir(join(cwd, '.unify', 'memory'), { recursive: true });
     assert.equal(memoryInstructions(cwd, false), '');

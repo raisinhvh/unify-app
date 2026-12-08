@@ -199,13 +199,13 @@
   height: 3px;
   overflow: hidden;
   background: var(--border);
-  border-radius: 1.5px;
+  border-radius: calc(1.5px * var(--radius-k));
 }
 
 .pv-mini-fill {
   display: block;
   height: 100%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
 }
 
 /* ---------------------------------------------------------------- pages */
@@ -233,11 +233,11 @@
 .pv-title {
   margin: 0;
   color: var(--text);
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: calc(20px * var(--text-scale, 1));
   font-weight: 700;
   line-height: 28px;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-title);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -271,7 +271,7 @@
 
 .pv-combined-value {
   color: var(--text);
-  font-family: var(--font-ui);
+  font-family: var(--font-display);
   font-size: calc(56px * var(--text-scale, 1));
   font-weight: 700;
   line-height: 56px;
@@ -293,7 +293,7 @@
   margin-top: 16px;
   overflow: hidden;
   background: var(--border);
-  border-radius: 3px;
+  border-radius: calc(3px * var(--radius-k));
 }
 
 .pv-stack-segment {
@@ -306,6 +306,8 @@
 }
 
 .pv-section-heading {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   margin: 20px 0 0;
   color: var(--text);
   font-size: calc(14px * var(--text-scale, 1));
@@ -336,7 +338,7 @@
 
 .pv-usage-row {
   height: 40px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .pv-usage-account {
@@ -398,18 +400,19 @@
 }
 
 .pv-usage-bar {
+  background: var(--fill-box);
   display: block;
   width: 120px;
   height: 4px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 2px;
+  border: var(--line-box);
+  border-radius: calc(2px * var(--radius-k));
 }
 
 .pv-usage-fill {
   display: block;
   height: 100%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
 }
 
 .pv-usage-reset {
@@ -431,7 +434,7 @@
   justify-content: space-between;
   gap: 16px;
   height: 40px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .pv-usage-missing {
@@ -584,7 +587,7 @@
   font-size: calc(12px * var(--text-scale, 1));
   line-height: 16px;
   background: var(--raised);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
 }
 
@@ -706,9 +709,10 @@
   color: var(--text);
   font: inherit;
   font-size: calc(13px * var(--text-scale, 1));
-  background: transparent;
-  border: 1px solid var(--border);
+  background: var(--fill-box);
+  border: var(--line-box);
   border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
   outline: none;
 }
 
@@ -770,18 +774,19 @@
 }
 
 .pv-metric-bar {
+  background: var(--fill-box);
   display: block;
   width: 100%;
   height: 4px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 2px;
+  border: var(--line-box);
+  border-radius: calc(2px * var(--radius-k));
 }
 
 .pv-metric-fill {
   display: block;
   height: 100%;
-  border-radius: 1px;
+  border-radius: calc(1px * var(--radius-k));
 }
 
 .pv-metric-used {
@@ -912,7 +917,7 @@
   flex-direction: column;
   gap: 4px;
   padding: 6px 0 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .pv-model-input {
@@ -958,9 +963,11 @@
 }
 
 .pv-catalog-list {
+  background: var(--fill-box);
+  box-shadow: var(--shadow-card);
   max-height: 264px;
   overflow-y: auto;
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-control);
   overscroll-behavior: contain;
 }
@@ -978,11 +985,11 @@
 }
 
 .pv-catalog-row + .pv-catalog-row {
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-top: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--border) 60%, transparent);
 }
 
 .pv-catalog-row:hover {
-  background-color: var(--hover);
+  background-color: var(--fill-hover);
 }
 
 .pv-catalog-row.added {
@@ -1012,7 +1019,7 @@
 
 .pv-catalog-slug {
   color: var(--text3);
-  font-family: var(--font-code);
+  font-family: var(--font-mono);
   font-size: calc(11px * var(--text-scale, 1));
   line-height: 14px;
 }
@@ -1148,8 +1155,8 @@
   max-height: calc(100vh - 48px);
   overflow-y: auto;
   background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: var(--line-box);
+  border-radius: calc(12px * var(--radius-k));
   box-shadow: var(--shadow-pop);
 }
 
@@ -1160,7 +1167,7 @@
   gap: 8px;
   height: 44px;
   padding: 0 8px 0 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .pv-dialog-title {
@@ -1189,9 +1196,12 @@
   transition: background-color 120ms ease;
 }
 
-.pv-add-row:hover,
+.pv-add-row:hover {
+  background: var(--fill-hover);
+}
+
 .pv-add-row.expanded {
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .pv-add-glyph {
@@ -1225,7 +1235,7 @@
   gap: 8px;
   margin: 2px 0 6px 19.5px;
   padding: 6px 0 10px 16px;
-  border-left: 1px solid var(--border);
+  border-left: var(--line-divider);
 }
 
 .pv-field {
@@ -1273,5 +1283,5 @@
   flex: none;
   padding: 11px 16px;
   color: var(--text3);
-  border-top: 1px solid var(--border);
+  border-top: var(--line-divider);
 }

@@ -25,7 +25,7 @@
 
 .button-text:hover:not(:disabled) {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .button-primary {
@@ -41,15 +41,16 @@
 }
 
 .button-secondary {
+  box-shadow: var(--shadow-control);
   height: 32px;
   padding: 0 12px;
   font-size: calc(13px * var(--text-scale, 1));
   color: var(--text);
-  border: 1px solid var(--border);
+  border: var(--line-box);
 }
 
 .button-secondary:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .button-ghost {
@@ -74,7 +75,7 @@
 }
 
 .button-row:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 
 .button-trailing {
@@ -95,7 +96,7 @@
 .icon-button:hover:not(:disabled),
 .icon-button.active {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .icon-button:disabled {
@@ -121,7 +122,7 @@
 .icon-button-large {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 
 /*
@@ -169,5 +170,5 @@
 /* A text button that owns an open menu (Select, pickers) keeps its hover fill while the menu is up. */
 .button-text[aria-expanded='true'] {
   color: var(--text);
-  background-color: var(--hover);
+  background-color: var(--fill-selected);
 }

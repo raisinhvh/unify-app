@@ -30,13 +30,14 @@ body,
 
 .pv-preview-card {
   position: absolute;
-  inset: 8px;
+  inset: var(--screen-inset);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: var(--line-box);
   border-radius: var(--radius-pane);
+  box-shadow: var(--shadow-pane);
 }
 
 .pv-preview-card > .providers-main {

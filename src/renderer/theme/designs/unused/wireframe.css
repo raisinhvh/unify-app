@@ -1,0 +1,27 @@
+/* Wireframe design overrides. Every rule must be scoped under :root[data-design="wireframe"]. */
+
+/* Outlines carry the whole look, so lift them a touch toward the text colour. */
+:root[data-design="wireframe"] {
+  --line-box: var(--stroke-box) var(--stroke-style) color-mix(in srgb, var(--text) 14%, var(--border));
+}
+
+/* Boxes that Walnut separates by fill become outlines on a transparent fill. */
+:root[data-design="wireframe"] .bubble.user,
+:root[data-design="wireframe"] .bubble.outgoing {
+  background: transparent;
+  border: var(--line-box);
+}
+
+:root[data-design="wireframe"] .composer {
+  background: transparent;
+}
+
+/* Selection and hover are traced, not filled solid. */
+:root[data-design="wireframe"] .rail-highlight,
+:root[data-design="wireframe"] .tree-row.selected {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, var(--border));
+}
+
+:root[data-design="wireframe"] .tree-row:hover {
+  box-shadow: inset 0 0 0 1px var(--border);
+}

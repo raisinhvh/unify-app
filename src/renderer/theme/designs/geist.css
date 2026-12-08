@@ -1,0 +1,6 @@
+/* Geist design overrides. Every rule must be scoped under :root[data-design="geist"]. */
+
+/* Geist's focus ring is a solid foreground outline. */
+:root[data-design="geist"] :focus-visible {
+  outline-color: var(--text2);
+}

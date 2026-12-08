@@ -7,6 +7,8 @@ import { ModelEntry } from '../accounts';
 import { freshCodexTokens } from '../accounts/codexAuth';
 import { unbindChatAgentOwner } from '../delegate/messaging';
 import { writeAudienceInstructions } from '../instructions/audiences';
+import { builtinSkillsDir, shareInstructions } from '../instructions/share';
+import { homedir } from 'node:os';
 import type { AudienceTarget } from '../unify/knowledgeAudience';
 import { SELF_HOSTED, SELF_HOSTED_ENV } from '../runtime/selfHosted';
 import { LOCAL_PROVIDER } from '../local/types';
@@ -99,6 +101,12 @@ export async function ensureRuntime(this: ExtensionHost, route: ResolvedRoute, c
   await this.ensureNode();
   if (route.model.provider === 'cursor-acp') {
     const key = `cursor-acp:${ownerId}`;
+    // Cursor has no config-dir override, so Unify's skills go into ~/.cursor/skills (only folders Unify owns).
+    const roots = this.instructionRoots();
+    await shareInstructions(join(homedir(), '.cursor'), { unifyHome: roots.unifyHome, agentsHome: roots.agentsHome }, this.feature('shareRules'), {
+      builtinRoot: builtinSkillsDir(this.context.extensionPath),
+      skillsOnly: true,
+    }).catch(error => this.output.appendLine(`Could not share skills with Cursor: ${error instanceof Error ? error.message : String(error)}`));
     const runtime = this.runtimeFor(key);
     const { command, args } = this.cursorAgentLaunch();
     try { await runtime.start({ kind: 'cursor', command, args, cwd }); }
@@ -161,7 +169,7 @@ export async function ensureRuntime(this: ExtensionHost, route: ResolvedRoute, c
   const nodePath = await this.ensureNode();
   const webSearchKey = deepSeekAccount ? await this.accounts.getSecret(deepSeekAccount.id) : undefined;
   await runtime.start({ kind: 'unify', provider: start.agentRuntimeProvider, model: start.model, apiKey: start.secret,
-    webSearchKey, envName: start.envName, efforts: route.model.effortOptions, baseURL: start.baseURL, home, instructionsHome, nodePath, agentRuntimeRoot: await updatedRoot(this.context.globalStorageUri.fsPath) });
+    webSearchKey, envName: start.envName, efforts: route.model.effortOptions, baseURL: start.baseURL, home, instructionsHome, builtinSkillsDir: builtinSkillsDir(this.context.extensionPath), nodePath, agentRuntimeRoot: await updatedRoot(this.context.globalStorageUri.fsPath) });
   return { runtime, key };
 }
 

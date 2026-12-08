@@ -11,7 +11,7 @@
 
 .model-picker.open {
   color: var(--text);
-  background: var(--hover);
+  background: var(--fill-selected);
 }
 
 .model-picker-compact {
@@ -62,7 +62,7 @@
   gap: 8px;
   height: 36px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--line-divider);
 }
 
 .model-picker-search-icon {
@@ -111,6 +111,8 @@
 }
 
 .model-picker-group-label {
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -133,7 +135,7 @@
 }
 
 .model-picker-row.highlighted {
-  background-color: var(--hover);
+  background-color: var(--fill-selected);
 }
 
 .model-picker-row-leading {

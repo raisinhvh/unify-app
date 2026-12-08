@@ -9,6 +9,17 @@ export interface ShareRoots {
 }
 export interface ShareResult { rules: boolean; skills: string[] }
 
+/** Installed skills shipped privately with Unify. */
+export function builtinSkillsDir(extensionPath: string): string {
+  return join(extensionPath, 'media', 'skills');
+}
+
+export interface ShareOptions {
+  builtinRoot?: string;
+  rulesFile?: 'CLAUDE.md' | 'AGENTS.md';
+  skillsOnly?: boolean;
+}
+
 const START = '<!-- unify:shared-rules:start (managed by Unify; edit global rules in Unify instead) -->';
 const END = '<!-- unify:shared-rules:end -->';
 const MANIFEST = '.unify-shared.json';
@@ -31,8 +42,8 @@ async function read(file: string): Promise<string | undefined> {
   }
 }
 
-async function rules(directory: string, roots: ShareRoots, enabled: boolean): Promise<boolean> {
-  const file = join(directory, 'CLAUDE.md');
+async function rules(directory: string, roots: ShareRoots, enabled: boolean, filename: string): Promise<boolean> {
+  const file = join(directory, filename);
   const old = await read(file);
   const source = enabled ? await read(join(homeOf(roots), 'AGENTS.md')) : undefined;
   const body = source?.trimEnd();
@@ -98,8 +109,7 @@ async function scan(root: string): Promise<{ files: string[]; directories: strin
   return { files, directories, fingerprint: createHash('sha256').update(stamps.sort().join('\n')).digest('hex') };
 }
 
-async function skills(directory: string, roots: ShareRoots, enabled: boolean): Promise<string[]> {
-  const target = join(directory, 'skills');
+async function skills(target: string, sourceRoots: string[]): Promise<string[]> {
   try {
     const stat = await fs.lstat(target);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
@@ -110,9 +120,8 @@ async function skills(directory: string, roots: ShareRoots, enabled: boolean): P
   const owned = await manifest(file);
   const original = JSON.stringify(owned);
   const sources = new Map<string, string>();
-  if (enabled) {
-    for (const home of [roots.agentsHome, homeOf(roots)]) {
-      const root = join(home, 'skills');
+  {
+    for (const root of sourceRoots) {
       if (!await directoryExists(root)) continue;
       try {
         for (const entry of await fs.readdir(root, { withFileTypes: true })) {
@@ -161,14 +170,22 @@ async function skills(directory: string, roots: ShareRoots, enabled: boolean): P
   return present;
 }
 
-/** Shares global instructions into a Claude account's private directory. */
-export async function shareInstructions(directory: string, roots: ShareRoots, enabled: boolean): Promise<ShareResult> {
+/** Shares global instructions and built-in skills into a runtime's configuration directory. */
+export async function shareInstructions(directory: string, roots: ShareRoots, enabled: boolean, options: ShareOptions = {}): Promise<ShareResult> {
   let sharedRules = false;
   let rulesError: unknown;
-  try { sharedRules = await rules(directory, roots, enabled); }
-  catch (error) { rulesError = error; }
+  if (!options.skillsOnly) {
+    try { sharedRules = await rules(directory, roots, enabled, options.rulesFile ?? 'CLAUDE.md'); }
+    catch (error) { rulesError = error; }
+    if (options.rulesFile === 'AGENTS.md') {
+      try { await rules(directory, roots, false, 'CLAUDE.md'); }
+      catch (error) { rulesError ??= error; }
+    }
+  }
+  const sources = enabled ? [join(roots.agentsHome, 'skills'), join(homeOf(roots), 'skills')] : [];
+  if (options.builtinRoot) sources.push(options.builtinRoot);
   let sharedSkills: string[] = [];
-  try { sharedSkills = await skills(directory, roots, enabled); }
+  try { sharedSkills = await skills(join(directory, 'skills'), sources); }
   catch { /* only rules failures propagate to the caller */ }
   if (rulesError) throw rulesError;
   return { rules: sharedRules, skills: sharedSkills };

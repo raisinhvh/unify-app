@@ -1,8 +1,8 @@
 /**
  * DEV ONLY: the live edit preview rows (screens/chats/EditPreview.tsx) in a real Timeline on the mock bridge.
  *
- *   /dev-edit/edit.html?theme=walnutDark            every row kind, the last one streaming on a 60 ms timer
- *   /dev-edit/edit.html?theme=walnutLight&hold=1    stop the stream before it lands (capture mid-stream)
+ *   /dev-edit/edit.html?scheme=dark                 every row kind, the last one streaming on a 60 ms timer
+ *   /dev-edit/edit.html?scheme=light&hold=1         stop the stream before it lands (capture mid-stream)
  *   /dev-edit/edit.html?reduced=1                   reduced motion
  *   /dev-edit/edit.html?manual=1                    wait for __editPreview.restart() (capture.mjs)
  *
@@ -174,7 +174,7 @@ async function boot(): Promise<void> {
   const { installMockBridge } = await import('../dev/mockBridge');
   await installMockBridge();
   const persist = await import('../persist');
-  persist.writePersisted('theme', params.get('theme') ?? 'walnutDark');
+  persist.writePersisted('scheme', params.get('scheme') ?? 'dark');
   const [{ render }, { installTheme }, { Timeline }, { applyHostMessage }, { setAppReducedMotion }] = await Promise.all([
     import('solid-js/web'),
     import('../theme'),

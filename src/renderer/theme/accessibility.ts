@@ -13,6 +13,7 @@
  */
 import { createEffect, createRoot } from 'solid-js';
 import { accessibility } from '../screens/settings/catalog';
+import { currentDesign, designs } from './index';
 
 /** Must match LINE_SCALES / SPACE_SCALES in engine/sidebar/view.ts. */
 const LINE_SCALES = { normal: 1, relaxed: 1.2, loose: 1.4 } as const;
@@ -30,10 +31,12 @@ export function applyAccessibility(): void {
     createEffect(() => {
       const prefs = accessibility();
       const root = document.documentElement;
+      // The active design scales the user's choices (a design with a larger UI font sets textScale < 1).
+      const design = designs[currentDesign()];
       const scale = Number.isFinite(prefs.textScale) ? prefs.textScale : 1;
-      root.style.setProperty('--text-scale', String(scale));
+      root.style.setProperty('--text-scale', String(scale * design.textScale));
       root.style.setProperty('--line-scale', String(LINE_SCALES[prefs.lineSpacing] ?? 1));
-      root.style.setProperty('--space-scale', String(SPACE_SCALES[prefs.spacing] ?? 1));
+      root.style.setProperty('--space-scale', String((SPACE_SCALES[prefs.spacing] ?? 1) * design.density));
       root.dataset.density = prefs.spacing;
       root.dataset.lineSpacing = prefs.lineSpacing;
       root.dataset.letterSpacing = prefs.letterSpacing;

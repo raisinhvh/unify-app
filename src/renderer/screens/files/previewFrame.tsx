@@ -4,7 +4,7 @@
  *
  *   mountPreview(root, { panel: () => <FilesPanel />, content: () => <FilesEditor />, composite: () => <FilesScreen /> })
  *
- * `?theme=<id>` switches the theme (persisted, like picking it in Settings).
+ * `?design=<id>&scheme=dark|light|system` switches the look (persisted, like picking it in Settings).
  * `?composite=1` renders `composite` inside a `.content-screen` card, the way the Shell draws screens today.
  */
 import type { JSX } from 'solid-js';
@@ -13,7 +13,7 @@ import { TooltipHost } from '../../components';
 import { railRoutes } from '../../router';
 import { NavRail } from '../../shell/NavRail';
 import { connectStore } from '../../store';
-import { installTheme, setTheme, type ThemeId } from '../../theme';
+import { applyLookFromQuery, installTheme } from '../../theme';
 import '../../shell/shell.css';
 import './preview.css';
 
@@ -27,8 +27,7 @@ export interface PreviewScreens {
 export function mountPreview(root: HTMLElement, screens: PreviewScreens): void {
   installTheme();
   const params = new URLSearchParams(location.search);
-  const theme = params.get('theme');
-  if (theme) setTheme(theme as ThemeId);
+  applyLookFromQuery(params);
   const composite = params.has('composite');
   render(
     () => (
