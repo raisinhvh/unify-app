@@ -7,6 +7,7 @@
  * legacy sidebar listens with `window.addEventListener('message', ...)`.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { CompanionPreloadApi, CompanionStatus } from '../main/companion/protocol';
 
 type HostMessage = Record<string, unknown>;
 type Listener = (message: HostMessage) => void;
@@ -101,7 +102,21 @@ ipcRenderer.on('unify:open-updates', () => {
   for (const listener of [...openUpdatesListeners]) listener();
 });
 
+const companion: CompanionPreloadApi = {
+  getStatus: () => ipcRenderer.invoke('unify:companion-status') as Promise<CompanionStatus>,
+  setEnabled: enabled => ipcRenderer.invoke('unify:companion-enabled', enabled) as Promise<CompanionStatus>,
+  resetPairing: () => ipcRenderer.invoke('unify:companion-reset') as Promise<CompanionStatus>,
+  connectCloudflare: token => ipcRenderer.invoke('unify:companion-cloudflare-connect', token) as Promise<CompanionStatus>,
+  disconnectCloudflare: () => ipcRenderer.invoke('unify:companion-cloudflare-disconnect') as Promise<CompanionStatus>,
+  onStatus(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, status: CompanionStatus): void => listener(status);
+    ipcRenderer.on('unify:companion-status', handler);
+    return () => ipcRenderer.removeListener('unify:companion-status', handler);
+  },
+};
+
 const api = {
+  companion,
   post(message: unknown): void {
     ipcRenderer.send('unify:post', message);
   },

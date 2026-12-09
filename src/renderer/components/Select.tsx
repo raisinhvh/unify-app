@@ -59,7 +59,9 @@ function SelectLabel(props: { text: string }): JSX.Element {
     onCleanup(() => observer.disconnect());
   });
 
-  createEffect(on(() => props.text, () => {
+  // `on` reruns whenever the sources notify, even with the same text; only a real change fades in again.
+  createEffect(on(() => props.text, (text, previous) => {
+    if (text === previous) return;
     fade.jump(0);
     fade.set(1, 'control');
   }, { defer: true }));

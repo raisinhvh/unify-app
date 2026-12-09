@@ -60,7 +60,7 @@ export function postRun(this: ExtensionHost, chatId: string, state: 'idle' | 'th
 
 export function rid(this: ExtensionHost, record: SessionRecord): string { return record.runtimeId || record.id; }
 
-export async function newChat(this: ExtensionHost, project?: SidebarProject, noFolder = false): Promise<void> {
+export async function newChat(this: ExtensionHost, project?: SidebarProject, noFolder = false, options?: { id?: string; background?: boolean }): Promise<void> {
   if (!noFolder) this.root();
   // A Smart Auto chat starts on its smartest model; the decider replaces it when the first message is sent.
   const auto = this.selectedModel === SMART_AUTO;
@@ -73,7 +73,7 @@ export async function newChat(this: ExtensionHost, project?: SidebarProject, noF
   // Creating a chat is a local navigation operation. Copy files and start the
   // provider only when the chat is used, rather than blocking the New button.
   const record: SessionRecord = {
-    id: randomUUID(), mirrorId: randomUUID(), pendingMirror: true, name: 'New chat',
+    id: options?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(options.id) && !this.sessions().some(item => item.id === options.id) ? options.id : randomUUID(), mirrorId: randomUUID(), pendingMirror: true, name: 'New chat',
     project: noFolder ? undefined : project || this.currentProject(),
     // Fixed per chat: the provider session is tied to its working directory.
     // A no-folder chat's scratch folder has nothing to protect, so it is edited directly.
@@ -84,14 +84,15 @@ export async function newChat(this: ExtensionHost, project?: SidebarProject, noF
     effort: auto ? first?.effort : this.choiceFor(selected).effort, accountId: account?.id || 'cursor-login', updatedAt: Date.now(),
     ...(auto ? { smartAuto: true } : {}),
   };
-  this.active = record;
+  if (!options?.background) this.active = record;
   this.postJob(record);
   const saved = this.saveSession(record);
-  this.refreshSessions(); this.syncActiveView();
+  this.refreshSessions();
+  if (!options?.background) this.syncActiveView();
   this.postRun(record.id, 'idle', 'Ready');
-  this.trimChats();
+  if (!options?.background) this.trimChats();
   await saved;
-  await this.pruneProjectChats(record);
+  if (!options?.background) await this.pruneProjectChats(record);
 }
 
 export function addChat(this: ExtensionHost, record: SessionRecord, mirror: WorkspaceMirror, review: ReviewController, ownerId: string, slot?: { runtime: AcpRuntime; key: string }): Chat {

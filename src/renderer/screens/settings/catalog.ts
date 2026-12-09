@@ -32,6 +32,7 @@ export type SectionId =
   | 'accessibility'
   | 'accounts'
   | 'sync'
+  | 'companion'
   | 'about';
 
 export interface SectionInfo {
@@ -67,6 +68,12 @@ export const sections: SectionInfo[] = [
   { id: 'accessibility', title: 'Accessibility', lede: 'Reading comfort and larger targets.' },
   { id: 'accounts', title: 'Accounts', lede: 'Provider accounts Unify can run agents with.', keywords: 'provider sign in login api key claude codex cursor setup' },
   { id: 'sync', title: 'Sync', lede: 'Back up settings, rules and memory to a private GitHub repository.', keywords: 'github backup upload download token sign in login' },
+  {
+    id: 'companion',
+    title: 'Mobile companion',
+    lede: 'Control Unify from your phone over a secure tunnel.',
+    keywords: 'phone mobile companion iphone android pair pairing qr code scan tunnel remote devices',
+  },
   { id: 'about', title: 'About', lede: 'Version, updates and setup.', keywords: 'version update release setup wizard data folder' },
 ];
 

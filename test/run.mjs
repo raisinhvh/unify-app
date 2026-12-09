@@ -1,3 +1,4 @@
+await import('./companion.test.mjs');
 await import('./review-hunks.test.mjs');
 await import('./sidebar-view.test.mjs');
 await import('./activity-rail.test.mjs');

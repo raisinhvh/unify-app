@@ -501,7 +501,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         await cli.prompt({ account: route.oauthAccount, cwd: chat.mirror.cwd, backend: codexBackend(backend),
           effort, readOnly, fullAccess: this.approvalMode === 'full' && !readOnly,
           delegate: profile.tools === false ? undefined : this.delegateConfig(owner, true),
-          prompt: promptFor(sessionTask, true), onText, onTool,
+          prompt: promptFor(sessionTask, true), onText, onTool, onToolInput,
           onUsage: usage => {
             this.logUsage(chat.record.id, explorer ? 'explorer' : 'subagent', entry.name, usage);
             if (explorer) {

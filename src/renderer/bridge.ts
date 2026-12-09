@@ -5,6 +5,7 @@
  * `acquireVsCodeApi()` (the preload exposes one too, and it lets the renderer run inside a VS Code webview).
  * In a plain browser (vite dev, screenshots) `installDevBridge` swaps in a mock fed from fixture JSON.
  */
+import type { CompanionPreloadApi } from '../main/companion/protocol';
 import type { SidebarHostMessage, SidebarWebviewMessage } from './protocol';
 
 export interface UnifyWindowControls {
@@ -177,6 +178,8 @@ export interface UnifyBridge {
   git?: UnifyGitApi;
   /** App updates. Missing outside Electron (the browser preview). */
   updates?: UnifyUpdatesApi;
+  /** Mobile companion bridge and tunnel (src/main/companion/). Missing outside Electron. */
+  companion?: CompanionPreloadApi;
 }
 
 /** The chat this window shows on its own, when it is a pop-out window (`?popout=<chatId>`). */

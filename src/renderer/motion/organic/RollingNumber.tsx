@@ -111,6 +111,7 @@ function FadeText(props: { text: string }): JSX.Element {
     if (value === 1) setPrevious(undefined);
   });
   createEffect(on(() => props.text, next => {
+    if (next === shown()) return;
     setPrevious(shown());
     setShown(next);
     fade.jump(0).set(1, 'control');

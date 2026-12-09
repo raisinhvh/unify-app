@@ -372,6 +372,13 @@ function patchLines(patch: string, files: Record<string, string | undefined>): S
     }
     if (line.startsWith('@@')) {
       inside = true;
+      // A unified diff hunk ("@@ -12,3 +12,4 @@") gives exact line numbers; an apply_patch hunk gives an anchor line.
+      const numbered = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (numbered) {
+        old = Math.max(1, Number(numbered[1]));
+        next = Math.max(1, Number(numbered[2]));
+        continue;
+      }
       const anchor = line.slice(2).replace(/^\s+|\s+$/g, '');
       const source = linesOf(files[path] ?? '');
       const found = anchor ? source.indexOf(anchor, old - 1) : -1;
@@ -404,11 +411,17 @@ export function buildEditPreview(options: {
   let diff: SidebarEditLine[] = [];
   if (tool === 'applypatch') diff = patchLines(patchText(input), files);
   else if (tool === 'notebookedit') diff = [];
-  else if (tool === 'write' || tool === 'writefile') diff = contextHunks(lineDiff(original, linesOf(text(input, 'content') ?? '')));
+  // `file_text` is str_replace_editor's `create` content.
+  else if (tool === 'write' || tool === 'writefile') diff = contextHunks(lineDiff(original, linesOf(text(input, 'content', 'file_text') ?? '')));
   else if (tool === 'editrange') {
     const start = Math.max(1, Number(input.startLine) || 1);
     const end = Math.max(start - 1, Number(input.endLine) || start);
     const updated = [...original.slice(0, start - 1), ...linesOf(text(input, 'replacement') ?? ''), ...original.slice(end)];
+    diff = contextHunks(lineDiff(original, updated));
+  } else if (tool === 'insert') {
+    // str_replace_editor `insert`: new_str goes after line insert_line (0 puts it first).
+    const after = Math.min(original.length, Math.max(0, Number(input.insert_line) || 0));
+    const updated = [...original.slice(0, after), ...linesOf(text(input, 'new_str', 'new_string') ?? ''), ...original.slice(after)];
     diff = contextHunks(lineDiff(original, updated));
   } else {
     const edits = tool === 'multiedit' && Array.isArray(input.edits) ? input.edits : [input];
@@ -422,7 +435,9 @@ export function buildEditPreview(options: {
       // An old_string the file doesn't contain will fail the edit; it must not read as replacing the whole file.
       const position = current.indexOf(oldText);
       if (position < 0) continue;
-      current = current.slice(0, position) + replacement + current.slice(position + oldText.length);
+      current = fields.replace_all === true
+        ? current.split(oldText).join(replacement)
+        : current.slice(0, position) + replacement + current.slice(position + oldText.length);
     }
     diff = contextHunks(lineDiff(original, linesOf(current)));
   }

@@ -19,6 +19,7 @@ import { activate, deactivate } from '../engine/extension';
 import { getSidebarHtml, initialSidebarState } from '../engine/sidebar/view';
 import { configureGithubSecretStore } from '../engine/unify/github';
 import { installMediaProtocol, registerMediaSchemes } from './mediaProtocol';
+import { CompanionBridge } from './companion';
 import { registerGitIpc } from './git';
 import { killAllTerminals, registerTerminalIpc } from './terminal';
 import { checkForUpdatesNow, getUpdateSnapshot, installUpdateNow, startUpdater, stopUpdater, type AppUpdateSnapshot } from './updater';
@@ -43,6 +44,7 @@ const stateRoot = process.env.UNIFY_HOME ? resolve(process.env.UNIFY_HOME) : joi
 const logsPath = join(stateRoot, 'logs');
 const windowStatePath = join(stateRoot, 'window.json');
 const rendererStatePath = join(stateRoot, 'renderer-state.json');
+
 
 try {
   mkdirSync(logsPath, { recursive: true });
@@ -118,6 +120,7 @@ const projectPath = resolveProject();
 const extensionPath = app.getAppPath();
 const stateFallback = join(stateRoot, 'storage');
 const globalStoragePath = stateFallback;
+const companion = new CompanionBridge(stateRoot, join(stateRoot, 'media'), app.getVersion(), receiveRendererMessage);
 mkdirSync(globalStoragePath, { recursive: true });
 
 let mainWindow: BrowserWindow | undefined;
@@ -656,6 +659,7 @@ function sendToMainWindow(message: unknown): void {
  * that is still loading keeps its own buffer until `did-finish-load`.
  */
 function sendToRenderer(message: unknown): void {
+  companion.forward(message);
   sendToMainWindow(message);
   for (const [chatId, window] of popoutWindows) {
     if (window.isDestroyed()) continue;
@@ -980,6 +984,12 @@ async function capturePrimaryScreen(): Promise<{ dataUrl: string; width: number;
 /* ------------------------------------------------------------------ */
 
 function installIpc(): void {
+  companion.onStatus(status => mainWindow?.webContents.send('unify:companion-status', status));
+  ipcMain.handle('unify:companion-status', () => companion.getStatus());
+  ipcMain.handle('unify:companion-enabled', (_event, enabled: boolean) => companion.setEnabled(enabled === true));
+  ipcMain.handle('unify:companion-reset', () => companion.resetPairing());
+  ipcMain.handle('unify:companion-cloudflare-connect', (_e, token) => companion.connectCloudflare(String(token ?? '')));
+  ipcMain.handle('unify:companion-cloudflare-disconnect', () => companion.disconnectCloudflare());
   ipcMain.on('unify:post', (_event, message: unknown) => {
     receiveRendererMessage(message);
   });
@@ -1126,6 +1136,7 @@ async function boot(): Promise<void> {
   setUiAdapter(nativeUi());
   configureNotifications(showNotification);
   installIpc();
+  if (companion.getStatus().enabled) void companion.setEnabled(true);
 
   rendererState = readJson<{ value?: unknown }>(rendererStatePath, {}).value;
 
@@ -1216,6 +1227,7 @@ if (!hasSingleInstanceLock) {
     if (shuttingDown) return;
     shuttingDown = true;
     stopUpdater();
+    companion.stop();
     event.preventDefault();
     const saved = deactivate();
     Promise.resolve(saved)

@@ -1,0 +1,426 @@
+/**
+ * The phone's `UnifyBridge`: the desktop renderer's store and chat components run unchanged on top of it.
+ *
+ *   transport   one WebSocket to the desktop bridge (src/main/companion/protocol.ts), or the `?mock` fake
+ *   hello       sent on open; `welcome` replays its snapshot to the store in order, then live `host` envelopes follow
+ *   posts       renderer posts pass only when the companion allows them; `loadChat` is dropped (opening a chat
+ *               already sent `subscribe`, and the desktop answers every subscribe with its own loadChat);
+ *               everything else ('ready', 'openChats', 'pageChanged', ...) is dropped silently
+ *   visible     every `subscribe` carries whether the app is in front, re-sent on visibilitychange, so the
+ *               desktop skips pushes for the chat you are already looking at
+ *   media       `unify-media://<sha256>` strings in host messages become `${mediaBase}/<sha256>?token=<token>`
+ *   keepalive   ping every 20s; no pong within 10s closes the socket and reconnects
+ *   reconnect   backoff 1s, 2s, 4s, 8s, then every 15s; online after three failed tries shows as offline
+ *   relay       before welcome, a failed tunnel tries the relay for a new URL, then reconnects immediately
+ *   state       getState / setState live in localStorage
+ */
+import { createSignal } from 'solid-js';
+import type {
+  CompanionAllowedPost,
+  CompanionClientEnvelope,
+  CompanionServerEnvelope,
+  PairPayload,
+} from '../../main/companion/protocol';
+import type { UnifyBridge } from '../../renderer/bridge';
+import type { SidebarHostMessage, SidebarWebviewMessage } from '../../renderer/protocol';
+import { updateStoredUrl } from '../pairing';
+import { lookupRelay } from '../relay';
+
+/** Mirrors COMPANION_ALLOWED_POSTS (protocol.ts is type-only on the phone). */
+const allowedPosts: ReadonlySet<string> = new Set<CompanionAllowedPost>([
+  'sendPrompt',
+  'cancel',
+  'approvalResponse',
+  'questionResponse',
+  'unqueue',
+  'editMessage',
+  'refreshUsage',
+  'newSession',
+  'renameSession',
+  'deleteSession',
+  'cancelScheduledPrompt',
+  'sendScheduledPromptNow',
+  'stopBackgroundProcess',
+  'setApproval',
+  'selectModel',
+  'selectEffort',
+  'selectSpeed',
+]);
+
+const protocolVersion = 1;
+const stateKey = 'unify-companion:state';
+const pingEvery = 20000;
+const pongWithin = 10000;
+const backoffSteps = [1000, 2000, 4000, 8000, 15000];
+/** Failed attempts in a row before "Reconnecting" turns into "PC offline". */
+const offlineAfter = 3;
+
+export type ConnectionStatus = 'unpaired' | 'connecting' | 'online' | 'reconnecting' | 'offline' | 'denied';
+export type DeniedReason = Extract<CompanionServerEnvelope, { type: 'denied' }>['reason'];
+
+/** The shape of a WebSocket the connection needs; the mock transport implements the same. */
+export interface CompanionTransport {
+  readonly readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onclose: ((event: CloseEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
+}
+
+export type TransportFactory = (url: string) => CompanionTransport;
+
+const [status, setStatus] = createSignal<ConnectionStatus>('unpaired');
+const [deniedReason, setDeniedReason] = createSignal<DeniedReason>();
+const [hostInfo, setHostInfo] = createSignal<{ name: string; version: string }>();
+const [vapidPublicKey, setVapidPublicKey] = createSignal<string>();
+const [lastOnlineAt, setLastOnlineAt] = createSignal<number>();
+const [notice, setNotice] = createSignal<string>();
+export { status, deniedReason, hostInfo, vapidPublicKey, lastOnlineAt, notice };
+
+/** Whether the phone can act right now (send, approve, rename...). Offline screens stay readable. */
+export const isOnline = (): boolean => status() === 'online';
+
+let pair: PairPayload | undefined;
+let transportFactory: TransportFactory = url => new WebSocket(url) as unknown as CompanionTransport;
+let socket: CompanionTransport | undefined;
+let mediaBase = '';
+let failures = 0;
+let generation = 0;
+let relayLookupInFlight = false;
+let lastRelayLookupAt = 0;
+let retryTimer: number | undefined;
+let pingTimer: number | undefined;
+let pongTimer: number | undefined;
+let noticeTimer: number | undefined;
+/** Chat whose full stream is wanted; re-sent after every reconnect. */
+let subscribedChat: string | null = null;
+const listeners = new Set<(message: SidebarHostMessage) => void>();
+
+/** A short line at the bottom of the screen ("Not connected"). */
+export function showNotice(text: string): void {
+  setNotice(text);
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => setNotice(undefined), 2600);
+}
+
+function dispatch(message: SidebarHostMessage): void {
+  const rewritten = rewriteMedia(message);
+  for (const listener of [...listeners]) listener(rewritten);
+}
+
+const storedMediaPattern = /^unify-media:\/\/([0-9a-f]{64})(\?thumb=1)?/i;
+
+/** Every `unify-media://` string, anywhere in the message, as a tunnel URL. Everything else is copied as is. */
+function rewriteMedia<T>(value: T): T {
+  if (typeof value === 'string') {
+    const match = storedMediaPattern.exec(value);
+    if (!match || !mediaBase || !pair) return value;
+    const thumb = match[2] ? '&thumb=1' : '';
+    return `${mediaBase.replace(/\/$/, '')}/${match[1].toLowerCase()}?token=${encodeURIComponent(pair.t)}${thumb}` as T;
+  }
+  if (Array.isArray(value)) return value.map(item => rewriteMedia(item)) as T;
+  if (!value || typeof value !== 'object') return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) result[key] = rewriteMedia(item);
+  return result as T;
+}
+
+/** Whether the phone is showing the app right now (not backgrounded or locked). */
+function appVisible(): boolean {
+  return document.visibilityState === 'visible';
+}
+
+function sendSubscribe(): boolean {
+  return send({
+    type: 'subscribe',
+    chatId: subscribedChat,
+    visible: appVisible(),
+  });
+}
+
+function send(envelope: CompanionClientEnvelope): boolean {
+  if (!socket || socket.readyState !== 1 || status() !== 'online') return false;
+  socket.send(JSON.stringify(envelope));
+  return true;
+}
+
+function clearTimers(): void {
+  window.clearTimeout(retryTimer);
+  window.clearInterval(pingTimer);
+  window.clearTimeout(pongTimer);
+  retryTimer = undefined;
+  pingTimer = undefined;
+  pongTimer = undefined;
+}
+
+function deviceName(): string {
+  const agent = navigator.userAgent;
+  if (/iPhone/.test(agent)) return 'iPhone';
+  if (/iPad/.test(agent)) return 'iPad';
+  if (/Android/.test(agent)) return 'Android phone';
+  return 'Browser';
+}
+
+function scheduleRetry(): void {
+  window.clearTimeout(retryTimer);
+  const delay = backoffSteps[Math.min(failures, backoffSteps.length - 1)];
+  retryTimer = window.setTimeout(open, delay);
+}
+
+function tryRelay(): void {
+  if (!pair?.r || relayLookupInFlight || Date.now() - lastRelayLookupAt < 5000) return;
+  const currentGeneration = generation;
+  const { r, t } = pair;
+  relayLookupInFlight = true;
+  lastRelayLookupAt = Date.now();
+  void lookupRelay(r, t).then(url => {
+    if (!url || generation !== currentGeneration || !pair || status() === 'online' || status() === 'denied' || url === pair.u) return;
+    pair.u = url;
+    try {
+      updateStoredUrl(url);
+    } catch {
+      // Storage may be unavailable; use the fresh URL for this session regardless.
+    }
+    failures = 0;
+    open();
+  }).finally(() => {
+    relayLookupInFlight = false;
+  });
+}
+
+function handleEnvelope(envelope: CompanionServerEnvelope): void {
+  switch (envelope.type) {
+    case 'welcome':
+      failures = 0;
+      mediaBase = envelope.mediaBase;
+      setHostInfo(envelope.host);
+      setVapidPublicKey(envelope.vapidPublicKey);
+      setDeniedReason(undefined);
+      setStatus('online');
+      setLastOnlineAt(Date.now());
+      for (const message of envelope.snapshot) dispatch(message);
+      // Always sent (even with no chat open) so the desktop learns whether the app is in front.
+      sendSubscribe();
+      break;
+    case 'host':
+      setLastOnlineAt(Date.now());
+      dispatch(envelope.message);
+      break;
+    case 'pong':
+      window.clearTimeout(pongTimer);
+      pongTimer = undefined;
+      setLastOnlineAt(Date.now());
+      break;
+    case 'denied':
+      setDeniedReason(envelope.reason);
+      // A stale token or a phone replaced by another tab must not loop; timeouts and protocol hiccups retry.
+      if (envelope.reason === 'bad-token' || envelope.reason === 'replaced' || envelope.reason === 'disabled') {
+        setStatus('denied');
+        stop();
+      }
+      break;
+  }
+}
+
+function open(): void {
+  if (!pair) return;
+  clearTimers();
+  if (socket) {
+    socket.onclose = null;
+    socket.close();
+  }
+  setStatus(failures === 0 && !lastOnlineAt() ? 'connecting' : failures >= offlineAfter ? 'offline' : 'reconnecting');
+  let next: CompanionTransport;
+  try {
+    next = transportFactory(pair.u);
+  } catch {
+    failures += 1;
+    scheduleRetry();
+    tryRelay();
+    return;
+  }
+  let welcomed = false;
+  socket = next;
+  next.onopen = () => {
+    try {
+      next.send(JSON.stringify({ type: 'hello', token: pair!.t, device: deviceName(), protocol: protocolVersion } satisfies CompanionClientEnvelope));
+    } catch {
+      next.close();
+      return;
+    }
+    pingTimer = window.setInterval(() => {
+      if (!send({ type: 'ping' })) return;
+      window.clearTimeout(pongTimer);
+      pongTimer = window.setTimeout(() => next.close(), pongWithin);
+    }, pingEvery);
+  };
+  next.onmessage = event => {
+    try {
+      const envelope = JSON.parse(String(event.data)) as CompanionServerEnvelope;
+      if (envelope.type === 'welcome') welcomed = true;
+      handleEnvelope(envelope);
+    } catch (error) {
+      console.warn('[companion] bad frame', error);
+    }
+  };
+  next.onerror = () => undefined;
+  next.onclose = () => {
+    if (socket !== next) return;
+    socket = undefined;
+    window.clearInterval(pingTimer);
+    window.clearTimeout(pongTimer);
+    if (status() === 'denied') return;
+    failures += 1;
+    setStatus(failures >= offlineAfter ? 'offline' : 'reconnecting');
+    scheduleRetry();
+    if (!welcomed) tryRelay();
+  };
+}
+
+function stop(): void {
+  clearTimers();
+  if (socket) {
+    socket.onclose = null;
+    socket.close();
+    socket = undefined;
+  }
+}
+
+/** Starts (or restarts) the connection to the paired PC. */
+export function connect(payload: PairPayload): void {
+  generation += 1;
+  pair = payload;
+  failures = 0;
+  setLastOnlineAt(undefined);
+  setDeniedReason(undefined);
+  open();
+}
+
+/** Try again now (Retry button, the app coming back to the foreground, the network returning). */
+export function reconnectNow(): void {
+  if (!pair) return;
+  if (status() === 'online' && socket?.readyState === 1) return;
+  if (status() === 'denied') {
+    failures = 0;
+    setDeniedReason(undefined);
+  }
+  open();
+}
+
+/** Drops the connection and the pairing state ("Forget this PC"). */
+export function disconnect(): void {
+  generation += 1;
+  stop();
+  pair = undefined;
+  subscribedChat = null;
+  setStatus('unpaired');
+  setHostInfo(undefined);
+}
+
+export function pairedHostName(): string | undefined {
+  return hostInfo()?.name || pair?.n;
+}
+
+export function setTransportFactory(factory: TransportFactory): void {
+  transportFactory = factory;
+}
+
+/** The chat the phone shows (null: list only). Re-sent on every reconnect. */
+export function subscribe(chatId: string | null): void {
+  if (subscribedChat === chatId) return;
+  subscribedChat = chatId;
+  sendSubscribe();
+}
+
+/** Re-asks for the subscribed chat's timeline (e.g. reopening the same chat). */
+export function resubscribe(chatId: string): void {
+  subscribedChat = chatId;
+  sendSubscribe();
+}
+
+/** Tells the desktop the app went to the background or came back (document visibilitychange). */
+export function reportVisibility(): void {
+  sendSubscribe();
+}
+
+/** Sends a push subscription (or null to stop pushes to this phone). */
+export function sendPushSubscription(subscription: Extract<CompanionClientEnvelope, { type: 'push' }>['subscription']): boolean {
+  return send({ type: 'push', subscription });
+}
+
+/** A post the phone makes itself (outside the renderer components). */
+export function sendPost(message: SidebarWebviewMessage): boolean {
+  if (!allowedPosts.has(message.type)) return false;
+  const sent = send({ type: 'post', message });
+  if (!sent) showNotice('Not connected to your PC');
+  return sent;
+}
+
+function uuid(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Starts a chat on the PC without moving the desktop's selection; resolves to its id (undefined when offline). */
+export function createChat(project: { name: string; path: string } | undefined): string | undefined {
+  const id = uuid();
+  const message: SidebarWebviewMessage = project
+    ? { type: 'newSession', project, id, background: true }
+    : { type: 'newSession', noFolder: true, id, background: true };
+  return sendPost(message) ? id : undefined;
+}
+
+function detectPlatform(): UnifyBridge['platform'] {
+  const agent = navigator.userAgent;
+  if (/Mac|iPhone|iPad|iPod/.test(agent)) return 'darwin';
+  if (/Linux|Android/.test(agent)) return 'linux';
+  return 'win32';
+}
+
+export const companionBridge: UnifyBridge = {
+  post(message) {
+    if (message.type === 'loadChat') {
+      // openChat already sent `subscribe`, and the desktop posts loadChat for every subscribe; asking again here
+      // would load the chat twice.
+      return;
+    }
+    if (!allowedPosts.has(message.type)) return;
+    if (!send({ type: 'post', message })) showNotice('Not connected to your PC');
+  },
+  onMessage(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  getState<T>() {
+    try {
+      const raw = localStorage.getItem(stateKey);
+      return raw ? (JSON.parse(raw) as T) : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  setState(value) {
+    try {
+      localStorage.setItem(stateKey, JSON.stringify(value));
+    } catch {
+      // Storage full or private mode: renderer-local state just does not persist.
+    }
+  },
+  platform: detectPlatform(),
+  window: {
+    minimize: () => undefined,
+    maximize: () => undefined,
+    close: () => undefined,
+    isMaximized: async () => false,
+  },
+  pickFolder: async () => undefined,
+  openExternal: url => {
+    window.open(url, '_blank', 'noopener');
+  },
+};

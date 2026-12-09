@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { build } from 'esbuild';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -48,7 +48,7 @@ const bundled = await build({
   } }],
 });
 const {
-  CodexCliRuntime, codexArgs, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory,
+  CodexCliRuntime, codexArgs, codexChangePatch, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 after(async () => {
@@ -192,6 +192,56 @@ test('Codex streams message text, tool rows and usage, then reports the thread i
     total: { input: 90, cacheRead: 20, cacheWrite: 10, cacheWrite1h: 0, cacheWrite5m: 0, output: 30 },
     context: 120,
   }]);
+});
+
+test('Codex file changes report their rollout diff as an apply_patch input before the row completes', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'unify-codex-home-'));
+  const day = join(home, 'sessions', '2026', '12', '08');
+  await mkdir(day, { recursive: true });
+  const log = join(day, 'rollout-2026-12-08T10-00-00-thread-diff.jsonl');
+  const fileChange = (path, diff) => JSON.stringify({ type: 'event_msg', payload: {
+    type: 'item_completed', completed_at_ms: Date.now() + 5000,
+    item: { type: 'FileChange', id: 'exec-1', status: 'completed', changes: { [path]: { type: 'update', unified_diff: diff, move_path: null } } },
+  } }) + '\n';
+  await writeFile(log, '');
+  const calls = [];
+  const runtime = new CodexCliRuntime();
+  const result = runtime.prompt(turn({
+    account: { ...account, directory: home },
+    onTool: (...args) => calls.push(['tool', ...args]),
+    onToolInput: event => calls.push(['input', event]),
+  }));
+  const { child } = cliLaunch();
+  send(child, { type: 'thread.started', thread_id: 'thread-diff' });
+  send(child, { type: 'item.started', item: { id: 'edit-1', type: 'file_change', changes: [{ path: 'C:\\w\\a.txt', kind: 'update' }], status: 'in_progress' } });
+  await appendFile(log, fileChange('C:\\w\\a.txt', '@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n'));
+  send(child, { type: 'item.completed', item: { id: 'edit-1', type: 'file_change', changes: [{ path: 'C:\\w\\a.txt', kind: 'update' }], status: 'completed' } });
+  // A diff the log has not written yet holds the row (and the turn's end) until it arrives.
+  send(child, { type: 'item.completed', item: { id: 'edit-2', type: 'file_change', changes: [{ path: 'C:\\w\\b.txt', kind: 'update' }], status: 'completed' } });
+  send(child, { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+  await flush();
+  child.emit('close', 0);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await appendFile(log, fileChange('C:\\w\\b.txt', '@@ -4 +4 @@\n-x\n+y\n'));
+  assert.equal(await result, 'thread-diff');
+  assert.deepEqual(calls, [
+    ['tool', 'edit-1', 'Edit', 'update C:\\w\\a.txt', 'running'],
+    ['input', { id: 'edit-1', name: 'apply_patch', streaming: false, input: { input: '*** Begin Patch\n*** Update File: C:\\w\\a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n*** End Patch' } }],
+    ['tool', 'edit-1', 'Edit', 'update C:\\w\\a.txt', 'complete'],
+    ['tool', 'edit-2', 'Edit', 'update C:\\w\\b.txt', 'running'],
+    ['input', { id: 'edit-2', name: 'apply_patch', streaming: false, input: { input: '*** Begin Patch\n*** Update File: C:\\w\\b.txt\n@@ -4 +4 @@\n-x\n+y\n*** End Patch' } }],
+    ['tool', 'edit-2', 'Edit', 'update C:\\w\\b.txt', 'complete'],
+  ]);
+  await rm(home, { recursive: true, force: true });
+});
+
+test('codexChangePatch turns rollout add, update and delete changes into one apply_patch text', () => {
+  assert.equal(codexChangePatch({
+    'a.txt': { type: 'add', content: 'one\r\ntwo\n' },
+    'b.txt': { type: 'update', unified_diff: '@@ -1 +1 @@\n-x\n+y\n' },
+    'c.txt': { type: 'delete', content: 'gone\n' },
+  }), '*** Begin Patch\n*** Add File: a.txt\n+one\n+two\n*** Update File: b.txt\n@@ -1 +1 @@\n-x\n+y\n*** Delete File: c.txt\n-gone\n*** End Patch');
+  assert.equal(codexChangePatch({}), undefined);
 });
 
 test('Codex reads its prompt from stdin and authenticates only through the account CODEX_HOME', async () => {

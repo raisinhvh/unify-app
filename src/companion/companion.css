@@ -1,0 +1,1147 @@
+/*
+ * Companion layout on top of the desktop theme (theme.css tokens, the active design's fonts).
+ * Phone rules: 100dvh, safe-area insets, 16px form fields (iOS zooms smaller ones), no tap highlight,
+ * rows press-highlight, no dot separators or colour accent bars.
+ */
+:root {
+  /* Phone text reads a step larger than the desktop's dense panes. */
+  --text-scale: 1.15 !important;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --tab-bar-height: 56px;
+  --gutter: 16px;
+  /* Set by viewport.ts. */
+  --viewport-shortfall: 0px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* iOS keeps the home-indicator inset while the keyboard is up; drop it so the composer sits on the keyboard bar. */
+:root.keyboard-open {
+  --safe-bottom: 0px;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+}
+
+/* Pinned to the screen edges. The iOS home-screen app's viewport stops short of the screen bottom (viewport.ts). */
+#root {
+  position: fixed;
+  inset: 0;
+  bottom: calc(0px - var(--viewport-shortfall));
+}
+
+input,
+textarea,
+select,
+.composer-input {
+  font-size: 16px !important;
+}
+
+button {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* ---------- shell ---------- */
+
+.companion-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(var(--safe-top) + 16px) calc(var(--safe-right) + var(--gutter)) 24px calc(var(--safe-left) + var(--gutter));
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.tab-bar {
+  display: flex;
+  flex: none;
+  padding: 6px calc(var(--safe-right) + 8px) calc(var(--safe-bottom) + 4px) calc(var(--safe-left) + 8px);
+  background: var(--surface);
+  border-top: var(--line-divider);
+}
+
+.tab-button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 46px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text3);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  transition: color 160ms ease;
+}
+
+.tab-button.active {
+  color: var(--text);
+}
+
+.tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.tab-badge {
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--warn);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* ---------- headers ---------- */
+
+.host-header,
+.screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.host-header-text {
+  min-width: 0;
+}
+
+.host-name,
+.screen-title {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--weight-title);
+  letter-spacing: var(--tracking-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-title {
+  font-size: 26px;
+}
+
+.connection-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.connection-label[data-status='offline'],
+.connection-label[data-status='denied'] {
+  color: var(--text3);
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.new-chat-button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+/* ---------- search ---------- */
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 12px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--fill-box, transparent);
+  color: var(--text3);
+}
+
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.search-field input::placeholder {
+  color: var(--text3);
+}
+
+.search-field input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+/* ---------- lists ---------- */
+
+.list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.list-section.dimmed {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px 6px;
+  color: var(--text2);
+  font-size: 12px;
+  text-transform: var(--section-case, none);
+  letter-spacing: var(--section-tracking, normal);
+}
+
+.section-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+}
+
+.section-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.section-meta {
+  overflow: hidden;
+  color: var(--text3);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-note {
+  padding: 8px 4px 0;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.muted {
+  color: var(--text3);
+  margin-left: 6px;
+}
+
+.chat-list-row,
+.pending-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-ui);
+  text-align: left;
+  transition: background-color 120ms ease, transform 160ms ease;
+}
+
+.chat-list-row.pressed,
+.pending-card.pressed,
+.group-row.pressed {
+  background: var(--fill-hover, var(--hover));
+}
+
+.pending-card {
+  padding: 12px;
+  border: var(--line-box);
+  background: var(--raised);
+  margin-bottom: 6px;
+}
+
+.pending-card.pressed {
+  transform: scale(0.985);
+}
+
+.pending-ring {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border: 2px solid var(--warn);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--raised), inset 0 0 0 6px var(--warn);
+}
+
+.row-leading {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  color: var(--text2);
+}
+
+.row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.row-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-list-row.unread .row-title {
+  font-weight: 700;
+}
+
+.row-subtitle {
+  overflow: hidden;
+  color: var(--text2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-trailing {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.row-time {
+  flex: none;
+  color: var(--text3);
+  font-size: 11px;
+}
+
+.row-value {
+  margin-left: auto;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.unread-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 24px;
+  color: var(--text3);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- grouped cards (settings, sheets) ---------- */
+
+.group-card {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  list-style: none;
+}
+
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.group-row + .group-row,
+.step-row + .step-row,
+.scheduled-row + .scheduled-row {
+  border-top: var(--line-divider);
+}
+
+.group-row:disabled {
+  opacity: 0.45;
+}
+
+.group-row.danger,
+.cancel-card.danger {
+  color: var(--del);
+}
+
+.group-row.selected {
+  background: var(--fill-selected, var(--hover));
+}
+
+.row-check {
+  margin-left: auto;
+  transition: opacity 160ms ease;
+}
+
+.cancel-card {
+  box-sizing: border-box;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  margin-top: 8px;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cancel-card:active {
+  background: var(--hover);
+}
+
+.action-sheet-head {
+  padding: 4px 4px 12px;
+}
+
+.action-sheet-title {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-sheet-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.action-sheet-model {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  background: var(--hover);
+}
+
+.confirm-body {
+  padding: 8px 4px 8px;
+}
+
+.confirm-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.confirm-text {
+  margin-top: 8px;
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sheet-label {
+  padding: 14px 2px 8px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.text-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  outline: 0;
+}
+
+.text-field:focus {
+  border-color: var(--text3);
+}
+
+.text-area {
+  resize: none;
+  line-height: 1.45;
+}
+
+.wide-button {
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 10px;
+  gap: 8px;
+}
+
+.muted-button {
+  color: var(--text3);
+}
+
+/* ---------- sheets and pushed pages (ui/Sheet.tsx) ---------- */
+
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  bottom: calc(0px - var(--viewport-shortfall));
+  z-index: 50;
+}
+
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--safe-top) - 24px);
+  border: var(--line-box);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  will-change: transform;
+}
+
+.sheet.bare {
+  background: var(--surface);
+}
+
+.sheet-grab-area {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  padding-top: 8px;
+  touch-action: none;
+}
+
+.sheet-grabber {
+  align-self: center;
+  margin-bottom: 9px;
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 16px 4px 20px;
+}
+
+.sheet-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: var(--weight-title);
+}
+
+.sheet-body {
+  overflow-y: auto;
+  padding: 8px 16px calc(var(--safe-bottom) + 16px);
+  overscroll-behavior: contain;
+}
+
+.push-shade {
+  position: fixed;
+  inset: 0;
+  bottom: calc(0px - var(--viewport-shortfall));
+  z-index: 30;
+  background: #000;
+  pointer-events: none;
+}
+
+.push-page {
+  position: fixed;
+  inset: 0;
+  bottom: calc(0px - var(--viewport-shortfall));
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  will-change: transform;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + var(--tab-bar-height) + 16px - var(--viewport-shortfall));
+  z-index: 80;
+  max-width: calc(100vw - 48px);
+  padding: 10px 16px;
+  border: var(--line-box);
+  border-radius: var(--radius-menu);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  transform: translateX(-50%);
+  animation: toast-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+/* ---------- connection banner ---------- */
+
+.connection-banner {
+  margin: 0 0 4px;
+  padding: 12px 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  font-size: 13px;
+}
+
+.connection-banner[data-status='reconnecting'] {
+  padding: 10px 14px;
+}
+
+.banner-line,
+.banner-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text2);
+}
+
+.banner-title {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.banner-text {
+  margin: 8px 0 0;
+  color: var(--text2);
+  line-height: 1.5;
+}
+
+/* In the chat the banner sits in flow between the header and the timeline, with a gap so the scrolled
+   timeline never looks tucked under it. */
+.chat-screen .connection-banner {
+  margin: 8px 12px;
+}
+
+.connection-banner.compact {
+  padding: 4px 4px 4px 14px;
+}
+
+.connection-banner.compact[data-status='reconnecting'] {
+  padding: 10px 14px;
+}
+
+.banner-line-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner-retry {
+  flex: none;
+}
+
+/* ---------- chat page ---------- */
+
+/* Fills the fixed push page; 100dvh comes up short of the screen bottom in the iOS home-screen app. */
+.chat-screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Only the timeline gives up height; a shrunk banner wrapper would draw its card over the timeline. */
+.chat-screen > :not(.chat-body) {
+  flex: none;
+}
+
+.chat-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: calc(var(--safe-top) + 6px) calc(var(--safe-right) + 6px) 8px calc(var(--safe-left) + 4px);
+  border-bottom: var(--line-divider);
+}
+
+.chat-back svg {
+  rotate: 90deg;
+}
+
+.chat-header-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-title {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: var(--weight-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--text2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chat-subtitle-folder {
+  overflow: hidden;
+  color: var(--text3);
+  text-overflow: ellipsis;
+}
+
+.chat-body.chat-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The composer may sit inside the home-indicator inset: the indicator only uses its bottom ~13pt. */
+.chat-body .chat-pane-bottom {
+  padding: 0 calc(var(--safe-right) + 8px) max(calc(var(--safe-bottom) - 14px), 8px) calc(var(--safe-left) + 8px);
+}
+
+/* While a turn runs: Stop sits beside a Send that is shown disabled (sending waits for the turn). */
+.chat-screen.running .composer-send {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.chat-screen.readonly .composer-stack {
+  opacity: 0.6;
+}
+
+/* Offline: the timeline's approval and question rows stay readable but cannot be answered. */
+.chat-screen.readonly .interrupt-row {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.changes-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- inbox ---------- */
+
+.inbox-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scheduled-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.scheduled-row .row-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.scheduled-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- usage ---------- */
+
+.companion-usage-total {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.companion-usage-total-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.companion-usage-total-value {
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.usage-stack {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--hover);
+}
+
+.usage-stack-segment {
+  height: 100%;
+}
+
+.usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.usage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.usage-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-card-used {
+  font-size: 15px;
+}
+
+.usage-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover);
+}
+
+.usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.usage-card-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+/* ---------- pairing ---------- */
+
+.pairing-screen {
+  justify-content: space-between;
+  padding-top: calc(var(--safe-top) + 48px);
+  padding-bottom: calc(var(--safe-bottom) + 24px);
+  min-height: 100%;
+}
+
+.pairing-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.pairing-intro.centered {
+  flex: 1;
+  justify-content: center;
+}
+
+.app-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+}
+
+.app-icon.small {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+.app-icon.tiny {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+
+.state-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: var(--line-box);
+  border-radius: 16px;
+  background: var(--raised);
+}
+
+.pairing-title {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--weight-title);
+}
+
+.pairing-text {
+  margin: 0;
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.steps-card {
+  width: 100%;
+  margin-top: 12px;
+  text-align: left;
+}
+
+.step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+}
+
+.step-row .row-title {
+  white-space: normal;
+}
+
+.step-row .row-subtitle {
+  white-space: normal;
+}
+
+.step-text {
+  flex: 1;
+}
+
+.step-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-small);
+  background: var(--hover);
+  color: var(--text2);
+  font-size: 11px;
+}
+
+.pairing-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+.pairing-footnote {
+  margin: 14px 0 0;
+  color: var(--text3);
+  font-size: 11px;
+  text-align: center;
+}
+
+.hint-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px 14px;
+}
+
+.hint-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hint-text {
+  margin-top: 4px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.scan-frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: var(--radius-card);
+  background: #000;
+}
+
+.scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scan-target {
+  position: absolute;
+  inset: 18%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  border-radius: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* ---------- desktop timeline rows at phone width ---------- */
+/* Question options: the description goes under the label instead of being cut off on the right. */
+.companion-shell .question-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: start;
+  min-height: 44px;
+  padding: 8px;
+}
+
+.companion-shell .question-option .question-number {
+  grid-row: span 2;
+  margin-top: 2px;
+}
+
+.companion-shell .question-option-description {
+  grid-column: 2;
+  white-space: normal;
+  overflow: visible;
+}

@@ -1,5 +1,5 @@
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
@@ -39,6 +39,11 @@ export interface CodexTurn {
    * onTool reports. Codex only sends it when its item updates carry output. Errors thrown here are ignored.
    */
   onToolOutput?(event: { id: string; chunk: string }): void;
+  /**
+   * The diff of a finished file change, as an `apply_patch` call input, reported just before its row completes so the
+   * row shows the live edit preview. `codex exec --json` leaves diffs out, so they are read from the thread's rollout log.
+   */
+  onToolInput?(event: { id: string; name: string; input: Record<string, unknown>; streaming: boolean }): void;
   /** Reports token usage once per completed Codex turn. Errors thrown here are ignored. */
   onUsage?(usage: TurnUsage): void;
   /**
@@ -210,6 +215,127 @@ function fileChanges(changes: unknown): string | undefined {
   return lines.length ? lines.join('\n') : undefined;
 }
 
+function changePaths(changes: unknown): string[] {
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap(change => change && typeof change === 'object' && typeof (change as Record<string, unknown>).path === 'string'
+    ? [(change as Record<string, unknown>).path as string]
+    : []);
+}
+
+/** Most lines of an added or deleted file put into a preview patch; the preview shows far fewer anyway. */
+const MAX_WHOLE_FILE_LINES = 2000;
+
+function wholeFileLines(content: string, sign: '+' | '-'): string[] {
+  const lines = content.split('\n').map(line => line.replace(/\r$/, ''));
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines.slice(0, MAX_WHOLE_FILE_LINES).map(line => sign + line);
+}
+
+/**
+ * An `apply_patch` text for the `changes` map of a rollout FileChange item
+ * (`{ [path]: { type: 'update', unified_diff } | { type: 'add' | 'delete', content } }`), or undefined when it has no diff.
+ */
+export function codexChangePatch(changes: unknown): string | undefined {
+  if (!changes || typeof changes !== 'object') return undefined;
+  const parts: string[] = [];
+  for (const [path, raw] of Object.entries(changes as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const change = raw as Record<string, unknown>;
+    if (change.type === 'update' && typeof change.unified_diff === 'string') {
+      parts.push(`*** Update File: ${path}`, change.unified_diff.replace(/\r?\n$/, ''));
+    } else if (change.type === 'add' && typeof change.content === 'string') {
+      parts.push(`*** Add File: ${path}`, ...wholeFileLines(change.content, '+'));
+    } else if (change.type === 'delete' && typeof change.content === 'string') {
+      parts.push(`*** Delete File: ${path}`, ...wholeFileLines(change.content, '-'));
+    }
+  }
+  return parts.length ? ['*** Begin Patch', ...parts, '*** End Patch'].join('\n') : undefined;
+}
+
+/** A thread's rollout log, `sessions/YYYY/MM/DD/rollout-<time>-<thread>.jsonl` under the account's CODEX_HOME. */
+export function codexRolloutPath(codexHome: string, threadId: string): string | undefined {
+  const suffix = `-${threadId}.jsonl`;
+  const newestFirst = (directory: string): string[] => {
+    try { return readdirSync(directory).sort().reverse(); } catch { return []; }
+  };
+  const sessions = join(codexHome, 'sessions');
+  for (const year of newestFirst(sessions)) {
+    for (const month of newestFirst(join(sessions, year))) {
+      for (const day of newestFirst(join(sessions, year, month))) {
+        const file = newestFirst(join(sessions, year, month, day)).find(name => name.endsWith(suffix));
+        if (file) return join(sessions, year, month, day, file);
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Follows one thread's rollout log during a turn and collects the diffs of its finished file changes.
+ * Changes that finished before the turn started are skipped.
+ */
+export class CodexRolloutDiffs {
+  private path?: string;
+  private offset = 0;
+  private readonly changes: { paths: string[]; patch: string }[] = [];
+
+  constructor(private readonly codexHome: string, private readonly since: number) {}
+
+  /** Skips what a resumed thread's log already holds, so earlier turns are never read. */
+  skipExisting(threadId: string): void {
+    this.path = codexRolloutPath(this.codexHome, threadId);
+    if (!this.path) return;
+    try {
+      const handle = openSync(this.path, 'r');
+      try { this.offset = fstatSync(handle).size; } finally { closeSync(handle); }
+    } catch { /* The log is read from its start later. */ }
+  }
+
+  /** The patch of the oldest unclaimed file change touching exactly these paths, or undefined when none is logged yet. */
+  take(threadId: string | undefined, paths: string[]): string | undefined {
+    if (!threadId || !paths.length) return undefined;
+    this.read(threadId);
+    const wanted = [...paths].sort().join('\n');
+    const index = this.changes.findIndex(change => [...change.paths].sort().join('\n') === wanted);
+    if (index < 0) return undefined;
+    return this.changes.splice(index, 1)[0].patch;
+  }
+
+  private read(threadId: string): void {
+    this.path ??= codexRolloutPath(this.codexHome, threadId);
+    if (!this.path) return;
+    let chunk: Buffer;
+    try {
+      const handle = openSync(this.path, 'r');
+      try {
+        const size = fstatSync(handle).size;
+        if (size <= this.offset) return;
+        chunk = Buffer.alloc(size - this.offset);
+        readSync(handle, chunk, 0, chunk.length, this.offset);
+      } finally { closeSync(handle); }
+    } catch { return; }
+    // Only whole lines are read; a line Codex is still writing waits for the next read.
+    const end = chunk.lastIndexOf(0x0a);
+    if (end < 0) return;
+    this.offset += end + 1;
+    for (const line of chunk.subarray(0, end).toString('utf8').split('\n')) {
+      if (!line.includes('"FileChange"')) continue;
+      try {
+        const payload = (JSON.parse(line) as Record<string, unknown>).payload as Record<string, unknown> | undefined;
+        const item = payload?.item as Record<string, unknown> | undefined;
+        if (payload?.type !== 'item_completed' || item?.type !== 'FileChange' || item.status === 'failed') continue;
+        if (typeof payload.completed_at_ms === 'number' && payload.completed_at_ms < this.since) continue;
+        const patch = codexChangePatch(item.changes);
+        if (patch && item.changes && typeof item.changes === 'object') this.changes.push({ paths: Object.keys(item.changes), patch });
+      } catch { /* Skip a malformed line. */ }
+    }
+  }
+}
+
+/** How long a finished file change waits for its diff to reach the rollout log. */
+const ROLLOUT_WAIT_MS = 1500;
+const ROLLOUT_POLL_MS = 100;
+
 function todoDetail(items: unknown): string | undefined {
   if (!Array.isArray(items)) return undefined;
   const lines = items.flatMap(entry => {
@@ -283,6 +409,17 @@ export class CodexCliRuntime {
       const toolRows = new Map<string, { state: ToolState; detail: string }>();
       // Command id → output text already reported through onToolOutput.
       const outputById = new Map<string, string>();
+      // Diffs for file change rows, read from the rollout log only when someone shows them.
+      const rollout = turn.onToolInput ? new CodexRolloutDiffs(turn.account.directory, Date.now() - 1000) : undefined;
+      if (rollout && turn.sessionId) rollout.skipExisting(turn.sessionId);
+      // File change rows still waiting for their diff; a finished turn waits for them so none is left running.
+      const pendingEdits = new Set<Promise<void>>();
+      const reportPatch = (id: string, paths: string[]): boolean => {
+        const patch = rollout?.take(sessionId, paths);
+        if (!patch) return false;
+        try { turn.onToolInput?.({ id, name: 'apply_patch', input: { input: patch }, streaming: false }); } catch { /* Callback errors must not interrupt the turn. */ }
+        return true;
+      };
       const emitTool = (id: string, title: string, detail: string | undefined, state: ToolState): void => {
         const key = id || title;
         const previous = toolRows.get(key);
@@ -322,7 +459,26 @@ export class CodexCliRuntime {
         }
         const tool = itemTool(item);
         if (!tool) return;
-        emitTool(id || tool.title, tool.title, tool.detail, itemToolState(item, completed));
+        const state = itemToolState(item, completed);
+        const key = id || tool.title;
+        if (rollout && item.type === 'file_change' && state === 'complete') {
+          const paths = changePaths(item.changes);
+          // Make sure the row exists while its diff is looked up, then finish it with the diff attached.
+          if (!toolRows.has(key)) emitTool(key, tool.title, tool.detail, 'running');
+          if (reportPatch(key, paths)) { emitTool(key, tool.title, tool.detail, state); return; }
+          // The log may trail stdout by a moment.
+          const waiting = (async () => {
+            for (let waited = 0; waited < ROLLOUT_WAIT_MS && !done; waited += ROLLOUT_POLL_MS) {
+              await new Promise(resolveWait => setTimeout(resolveWait, ROLLOUT_POLL_MS));
+              if (!done && reportPatch(key, paths)) break;
+            }
+            if (!done) emitTool(key, tool.title, tool.detail, state);
+          })();
+          pendingEdits.add(waiting);
+          void waiting.finally(() => pendingEdits.delete(waiting));
+          return;
+        }
+        emitTool(key, tool.title, tool.detail, state);
       };
       let exitTimer: NodeJS.Timeout | undefined;
       const child = spawn(turn.command?.trim() || codexCliCommand(), args, {
@@ -403,6 +559,7 @@ export class CodexCliRuntime {
         if (this.cancelled) { finish(); return; }
         if (code === 0) {
           if (!turnCompleted) { fail('Codex exited without completing its turn.'); return; }
+          if (pendingEdits.size) { void Promise.all([...pendingEdits]).then(() => finish()); return; }
           finish(); return;
         }
         if (isUsageLimitText(errorText)) {

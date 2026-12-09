@@ -689,3 +689,258 @@
   margin: 12px 0 0;
   color: var(--text2);
 }
+
+/* Mobile companion (CompanionPage.tsx) */
+.companion-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  color: var(--text2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-status.ok {
+  color: var(--text);
+}
+
+.companion-status.ok .icon {
+  color: var(--add);
+}
+
+.companion-status.warn,
+.companion-status-caption.warn {
+  color: var(--warn);
+}
+
+.companion-status-caption {
+  display: inline-block;
+}
+
+/* Thin download bar under the status row; padding, not margin, so Collapse measures it. */
+.companion-progress-row {
+  padding: 12px 0;
+  border-bottom: var(--line-divider);
+}
+
+.companion-progress {
+  height: 4px;
+  overflow: hidden;
+  background: var(--fill-selected);
+  border-radius: 2px;
+}
+
+.companion-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.companion-pair-block {
+  padding: 14px 0 20px;
+  border-bottom: var(--line-divider);
+}
+
+.companion-pair {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding-top: 14px;
+}
+
+/* White on any theme, with a quiet zone, so phone cameras read it. */
+.companion-qr {
+  flex: none;
+  width: 200px;
+  height: 200px;
+  padding: 12px;
+  background: #fff;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.companion-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.companion-pair-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.companion-link {
+  gap: 8px;
+  padding-right: 3px;
+}
+
+.companion-link-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion-link .button {
+  flex: none;
+}
+
+.companion-hint {
+  margin: 0;
+  color: var(--text3);
+}
+
+.companion-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--text3);
+  border-bottom: var(--line-divider);
+}
+
+.companion-reset.armed {
+  color: var(--del);
+}
+
+/* Keep phones paired (Cloudflare relay). Padding, not margin, inside Collapse so it measures right. */
+.companion-cf-connected {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.companion-cf-relay {
+  overflow: hidden;
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion-cf-warn {
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+.companion-cf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 0 12px;
+  border-bottom: var(--line-divider);
+}
+
+.companion-cf-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.companion-cf-number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  background: var(--fill-selected);
+  border-radius: 50%;
+}
+
+.companion-cf-step-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.companion-cf-step > .button {
+  flex: none;
+}
+
+.companion-cf-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.companion-cf-field {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.companion-cf-field.disabled {
+  opacity: 0.6;
+}
+
+.companion-cf-entry > .button {
+  flex: none;
+}
+
+.companion-cf-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-left: 32px;
+}
+
+.companion-cf-message-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.companion-cf-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-top: 6px;
+  color: var(--text2);
+}
+
+.companion-cf-message.warn {
+  color: var(--warn);
+}
+
+.companion-cf-cancel {
+  flex: none;
+  margin-left: auto;
+}
+
+.companion-cf-spinner {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  opacity: 0.7;
+  animation: companion-cf-spin 800ms linear infinite;
+}
+
+@keyframes companion-cf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-cf-spinner {
+    animation: none;
+  }
+}

@@ -384,7 +384,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
         system: instructions, prompt: fullPrompt, sessionId: record.cliSessionId, effort: record.effort,
         images: imageAttachments.map(file => ({ path: file.path, mimeType: file.mimeType })),
         readOnly: this.jobReadOnly(chat), fullAccess: this.approvalMode === 'full' && !this.jobReadOnly(chat),
-        delegate: this.delegateConfig(chat.ownerId), onText: postText, onMessageBreak: breakMessage, onTool: postTool,
+        delegate: this.delegateConfig(chat.ownerId), onText: postText, onMessageBreak: breakMessage, onTool: postTool, onToolInput: postToolInput,
         onToolOutput: ({ id, chunk }) => {
           // Live output that reports a percentage or a counter moves the bar past the time estimate.
           const progress = this.toolProgress.output(`${record.id}:${id}`, chunk);

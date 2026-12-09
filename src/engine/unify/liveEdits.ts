@@ -53,6 +53,10 @@ export class LiveEdits {
     if (rawKind.toLowerCase() !== 'edit' && !/edit|write|patch/i.test(title)) {
       return undefined;
     }
+    // DSH's str_replace_editor is one tool with commands; only these change the file (`view` does not).
+    if (typeof input.command === 'string' && /str_?replace_?editor/i.test(first)) {
+      return ({ str_replace: 'Edit', create: 'Write', insert: 'insert' } as Record<string, string>)[input.command];
+    }
     if (Array.isArray(input.edits)) {
       return 'MultiEdit';
     }

@@ -133,8 +133,11 @@ type SidebarWebviewPayload =
   | { type: 'pickToolpack' }
   | { type: 'toolpackAction'; id: string; action: 'enable' | 'disable' | 'reload' | 'remove' }
   | { type: 'cancel' }
-  /** `noFolder` starts a chat outside any project, in its own empty scratch folder. */
-  | { type: 'newSession'; project?: SidebarProject; noFolder?: boolean }
+  /**
+   * `noFolder` starts a chat outside any project, in its own empty scratch folder.
+   * `id` (a UUID) names the new chat; `background` creates it without selecting it (the mobile companion uses both).
+   */
+  | { type: 'newSession'; project?: SidebarProject; noFolder?: boolean; id?: string; background?: boolean }
   | { type: 'selectSession'; sessionId: string }
   | { type: 'renameSession'; sessionId: string; name: string }
   | { type: 'deleteSession'; sessionId: string }

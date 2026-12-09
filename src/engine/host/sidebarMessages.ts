@@ -197,7 +197,7 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'applyAll': await this.chatForMessage(message.chatId)?.review.applyAll(); break;
       case 'rejectAll': await this.chatForMessage(message.chatId)?.review.rejectAll(); break;
       case 'cancel': this.cancel(true, message.chatId); break;
-      case 'newSession': await this.newChat(message.project, !!message.noFolder); break;
+      case 'newSession': await this.newChat(message.project, !!message.noFolder, { id: message.id, background: message.background }); break;
       case 'selectSession': await this.continueChat(message.sessionId); break;
       case 'deleteSession': await this.deleteSession(message.sessionId); break;
       case 'deleteSessions': await this.deleteSessions(message.sessionIds); break;

@@ -8,7 +8,7 @@
  *               hand-drawn sections whose keywords match ("walnut" → Appearance)
  *
  * Rows are generated from catalog.ts (featureDefinitions plus the engine's own settings); Appearance, Agents,
- * Power, Accounts, Sync and About add hand-drawn parts. Every change is posted at once and shows as soon as the engine echoes it.
+ * Power, Accounts, Sync, Mobile companion (CompanionPage.tsx) and About add hand-drawn parts. Every change is posted at once and shows as soon as the engine echoes it.
  *
  * Two ways to mount it:
  *   <SettingsScreen />               nav inside the content card (default)
@@ -28,7 +28,9 @@ import { displayVersion } from '../../shell/NavRail';
 import { updateSnapshot } from '../updates/updateState';
 import { appInfo, requestAppInfo } from './adapters';
 import { rowMatches, rowsIn, sectionById, sectionMatches, sections, settingRows, type SectionId } from './catalog';
+import { CompanionPage } from './CompanionPage';
 import { PageStack } from './PageStack';
+import { InfoRow, SectionHead } from './parts';
 import { SettingRows } from './SettingControls';
 import { DesignCards } from './ThemePicker';
 import './settings.css';
@@ -173,35 +175,6 @@ function PageHeader(props: { title: string; lede: string }): JSX.Element {
       <h1 class="type-title">{props.title}</h1>
       <p class="settings-lede">{props.lede}</p>
     </header>
-  );
-}
-
-function SectionHead(props: { title: string; children?: JSX.Element }): JSX.Element {
-  return (
-    <div class="settings-section-head">
-      <h2 class="type-heading">{props.title}</h2>
-      <Show when={props.children}>
-        <div class="settings-section-actions">{props.children}</div>
-      </Show>
-    </div>
-  );
-}
-
-/** A flat info row (label + caption on the left, anything on the right), same rhythm as setting rows. */
-function InfoRow(props: { label: JSX.Element; caption?: JSX.Element; leading?: JSX.Element; children?: JSX.Element }): JSX.Element {
-  return (
-    <div class="setting-row">
-      <Show when={props.leading}>
-        <div class="setting-row-leading">{props.leading}</div>
-      </Show>
-      <div class="setting-row-text">
-        <div class="setting-row-label">{props.label}</div>
-        <Show when={props.caption}>
-          <div class="setting-row-description type-caption">{props.caption}</div>
-        </Show>
-      </div>
-      <div class="setting-row-control">{props.children}</div>
-    </div>
   );
 }
 
@@ -532,6 +505,8 @@ function SectionPage(props: { id: SectionId }): JSX.Element {
         return <AccountsPage />;
       case 'sync':
         return <SyncPage />;
+      case 'companion':
+        return <CompanionPage />;
       case 'about':
         return <AboutPage />;
       default:
