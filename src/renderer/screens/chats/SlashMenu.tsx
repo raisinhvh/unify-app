@@ -353,6 +353,8 @@ function SlashSection(props: SlashSectionProps): JSX.Element {
         driveSpring(height, row.offsetHeight, 'indicator');
       }
       opacity.set(1, 'control');
+      // The menu scrolls when it is capped to the room above the composer; keep the highlighted row in view.
+      row.scrollIntoView({ block: 'nearest' });
     });
   }));
 

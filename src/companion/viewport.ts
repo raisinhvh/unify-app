@@ -1,14 +1,8 @@
 /**
- * Phone viewport fixes, kept on <html>:
- *
- *   keyboard-open          set while the on-screen keyboard is up. iOS keeps reporting the home-indicator inset with
- *                          the keyboard open, so without it the composer floats ~34pt above the keyboard bar.
- *   --viewport-shortfall   how far the layout viewport stops short of the screen bottom. The iOS home-screen app
- *                          (black-translucent status bar) makes it screen height minus the top inset (812 of 874pt),
- *                          so full-screen layers extend their bottom by this much (companion.css).
+ * Phone viewport fix: <html> gets keyboard-open while the on-screen keyboard is up. iOS keeps reporting the
+ * home-indicator inset with the keyboard open, so without it the composer floats ~34pt above the keyboard bar.
  */
 const keyboardClass = 'keyboard-open';
-const maxShortfall = 120;
 
 function isTextField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -24,11 +18,6 @@ function screenHeight(): number {
   return landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
 }
 
-function isStandalone(): boolean {
-  const navigatorWithStandalone = navigator as Navigator & { standalone?: boolean };
-  return navigatorWithStandalone.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-}
-
 function update(): void {
   const viewport = window.visualViewport;
   const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -36,10 +25,6 @@ function update(): void {
   const keyboardOpen = coarse && isTextField(document.activeElement) && viewportShrunk;
   const root = document.documentElement;
   root.classList.toggle(keyboardClass, keyboardOpen);
-
-  const gap = screenHeight() - window.innerHeight;
-  const shortfall = isStandalone() && !keyboardOpen && gap > 0 && gap <= maxShortfall ? gap : 0;
-  root.style.setProperty('--viewport-shortfall', `${shortfall}px`);
 }
 
 export function watchViewport(): void {

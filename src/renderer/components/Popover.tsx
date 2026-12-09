@@ -50,12 +50,28 @@ interface Position {
   side: 'top' | 'bottom' | 'right';
 }
 
+/**
+ * The visible part of the window in layout-viewport coordinates (what getBoundingClientRect and position: fixed use).
+ * On phones the on-screen keyboard shrinks and scrolls the visual viewport while the layout viewport keeps its size.
+ */
+function visibleArea(): { left: number; top: number; width: number; height: number } {
+  const viewport = window.visualViewport;
+  if (!viewport) return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  return { left: viewport.offsetLeft, top: viewport.offsetTop, width: viewport.width, height: viewport.height };
+}
+
 function computePosition(anchor: HTMLElement, surface: HTMLElement, placement: PopoverPlacement, offset: number): Position {
   const anchorBox = anchor.getBoundingClientRect();
+  const area = visibleArea();
+  const minLeft = area.left + margin;
+  const maxRight = area.left + area.width - margin;
+  const minTop = area.top + margin;
+  const maxBottom = area.top + area.height - margin;
+  // Measure the natural height, then cap it to the room on the chosen side so a long menu scrolls instead of
+  // running off screen (the slash menu above the composer with the keyboard up).
+  surface.style.maxHeight = '';
   const width = surface.offsetWidth;
-  const height = surface.offsetHeight;
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
+  let height = surface.offsetHeight;
   const [side, align] = placement.split('-') as ['bottom' | 'top' | 'right', 'start' | 'end'];
   let resolvedSide = side;
   let left: number;
@@ -63,20 +79,27 @@ function computePosition(anchor: HTMLElement, surface: HTMLElement, placement: P
   if (side === 'right') {
     left = anchorBox.right + offset;
     top = align === 'start' ? anchorBox.top : anchorBox.bottom - height;
-    if (left + width > viewportWidth - margin) left = anchorBox.left - offset - width;
+    if (left + width > maxRight) left = anchorBox.left - offset - width;
   } else {
     left = align === 'start' ? anchorBox.left : anchorBox.right - width;
-    const below = anchorBox.bottom + offset;
-    const above = anchorBox.top - offset - height;
+    const roomAbove = anchorBox.top - offset - minTop;
+    const roomBelow = maxBottom - (anchorBox.bottom + offset);
+    const fitsAbove = height <= roomAbove;
+    const fitsBelow = height <= roomBelow;
     if (side === 'bottom') {
-      top = below + height > viewportHeight - margin && above >= margin ? above : below;
+      resolvedSide = fitsBelow || (!fitsAbove && roomBelow >= roomAbove) ? 'bottom' : 'top';
     } else {
-      top = above < margin && below + height <= viewportHeight - margin ? below : above;
+      resolvedSide = fitsAbove || (!fitsBelow && roomAbove >= roomBelow) ? 'top' : 'bottom';
     }
-    resolvedSide = top === below ? 'bottom' : 'top';
+    const room = Math.max(0, resolvedSide === 'top' ? roomAbove : roomBelow);
+    if (height > room) {
+      surface.style.maxHeight = `${room}px`;
+      height = room;
+    }
+    top = resolvedSide === 'top' ? anchorBox.top - offset - height : anchorBox.bottom + offset;
   }
-  left = Math.max(margin, Math.min(left, viewportWidth - margin - width));
-  top = Math.max(margin, Math.min(top, viewportHeight - margin - height));
+  left = Math.max(minLeft, Math.min(left, maxRight - width));
+  top = Math.max(minTop, Math.min(top, maxBottom - height));
   const horizontal = side === 'right' ? 'left' : align === 'start' ? 'left' : 'right';
   const vertical = resolvedSide === 'right' ? (align === 'start' ? 'top' : 'bottom') : resolvedSide === 'bottom' ? 'top' : 'bottom';
   return { left, top, origin: `${vertical} ${horizontal}`, side: resolvedSide };
@@ -144,10 +167,15 @@ export function Popover(props: PopoverProps): JSX.Element {
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
+    // The phone keyboard opening or closing resizes and scrolls the visual viewport, not the window.
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('scroll', onResize);
     onCleanup(() => {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('scroll', onResize);
     });
   }));
 

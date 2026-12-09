@@ -1383,9 +1383,23 @@ export function Timeline(props: { chatId: string }): JSX.Element {
   // Follow new output while the reader is at the bottom (DSH: within 60px).
   // Once per frame at most: the feed updates per streamed chunk, and reading scrollHeight right after each update
   // forced a synchronous layout per chunk. The ResizeObserver below covers growth within the frame.
+  // A message the user just sent jumps the reader back to the bottom, even if they had scrolled up.
   let stickFrame = 0;
+  let lastUserMessage = '';
   createMemo(() => {
-    feed();
+    const current = feed();
+    let newestUser = '';
+    for (let index = current.order.length - 1; index >= 0; index -= 1) {
+      const item = current.byId.get(current.order[index]);
+      if (item?.kind === 'message' && item.role === 'user') {
+        newestUser = `${current.key}/${item.id}`;
+        break;
+      }
+    }
+    if (newestUser && lastUserMessage.startsWith(`${current.key}/`) && newestUser !== lastUserMessage) {
+      stickToBottom = true;
+    }
+    lastUserMessage = newestUser;
     if (stickFrame) return;
     stickFrame = requestAnimationFrame(() => {
       stickFrame = 0;
