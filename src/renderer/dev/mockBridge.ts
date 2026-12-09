@@ -13,6 +13,10 @@
  *     ]
  *   }
  *
+ * `?browser=live|loading|dialog|closed|blank|signin` adds a chat with built-in browser cards (a canvas-drawn frame, a
+ * fake BrowserState; setBounds only logs) and shows it in a single pane. `?vault=empty|unavailable` changes the
+ * in-memory login vault (default: three sample logins, two for the mock page's host).
+ *
  * `?timed=0` skips the timed messages (the first frame), `?timed=end` sends them all straight away (the end
  * state), so screenshots of either are repeatable.
  *
@@ -28,6 +32,8 @@
  */
 import { setBridge, type UnifyBridge } from '../bridge';
 import type { WorkflowRun } from '@engine/workflows/types';
+import type { UsageKind, UsageStats, UsageStatsDay, UsageStatsKind, UsageStatsModel } from '@engine/unify/requests/stats';
+import type { BrowserState, UnifyBrowserApi, UnifyVaultApi, VaultEntry } from '@engine/browser/contract';
 import type { SidebarBackgroundProcess, SidebarHostMessage, SidebarSession, SidebarSubagentTool, SidebarWebviewMessage } from '../protocol';
 
 interface Fixture {
@@ -352,6 +358,428 @@ function buildMockWorkflow(definition: MockWorkflowDefinition, now: number): Moc
 }
 
 /** Epoch ms for today/yesterday/days ago at a wall-clock time. */
+/* ?browser=<mode>: a chat with built-in browser cards (screens/chats/browser). */
+
+const browserSessionId = 's-browser';
+
+/** The mock browser's current page, for the mock vault's matches(). */
+let mockBrowserUrl = '';
+
+/**
+ * `live` (default), `loading`, `dialog` (a page dialog waiting), `closed` (the browser was closed), `blank` (no frame
+ * yet), `signin` (an agent's sign-in handoff waiting: the card expands itself).
+ */
+type MockBrowserMode = 'live' | 'loading' | 'dialog' | 'closed' | 'blank' | 'signin';
+
+function mockBrowserMode(value: string | null): MockBrowserMode | undefined {
+  if (value === null) return undefined;
+  return (['live', 'loading', 'dialog', 'closed', 'blank', 'signin'] as const).find(mode => mode === value) ?? 'live';
+}
+
+/* `window.unify.vault`: saved browser logins, in memory. `?vault=empty` starts with none, `?vault=unavailable`
+   pretends the OS has no secure storage (saving is refused). */
+
+type MockVaultMode = 'normal' | 'empty' | 'unavailable';
+
+function mockVaultMode(value: string | null): MockVaultMode {
+  return value === 'empty' || value === 'unavailable' ? value : 'normal';
+}
+
+function createMockVaultApi(mode: MockVaultMode, pageUrl: () => string): UnifyVaultApi {
+  const day = 24 * 60 * minute;
+  const now = Date.now();
+  const entries: VaultEntry[] = mode === 'empty'
+    ? []
+    : [
+        { id: 'v1', origin: 'https://github.com', username: 'raisin-dev', updatedAt: now - 3 * day },
+        { id: 'v2', origin: 'https://docs.solidjs.com', username: 'docs@example.com', label: 'Solid docs', updatedAt: now - day },
+        { id: 'v3', origin: 'https://docs.solidjs.com', username: 'team@example.com', label: 'Team account', updatedAt: now - 2 * day },
+      ];
+  const passwords = new Map<string, string>([
+    ['v1', 'correct-horse-battery'],
+    ['v2', 'solid-signals-42'],
+    ['v3', 'team-stores-7'],
+  ]);
+  const delay = <T>(value: T) => new Promise<T>(resolve => window.setTimeout(() => resolve(value), 80));
+  const hostMatches = (origin: string, host: string) => {
+    const entryHost = new URL(origin).hostname;
+    return host === entryHost || host.endsWith(`.${entryHost}`);
+  };
+  return {
+    available: () => delay(mode !== 'unavailable'),
+    list: () => delay(entries.map(entry => ({ ...entry }))),
+    save: async request => {
+      await delay(undefined);
+      if (mode === 'unavailable') throw new Error('This system has no secure storage for passwords.');
+      let origin: string;
+      try {
+        origin = new URL(request.origin).origin;
+      } catch {
+        throw new Error('That site address is not valid.');
+      }
+      if (!request.username.trim()) throw new Error('Enter a username.');
+      const existing = request.id ? entries.find(entry => entry.id === request.id) : undefined;
+      if (!existing && !request.password) throw new Error('Enter a password.');
+      const saved: VaultEntry = {
+        id: existing?.id ?? `v${Date.now()}`,
+        origin,
+        username: request.username.trim(),
+        label: request.label || undefined,
+        updatedAt: Date.now(),
+      };
+      if (existing) entries.splice(entries.indexOf(existing), 1, saved);
+      else entries.push(saved);
+      if (request.password) passwords.set(saved.id, request.password);
+      console.info('[mock] vault save', saved);
+      return { ...saved };
+    },
+    remove: async id => {
+      await delay(undefined);
+      const index = entries.findIndex(entry => entry.id === id);
+      if (index >= 0) entries.splice(index, 1);
+      passwords.delete(id);
+    },
+    reveal: async id => delay(passwords.get(id) ?? ''),
+    matches: async chatId => {
+      const host = chatId === browserSessionId ? new URL(pageUrl()).hostname : '';
+      return delay(entries.filter(entry => host && hostMatches(entry.origin, host)).map(entry => ({ ...entry })));
+    },
+  };
+}
+
+/** A fake docs page drawn on a canvas, as the JPEG data URL the main process would send. */
+function drawMockBrowserFrame(): string {
+  const width = 1280;
+  const height = 800;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return '';
+  context.fillStyle = '#FFFFFF';
+  context.fillRect(0, 0, width, height);
+  // Site header.
+  context.fillStyle = '#0F172A';
+  context.fillRect(0, 0, width, 64);
+  context.fillStyle = '#38BDF8';
+  context.beginPath();
+  context.arc(44, 32, 13, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = '#F8FAFC';
+  context.font = 'bold 22px sans-serif';
+  context.fillText('Solid Docs', 70, 40);
+  context.font = '16px sans-serif';
+  context.fillStyle = '#CBD5E1';
+  ['Guides', 'Reference', 'Tutorial', 'Blog'].forEach((label, index) => context.fillText(label, 760 + index * 110, 39));
+  // Sidebar.
+  context.fillStyle = '#F1F5F9';
+  context.fillRect(0, 64, 260, height - 64);
+  context.font = '15px sans-serif';
+  ['Getting started', 'Reactivity', 'Signals', 'Stores', 'Effects', 'Resources', 'Context', 'Portals', 'Suspense'].forEach((label, index) => {
+    if (index === 3) {
+      context.fillStyle = '#E0F2FE';
+      context.fillRect(16, 100 + index * 40 - 22, 228, 34);
+    }
+    context.fillStyle = index === 3 ? '#0369A1' : '#334155';
+    context.fillText(label, 32, 100 + index * 40);
+  });
+  // Article.
+  context.fillStyle = '#0F172A';
+  context.font = 'bold 40px sans-serif';
+  context.fillText('Stores', 320, 150);
+  context.fillStyle = '#475569';
+  context.font = '18px sans-serif';
+  context.fillText('Stores are proxies that track nested reads, so components update only where data changed.', 320, 195);
+  for (let line = 0; line < 4; line += 1) {
+    context.fillStyle = '#CBD5E1';
+    context.fillRect(320, 236 + line * 30, line === 3 ? 520 : 860, 12);
+  }
+  // Code block.
+  context.fillStyle = '#1E293B';
+  context.fillRect(320, 380, 880, 200);
+  context.font = '17px monospace';
+  const code: Array<[string, string]> = [
+    ['#C084FC', 'const [state, setState] = createStore({'],
+    ['#E2E8F0', '  todos: [],'],
+    ['#E2E8F0', '  filter: "all",'],
+    ['#C084FC', '});'],
+    ['#94A3B8', '// setState("todos", todos => [...todos, item])'],
+  ];
+  code.forEach(([colour, text], index) => {
+    context.fillStyle = colour;
+    context.fillText(text, 348, 420 + index * 32);
+  });
+  for (let line = 0; line < 4; line += 1) {
+    context.fillStyle = '#CBD5E1';
+    context.fillRect(320, 620 + line * 30, line === 3 ? 380 : 860, 12);
+  }
+  return canvas.toDataURL('image/jpeg', 0.86);
+}
+
+/**
+ * `window.unify.browser` for the dev mock: a fake state and one drawn frame. setBounds only logs (and keeps the
+ * last rect on `__unifyMock.browserBounds`, for screenshot checks); commands move the fake state along.
+ */
+function createMockBrowserApi(mode: MockBrowserMode): UnifyBrowserApi {
+  const stateListeners = new Set<(state: BrowserState) => void>();
+  const frameListeners = new Set<(chatId: string, dataUrl: string) => void>();
+  const frame = mode === 'blank' ? '' : drawMockBrowserFrame();
+  let state: BrowserState = {
+    chatId: browserSessionId,
+    open: mode !== 'closed',
+    url: 'https://docs.solidjs.com/concepts/stores',
+    title: 'Stores - Solid Docs',
+    loading: mode === 'loading' || mode === 'blank',
+    canGoBack: true,
+    canGoForward: false,
+    tabCount: 1,
+    activeTab: 0,
+    ...(mode === 'dialog' ? { dialog: { kind: 'confirm', message: 'Leave this page? Changes you made may not be saved.' } } : {}),
+    ...(mode === 'signin'
+      ? {
+          signIn: {
+            message: 'Sign in so I can check the stores examples behind the account wall. I will wait here.',
+            host: 'docs.solidjs.com',
+            startedAt: Date.now(),
+          },
+        }
+      : {}),
+  };
+  mockBrowserUrl = state.url;
+  const push = (next: Partial<BrowserState>) => {
+    state = { ...state, ...next };
+    mockBrowserUrl = state.url;
+    for (const listener of stateListeners) listener(state);
+  };
+  const mock = window as unknown as { __unifyMock: Record<string, unknown> };
+  return {
+    state: async chatId => (chatId === browserSessionId ? state : undefined),
+    onState: listener => {
+      stateListeners.add(listener);
+      return () => stateListeners.delete(listener);
+    },
+    watch: (chatId, watching) => {
+      console.info(`[mock] browser watch ${chatId}: ${watching}`);
+      if (watching && frame && chatId === browserSessionId) {
+        window.setTimeout(() => {
+          for (const listener of frameListeners) listener(chatId, frame);
+        }, 60);
+      }
+    },
+    onFrame: listener => {
+      frameListeners.add(listener);
+      return () => frameListeners.delete(listener);
+    },
+    setBounds: (chatId, rect) => {
+      console.info(`[mock] browser bounds ${chatId}`, rect);
+      mock.__unifyMock.browserBounds = rect;
+    },
+    command: (chatId, command) => {
+      console.info(`[mock] browser command ${chatId}`, command);
+      if (command.type === 'close') push({ open: false, loading: false, dialog: undefined, signIn: undefined });
+      if (command.type === 'signInDone' || command.type === 'signInCancel') push({ signIn: undefined });
+      if (command.type === 'stop') push({ loading: false });
+      if (command.type === 'navigate' || command.type === 'reload') {
+        const url = command.type === 'navigate' ? command.url : state.url;
+        push({ url, loading: true, canGoBack: true });
+        window.setTimeout(() => push({ loading: false, title: new URL(url).host }), 700);
+      }
+    },
+  };
+}
+
+function mockBrowserMessages(mode: MockBrowserMode, now: number): SidebarHostMessage[] {
+  return [
+    {
+      type: 'sessionState',
+      activeSessionId: browserSessionId,
+      sessions: [
+        {
+          id: browserSessionId,
+          name: 'Check the Solid store docs',
+          updatedAt: now - minute,
+          project: { name: 'Unify', path: 'C:/Users/User/Documents/Projects/Programs/Unify' },
+        },
+      ],
+    },
+    {
+      type: 'timelineState',
+      sessionId: browserSessionId,
+      subagents: {},
+      timeline: [
+        { id: 'bu1', kind: 'message', role: 'user', text: 'Find the npm page for solid-js, then check how stores work in the Solid docs.' },
+        { id: `browser:${now - 9 * minute}`, kind: 'browser', chatId: browserSessionId, startedAt: now - 9 * minute, url: 'https://www.npmjs.com/package/solid-js', title: 'solid-js - npm' },
+        { id: 'ba1', kind: 'message', role: 'assistant', text: 'solid-js is on 1.9. Opening the stores guide next.' },
+        { id: 'bu2', kind: 'message', role: 'user', text: 'Show me the setState path syntax.' },
+        { id: `browser:${now - 2 * minute}`, kind: 'browser', chatId: browserSessionId, startedAt: now - 2 * minute, url: 'https://docs.solidjs.com/concepts/stores', title: 'Stores - Solid Docs' },
+        ...(mode === 'closed'
+          ? [{ id: 'ba2', kind: 'message' as const, role: 'assistant' as const, text: 'Done. `setState("todos", index, "done", true)` sets one field by path.' }]
+          : []),
+      ],
+    },
+  ] as SidebarHostMessage[];
+}
+
+/**
+ * Nine months of believable token usage for the Stats screen: weekday-heavy, a two-week gap, a few heavy days,
+ * Opus doing most of the work and an older model that drops out (so the charts show an "Other" series).
+ */
+function mockUsageStats(now: number): UsageStats {
+  let seed = 20261208;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  const between = (low: number, high: number) => low + (high - low) * random();
+  const spanDays = 270;
+  const hourWeights = Array.from({ length: 24 }, (_, hour) => {
+    if (hour >= 10 && hour <= 16) return 1;
+    if (hour >= 8 && hour <= 21) return 0.55;
+    if (hour >= 1 && hour <= 6) return 0.03;
+    return 0.15;
+  });
+  const hourWeightSum = hourWeights.reduce((sum, weight) => sum + weight, 0);
+  const kindShares: Array<[UsageKind, number]> = [
+    ['main', 0.76],
+    ['subagent', 0.15],
+    ['explorer', 0.05],
+    ['keepalive', 0.025],
+    ['oneshot', 0.015],
+  ];
+
+  const days: UsageStatsDay[] = [];
+  const models = new Map<string, UsageStatsModel>();
+  const kinds = new Map<UsageKind, UsageStatsKind>();
+  const hours = new Array<number>(24).fill(0);
+  const totals = {
+    input: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output: 0,
+    total: 0,
+    turns: 0,
+    chats: 0,
+  };
+  let firstAt: number | undefined;
+  let lastAt: number | undefined;
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  for (let offset = spanDays - 1; offset >= 0; offset -= 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    const weekend = date.getDay() === 0 || date.getDay() === 6;
+    const skipRoll = random();
+    if (offset >= 119 && offset <= 132) continue;
+    if (offset > 0 && skipRoll < (weekend ? 0.55 : 0.12)) continue;
+
+    const ramp = 0.35 + 0.65 * (1 - offset / spanDays);
+    let total = 200_000_000 * ramp * between(0.55, 1.35);
+    if (weekend) total *= 0.35;
+    if (random() < 0.03) total *= 2.6;
+    total = Math.round(total);
+    const output = Math.round(total * between(0.005, 0.009));
+    const input = Math.round(total * between(0.006, 0.012));
+    const cacheWrite = Math.round(total * between(0.025, 0.045));
+    const cacheRead = total - output - input - cacheWrite;
+    const turns = Math.max(1, Math.round(total / between(1_250_000, 1_550_000)));
+
+    const opusShare = between(0.93, 0.96);
+    const shares: Array<[string, number]> = [['Opus', opusShare]];
+    const restShare = 1 - opusShare;
+    if (offset > 150) {
+      shares.push(['Haiku', restShare * 0.4], ['Sonnet', restShare * 0.25], ['GPT-5', restShare * 0.3], ['Fable', restShare * 0.05]);
+    } else {
+      shares.push(['Haiku', restShare * 0.5], ['Sonnet', restShare * 0.37], ['Fable', restShare * 0.13]);
+    }
+
+    const byModel: Record<string, number> = {};
+    const dayAt = date.getTime() + 17 * 3_600_000;
+    for (const [model, share] of shares) {
+      const modelTotal = Math.round(total * share);
+      byModel[model] = modelTotal;
+      let entry = models.get(model);
+      if (!entry) {
+        entry = {
+          model,
+          input: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          output: 0,
+          total: 0,
+          turns: 0,
+          lastUsedAt: 0,
+        };
+        models.set(model, entry);
+      }
+      entry.input += Math.round(input * share);
+      entry.cacheRead += Math.round(cacheRead * share);
+      entry.cacheWrite += Math.round(cacheWrite * share);
+      entry.output += Math.round(output * share);
+      entry.total += modelTotal;
+      entry.turns += Math.max(1, Math.round(turns * share));
+      entry.lastUsedAt = Math.max(entry.lastUsedAt, Math.min(now, dayAt - Math.round(random() * 3_600_000 * 6)));
+    }
+
+    for (const [kind, share] of kindShares) {
+      let entry = kinds.get(kind);
+      if (!entry) {
+        entry = {
+          kind,
+          input: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          output: 0,
+          total: 0,
+          turns: 0,
+        };
+        kinds.set(kind, entry);
+      }
+      entry.input += Math.round(input * share);
+      entry.cacheRead += Math.round(cacheRead * share);
+      entry.cacheWrite += Math.round(cacheWrite * share);
+      entry.output += Math.round(output * share);
+      entry.total += Math.round(total * share);
+      entry.turns += Math.round(turns * share);
+    }
+
+    hourWeights.forEach((weight, hour) => {
+      hours[hour] += Math.round(total * (weight / hourWeightSum) * between(0.7, 1.3));
+    });
+
+    totals.input += input;
+    totals.cacheRead += cacheRead;
+    totals.cacheWrite += cacheWrite;
+    totals.output += output;
+    totals.total += total;
+    totals.turns += turns;
+    const dayStart = date.getTime() + 9 * 3_600_000;
+    firstAt = firstAt ?? dayStart;
+    lastAt = Math.min(now, dayAt);
+    days.push({
+      date: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+      input,
+      cacheRead,
+      cacheWrite,
+      output,
+      total,
+      turns,
+      byModel,
+    });
+  }
+  totals.chats = Math.round(totals.turns / 25);
+
+  return {
+    days,
+    models: [...models.values()].sort((a, b) => b.total - a.total),
+    kinds: [...kinds.values()].sort((a, b) => b.total - a.total),
+    hours,
+    totals,
+    firstAt,
+    lastAt,
+  };
+}
+
 function wallClock(daysAgo: number, hours: number, minutes: number): number {
   const date = new Date();
   date.setDate(date.getDate() - daysAgo);
@@ -404,6 +832,16 @@ export async function installMockBridge(): Promise<void> {
   // `?scheme=dark|light|system` overrides the persisted mode (tools/shot.mjs --scheme).
   const schemeOverride = params.get('scheme');
   if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
+  // `?browser=<mode>` opens a chat with built-in browser cards in a single pane (see createMockBrowserApi).
+  const browserMode = mockBrowserMode(params.get('browser'));
+  if (browserMode) {
+    state = {
+      ...(state as Record<string, unknown>),
+      route: 'chats',
+      panelOpen: false,
+      layout: { preset: 'single', cells: [browserSessionId], splits: { x: 0.5, y: 0.5 }, focused: 0 },
+    };
+  }
   // Engine feature values live in the same persisted state; the mock seeds the engine defaults and then
   // answers setUnifyFeature itself, so toggles work with no engine attached.
   let features: Record<string, UnifyFeatureValue> = { ...featureDefaults, ...(stateFeatures(state) || {}) };
@@ -535,7 +973,9 @@ export async function installMockBridge(): Promise<void> {
     }, 1500);
   };
 
-  for (const message of fixture.messages || []) {
+  // The browser preview's session list replaces the fixture's, so later sessionState sends keep its pane open.
+  const seedMessages = browserMode ? mockBrowserMessages(browserMode, Date.now()) : fixture.messages || [];
+  for (const message of seedMessages) {
     if (message.type === 'sessionState') {
       sessions.splice(0, sessions.length, ...message.sessions);
       activeSessionId = message.activeSessionId;
@@ -637,12 +1077,119 @@ export async function installMockBridge(): Promise<void> {
     }
   };
 
+  /** Answers the Stats screen (UsageStatsRequest in @engine/unify/requests/stats). `?stats=empty|error` for those states. */
+  const handleStatsRequest = (raw: SidebarWebviewMessage): boolean => {
+    const message = raw as unknown as { type: string; requestId?: string };
+    if (message.type !== 'usageStats') return false;
+    const statsMode = new URLSearchParams(location.search).get('stats');
+    const body = statsMode === 'error'
+      ? {
+        type: 'usageStatsError',
+        message: 'Could not read the usage log.',
+      }
+      : {
+        type: 'usageStatsState',
+        ...(statsMode === 'empty'
+          ? {
+            days: [],
+            models: [],
+            kinds: [],
+            hours: new Array<number>(24).fill(0),
+            totals: {
+              input: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              output: 0,
+              total: 0,
+              turns: 0,
+              chats: 0,
+            },
+          }
+          : mockUsageStats(Date.now())),
+      };
+    window.setTimeout(() => emit({ requestId: message.requestId, ...body } as unknown as SidebarHostMessage), 160);
+    return true;
+  };
+
+  /** Answers the chat summary popover (ChatUsageRequest in @engine/unify/requests/stats). `?chatStats=empty|error`. */
+  const handleChatStatsRequest = (raw: SidebarWebviewMessage): boolean => {
+    const message = raw as unknown as { type: string; requestId?: string; chatId?: string };
+    if (message.type !== 'chatStats') return false;
+    const chatStatsMode = new URLSearchParams(location.search).get('chatStats');
+    const now = Date.now();
+    const tokens = (input: number, cacheRead: number, cacheWrite: number, output: number) => ({
+      input,
+      cacheRead,
+      cacheWrite,
+      output,
+      total: input + cacheRead + cacheWrite + output,
+    });
+    const sumTokens = (parts: ReturnType<typeof tokens>[]) => parts.reduce((sum, part) => tokens(
+      sum.input + part.input,
+      sum.cacheRead + part.cacheRead,
+      sum.cacheWrite + part.cacheWrite,
+      sum.output + part.output,
+    ), tokens(0, 0, 0, 0));
+    const main = tokens(18_420, 1_942_300, 126_800, 41_350);
+    const subagent = tokens(6_210, 612_900, 58_400, 18_920);
+    const explorer = tokens(3_480, 148_200, 21_600, 4_120);
+    const keepalive = tokens(120, 84_000, 0, 60);
+    const totals = sumTokens([main, subagent, explorer, keepalive]);
+    let body: Record<string, unknown>;
+    if (chatStatsMode === 'error') {
+      body = {
+        type: 'chatStatsError',
+        message: 'Could not read the usage log.',
+      };
+    } else if (chatStatsMode === 'empty') {
+      body = {
+        type: 'chatStatsState',
+        chatId: message.chatId,
+        totals: { ...tokens(0, 0, 0, 0), turns: 0 },
+        kinds: [],
+        models: [],
+        lastContext: 0,
+        peakContext: 0,
+        lastOutput: 0,
+      };
+    } else {
+      body = {
+        type: 'chatStatsState',
+        chatId: message.chatId,
+        totals: { ...totals, turns: 64 },
+        kinds: [
+          { kind: 'main', ...main, turns: 38 },
+          { kind: 'subagent', ...subagent, turns: 9 },
+          { kind: 'explorer', ...explorer, turns: 14 },
+          { kind: 'keepalive', ...keepalive, turns: 3 },
+        ],
+        models: [
+          { model: 'Opus 5.5', ...sumTokens([main, keepalive]), turns: 41, lastUsedAt: now - 4 * 60_000 },
+          { model: 'Sonnet 5.5', ...sumTokens([subagent, explorer]), turns: 23, lastUsedAt: now - 11 * 60_000 },
+        ],
+        lastContext: 168_240,
+        peakContext: 181_900,
+        lastOutput: 1_240,
+        firstAt: now - 3 * 3_600_000,
+        lastAt: now - 4 * 60_000,
+      };
+    }
+    window.setTimeout(() => emit({ requestId: message.requestId, ...body } as unknown as SidebarHostMessage), 160);
+    return true;
+  };
+
   const handle = (message: SidebarWebviewMessage) => {
+    if (handleStatsRequest(message)) return;
+    if (handleChatStatsRequest(message)) return;
     if (handleWorkflowRequest(message)) return;
     const sessionId = message.chatId || activeSessionId;
     switch (message.type) {
       case 'ready': {
-        for (const item of fixture.messages || []) emit(item);
+        // The browser preview brings its own session list; the fixture's would prune its pane first.
+        if (browserMode) for (const item of mockBrowserMessages(browserMode, Date.now())) emit(item);
+        for (const item of fixture.messages || []) {
+          if (!browserMode || item.type !== 'sessionState') emit(item);
+        }
         if (fixtureName === 'chat-progress') emitProgressDemo();
         if (fixtureName === 'chatpane') emitSubagentDemo();
         const timedMode = params.get('timed');
@@ -764,6 +1311,13 @@ export async function installMockBridge(): Promise<void> {
     pickFolder: async () => window.prompt('Folder path (dev mock)') || undefined,
     openExternal: url => window.open(url, '_blank'),
   };
+  // The built-in browser (screens/chats/browser) for every fixture; `?browser=<mode>` picks its fake state.
+  (bridge as UnifyBridge & { browser?: UnifyBrowserApi }).browser = createMockBrowserApi(browserMode ?? 'live');
+  // Saved logins (Settings, Passwords; the browser card's key button); `?vault=empty|unavailable` picks the state.
+  (bridge as UnifyBridge & { vault?: UnifyVaultApi }).vault = createMockVaultApi(
+    mockVaultMode(params.get('vault')),
+    () => mockBrowserUrl,
+  );
   setBridge(bridge);
 
   // `?update=<state>`: the app updater in that state (there is no updater bridge here); see updatePreview.ts.

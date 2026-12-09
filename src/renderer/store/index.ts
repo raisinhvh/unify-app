@@ -18,13 +18,12 @@ import type {
   SidebarScheduledPrompt,
   SidebarTimelineItem,
   SidebarToolEvent,
-  SidebarViewState,
 } from '../protocol';
-import { defaultViewState, readBootState } from './defaults';
+import { defaultViewState, readBootState, type RendererViewState } from './defaults';
 
-const [viewState, setViewState] = createStore<SidebarViewState>({ ...defaultViewState(), ...readBootStateSafe() });
+const [viewState, setViewState] = createStore<RendererViewState>({ ...defaultViewState(), ...readBootStateSafe() });
 
-function readBootStateSafe(): Partial<SidebarViewState> {
+function readBootStateSafe(): Partial<RendererViewState> {
   try {
     return readBootState() ?? {};
   } catch {
@@ -182,8 +181,35 @@ export function requestChatHistory(chatId: string): void {
   if (connected) postChatLoad(chatId);
 }
 
-function timelineOf(state: SidebarViewState, sessionId: string): SidebarTimelineItem[] {
+function timelineOf(state: RendererViewState, sessionId: string): SidebarTimelineItem[] {
   return (state.timeline[sessionId] ||= []);
+}
+
+/**
+ * The engine's timeline snapshot with the agent messages only the renderer holds put back in place: each one after
+ * the last entry before it that the snapshot still has (at the top when there is none).
+ */
+export function withAgentMessages(previous: readonly SidebarTimelineItem[], incoming: SidebarTimelineItem[]): SidebarTimelineItem[] {
+  const incomingIds = new Set(incoming.map(entry => entry.id));
+  const following = new Map<string, SidebarTimelineItem[]>();
+  let anchor = '';
+  for (const item of previous) {
+    if (incomingIds.has(item.id)) {
+      anchor = item.id;
+    } else if (item.kind === 'agentMessage') {
+      const group = following.get(anchor);
+      if (group) group.push(item);
+      else following.set(anchor, [item]);
+    }
+  }
+  if (!following.size) return incoming;
+  const merged = [...(following.get('') || [])];
+  for (const entry of incoming) {
+    merged.push(entry);
+    const group = following.get(entry.id);
+    if (group) merged.push(...group);
+  }
+  return merged;
 }
 
 export function applyHostMessage(message: SidebarHostMessage): void {
@@ -213,7 +239,7 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         finishChatLoad(message.sessionId);
         requestedChats.delete(message.sessionId);
         setViewState(produce(state => {
-          for (const table of [state.timeline, state.messages, state.subagents, state.runStates, state.queues, state.jobs]) {
+          for (const table of [state.timeline, state.subagents, state.runStates, state.queues, state.jobs]) {
             delete (table as Record<string, unknown>)[message.sessionId];
           }
         }));
@@ -316,7 +342,6 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         break;
       case 'userMessage':
         setViewState(produce(state => {
-          (state.messages[message.sessionId] ||= []).push({ role: 'user', text: message.text });
           const id = message.entryId || `user:${Date.now()}`;
           timelineOf(state, message.sessionId).push({ id, kind: 'message', role: 'user', text: message.text });
           const images = pendingImages.get(message.sessionId);
@@ -328,10 +353,6 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         break;
       case 'assistantDelta':
         setViewState(produce(state => {
-          const items = (state.messages[message.sessionId] ||= []);
-          const last = items[items.length - 1];
-          if (last && last.role === 'assistant') last.text += message.text;
-          else items.push({ role: 'assistant', text: message.text });
           const timeline = timelineOf(state, message.sessionId);
           const id = message.entryId || `assistant:${timeline.length}`;
           // The streaming entry is almost always the last one: search from the end, not through the whole chat.
@@ -348,7 +369,6 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         break;
       case 'assistantMessage':
         setViewState(produce(state => {
-          (state.messages[message.sessionId] ||= []).push({ role: 'assistant', text: message.text });
           timelineOf(state, message.sessionId).push({ id: `assistant:${Date.now()}`, kind: 'message', role: 'assistant', text: message.text });
         }));
         break;
@@ -357,17 +377,16 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         break;
       case 'toolEvent':
         setViewState(produce(state => {
-          const previous = state.tools.find(item => item.id === message.event.id);
-          const event = { ...previous, ...message.event };
-          if (event.title === 'Tool' && previous?.title) event.title = previous.title;
-          if (!event.detail && previous?.detail) event.detail = previous.detail;
-          state.tools = state.tools.filter(item => item.id !== event.id).concat(event);
           const sessionId = message.sessionId || state.activeSessionId;
           // Edit calls get their own row (live edit preview); the Timeline batches them like other tools when that feature is off.
-          if (sessionId && event.kind !== 'subagent') {
+          if (sessionId && message.event.kind !== 'subagent') {
             const timeline = timelineOf(state, sessionId);
-            const id = message.entryId || `tool:${event.id}`;
+            const id = message.entryId || `tool:${message.event.id}`;
             const entry = timeline.find(item => item.id === id);
+            const previous = entry?.kind === 'tool' ? entry.event : undefined;
+            const event = { ...previous, ...message.event };
+            if (event.title === 'Tool' && previous?.title) event.title = previous.title;
+            if (!event.detail && previous?.detail) event.detail = previous.detail;
             if (entry && entry.kind === 'tool') entry.event = event;
             else timeline.push({ id, kind: 'tool', event });
           }
@@ -491,7 +510,7 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         }));
         break;
       case 'toolState':
-        setViewState('tools', reconcile(message.tools || [], { key: 'id' }));
+        // Tool rows are supplied by timelineState; the separate list has no renderer consumer.
         break;
       case 'diff':
         setViewState('diffs', diffs => diffs.filter(item => item.id !== message.diff.id).concat(message.diff));
@@ -507,14 +526,13 @@ export function applyHostMessage(message: SidebarHostMessage): void {
       case 'timelineState':
       {
         // The engine does not save agent messages in a chat's history, so a replay or compaction would drop them.
+        // Each one goes back after the entry it followed, not to the end: a snapshot arrives on ordinary sends too,
+        // and appending them pushed every agent message below the newest turn.
         const timeline = message.timeline || [];
-        const kept = message.reset ? [] : (viewState.timeline[message.sessionId] || []).filter(
-          item => item.kind === 'agentMessage' && !timeline.some(entry => entry.id === item.id),
-        );
+        const merged = message.reset ? timeline : withAgentMessages(viewState.timeline[message.sessionId] || [], timeline);
         // Reconcile by id: a resent timeline only touches entries that changed, so rows don't remount.
-        setViewState('timeline', message.sessionId, reconcile([...timeline, ...kept], { key: 'id' }));
+        setViewState('timeline', message.sessionId, reconcile(merged, { key: 'id' }));
         setViewState('subagents', message.sessionId, reconcile(message.subagents || {}));
-        setViewState('tools', []);
       }
         break;
       case 'approvalState':
@@ -543,6 +561,23 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         } else {
           setViewState('timeline', message.sessionId, index, produce(item => {
             if (item.kind === 'workflow') item.run = reconcile(message.run, { key: 'id' })(item.run);
+          }));
+        }
+      }
+        break;
+      case 'tuningEvent':
+      {
+        // A tuning panel's full snapshot: the first adds the card, later ones reconcile into it (controls keyed by
+        // id), so each control row keeps its component and only the changed values notify.
+        const id = `tuning:${message.panel.panelId}`;
+        const index = (viewState.timeline[message.sessionId] || []).findIndex(item => item.id === id);
+        if (index < 0) {
+          setViewState(produce(state => {
+            timelineOf(state, message.sessionId).push({ id, kind: 'tuning', panel: message.panel });
+          }));
+        } else {
+          setViewState('timeline', message.sessionId, index, produce(item => {
+            if (item.kind === 'tuning') item.panel = reconcile(message.panel, { key: 'id' })(item.panel);
           }));
         }
       }
@@ -585,9 +620,6 @@ function applyRunState(message: Extract<SidebarHostMessage, { type: 'runState' }
     // A finished turn has no running tools: calls it never reported back (interrupted, restarted, CLI exit) settle here.
     if (previous !== 'idle' && message.state === 'idle') {
       const cancelled = previous === 'cancelling';
-      if (message.sessionId === state.activeSessionId) {
-        state.tools = state.tools.map(tool => settleTool(tool, cancelled));
-      }
       for (const entry of state.timeline[message.sessionId] || []) {
         if (entry.kind === 'tool') entry.event = settleTool(entry.event, cancelled);
       }

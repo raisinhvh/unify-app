@@ -7,7 +7,7 @@
  * their folder to the PATH saved in the registry, which this process does not see until it restarts, so lookups
  * read the saved PATH too and `refreshPath` merges it into `process.env.PATH` after an install.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -51,22 +51,33 @@ export function isValidPackageId(id: string): boolean {
 }
 
 let savedWindowsPath: { value: string[]; at: number } | undefined;
+let savedPathPending: Promise<string[]> | undefined;
 
-/** The Machine + User PATH saved in the registry (Windows only), cached for a few seconds. */
+/** Return the cached PATH immediately to synchronous lookup callers; refresh without blocking the UI. */
 function windowsSavedPath(): string[] {
   if (process.platform !== 'win32') return [];
-  if (savedWindowsPath && Date.now() - savedWindowsPath.at < 5_000) return savedWindowsPath.value;
+  if (!savedWindowsPath || Date.now() - savedWindowsPath.at >= 5_000) void loadWindowsPath();
+  return savedWindowsPath?.value ?? [];
+}
+
+/** The Machine + User PATH saved in the registry (Windows only), cached and deduplicated. */
+function loadWindowsPath(force = false): Promise<string[]> {
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  if (savedPathPending) return savedPathPending;
+  if (!force && savedWindowsPath && Date.now() - savedWindowsPath.at < 5_000) return Promise.resolve(savedWindowsPath.value);
   const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
   const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const script = "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
-  const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 10_000,
+  savedPathPending = new Promise<string[]>(resolve => {
+    execFile(powershell, ['-NoProfile', '-NonInteractive', '-Command', script],
+      { encoding: 'utf8', windowsHide: true, timeout: 10_000 },
+      (error, stdout) => resolve(error ? [] : stdout.split(';').map(item => item.trim()).filter(Boolean)));
+  }).then(value => {
+    savedWindowsPath = { value, at: Date.now() };
+    savedPathPending = undefined;
+    return value;
   });
-  const value = result.status === 0 ? result.stdout.split(';').map(item => item.trim()).filter(Boolean) : [];
-  savedWindowsPath = { value, at: Date.now() };
-  return value;
+  return savedPathPending;
 }
 
 function wingetLinks(): string[] {
@@ -132,13 +143,13 @@ export function findCommand(name: string): string | undefined {
 }
 
 /** Adds folders from the saved Windows PATH to this process, so packs started later find new programs. */
-export function refreshPath(): void {
+export async function refreshPath(): Promise<void> {
   if (process.platform !== 'win32') return;
-  savedWindowsPath = undefined;
+  const saved = await loadWindowsPath(true);
   const key = Object.keys(process.env).find(name => name.toLowerCase() === 'path') ?? 'Path';
   const current = (process.env[key] ?? '').split(';').filter(Boolean);
   const known = new Set(current.map(item => item.toLowerCase()));
-  const added = [...windowsSavedPath(), ...wingetLinks()].filter(item => !known.has(item.toLowerCase()));
+  const added = [...saved, ...wingetLinks()].filter(item => !known.has(item.toLowerCase()));
   if (added.length) process.env[key] = [...current, ...added].join(';');
 }
 
@@ -234,6 +245,7 @@ export function hasPython(): boolean {
 /** Runs one package install. Failures are returned, never thrown. */
 export async function installPackage(command: PackageCommand, timeout = PACKAGE_INSTALL_TIMEOUT): Promise<PackageResult> {
   if (!isValidPackageId(command.id)) return { ok: false, lastLine: `"${command.id}" is not a valid package id.` };
+  await loadWindowsPath();
   let program: string | undefined;
   let args: string[];
   if (command.manager === 'winget') {
@@ -251,7 +263,7 @@ export async function installPackage(command: PackageCommand, timeout = PACKAGE_
     args = [...python.prefix, '-m', 'pip', 'install', '--user', '--upgrade', command.id];
   }
   const result = await run(program, args, timeout);
-  refreshPath();
+  await refreshPath();
   // winget exits non-zero when the package is already installed and has no upgrade.
   const alreadyInstalled = command.manager === 'winget' && /already installed|No available upgrade|No newer package/i.test(result.output);
   const ok = result.code === 0 || alreadyInstalled;

@@ -31,6 +31,7 @@ export type SectionId =
   | 'power'
   | 'accessibility'
   | 'accounts'
+  | 'passwords'
   | 'sync'
   | 'companion'
   | 'about';
@@ -67,6 +68,12 @@ export const sections: SectionInfo[] = [
   { id: 'power', title: 'Power', lede: 'Send /shutdown in a chat to turn the PC off once agents finish.', keywords: 'shutdown shut down idle sleep' },
   { id: 'accessibility', title: 'Accessibility', lede: 'Reading comfort and larger targets.' },
   { id: 'accounts', title: 'Accounts', lede: 'Provider accounts Unify can run agents with.', keywords: 'provider sign in login api key claude codex cursor setup' },
+  {
+    id: 'passwords',
+    title: 'Passwords',
+    lede: 'Logins you can fill into the built-in browser. Agents never see them.',
+    keywords: 'password passwords login logins vault credentials sign in browser fill username key keychain',
+  },
   { id: 'sync', title: 'Sync', lede: 'Back up settings, rules and memory to a private GitHub repository.', keywords: 'github backup upload download token sign in login' },
   {
     id: 'companion',

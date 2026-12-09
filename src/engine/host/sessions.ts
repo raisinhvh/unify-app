@@ -99,6 +99,12 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
   if (wasActive) this.active = undefined;
   this.transcripts.delete(id);
   delete this.timelines?.[id];
+  // Tuning panels belong to one chat (docs/contracts/tuning.md).
+  for (const [panelId, entry] of this.tuningPanels ?? []) {
+    if (entry.chatId !== id) continue;
+    if (entry.timer) clearTimeout(entry.timer);
+    this.tuningPanels.delete(panelId);
+  }
   const filesRemoved = this.chatStore?.delete(id);
   this.sidebar.postMessage({ type: 'sessionDeleted', sessionId: id });
   this.refreshSessions();

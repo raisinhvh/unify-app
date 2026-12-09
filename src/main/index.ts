@@ -16,6 +16,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { homedir, tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { activate, deactivate } from '../engine/extension';
+import { configureBrowser } from '../engine/browser/contract';
+import { ElectronBrowserController, registerBrowserIpc } from './browser/manager';
 import { getSidebarHtml, initialSidebarState } from '../engine/sidebar/view';
 import { configureGithubSecretStore } from '../engine/unify/github';
 import { installMediaProtocol, registerMediaSchemes } from './mediaProtocol';
@@ -1110,6 +1112,8 @@ function requestUiFromRenderer(request: UiRequest): Promise<unknown> {
   });
 }
 
+let browserController: ElectronBrowserController | undefined;
+
 async function boot(): Promise<void> {
   createApplicationMenu();
   app.setAppUserModelId('dev.unify.app');
@@ -1135,6 +1139,11 @@ async function boot(): Promise<void> {
   });
   setUiAdapter(nativeUi());
   configureNotifications(showNotification);
+  browserController = new ElectronBrowserController();
+  companion.attachBrowser(browserController);
+  configureBrowser(browserController);
+  registerBrowserIpc(browserController);
+  app.once('will-quit', () => { configureBrowser(undefined); void browserController.dispose(); });
   installIpc();
   if (companion.getStatus().enabled) void companion.setEnabled(true);
 
@@ -1191,6 +1200,11 @@ function fallbackLegacyHtml(): string {
   });
 }
 
+// The built-in browser parks pages in an off-screen window (main/browser/manager.ts). Windows' occlusion tracking
+// would mark that window hidden and stop it painting, so the chat card's live preview froze on an old frame.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
@@ -1235,6 +1249,8 @@ if (!hasSingleInstanceLock) {
       .finally(() => {
         persistRendererState();
         killAllTerminals();
+        configureBrowser(undefined);
+        void browserController?.dispose();
         app.exit(0);
       });
     // Never hang shutdown on a stuck engine save.

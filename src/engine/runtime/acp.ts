@@ -11,6 +11,8 @@ import { isPiAiProvider, piAiCatalog, piAiPatch } from './piAi';
 import { applyAgentPriority } from './priority';
 import { agentEnv } from './agentShell';
 import { startStuckCommandWatchdog, StuckCommand } from './stuckCommands';
+import { cursorTurnUsage, unifyRuntimeTurnUsage } from './acpUsage';
+import type { TurnUsage } from './oauthCli';
 
 type Json = Record<string, unknown>;
 type Pending = { resolve(value: Json): void; reject(error: Error): void; timer?: NodeJS.Timeout; method: string; sessionId?: string; clearCancellation?: () => void };
@@ -253,6 +255,14 @@ export class AcpRuntime implements vscode.Disposable {
     this.activeSessionId = sessionId;
     const blocks = [{ type: 'text', text }, ...images.map(image => ({ type: 'image', mimeType: image.mimeType, data: image.data }))];
     return this.request('session/prompt', { sessionId, prompt: blocks });
+  }
+
+  /** True when this runtime is a Cursor Agent, whose usage is only listed by Cursor some seconds after a turn. */
+  public get isCursor(): boolean { return this.kind === 'cursor'; }
+
+  /** Token usage of the session's model requests since `since` (epoch ms) not reported before; see acpUsage.ts. */
+  public turnUsage(sessionId: string, since: number): Promise<TurnUsage | undefined> {
+    return this.kind === 'cursor' ? cursorTurnUsage(sessionId, since) : unifyRuntimeTurnUsage(sessionId, since);
   }
 
   public cancel(sessionId: string): void {

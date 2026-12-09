@@ -1,6 +1,7 @@
 await import('./companion.test.mjs');
 await import('./review-hunks.test.mjs');
 await import('./sidebar-view.test.mjs');
+await import('./sidebar-delta-coalesce.test.mjs');
 await import('./activity-rail.test.mjs');
 await import('./accessibility.test.mjs');
 await import('./cursor-models.test.mjs');
@@ -42,6 +43,8 @@ await import('./provider-models.test.mjs');
 await import('./account-dedup.test.mjs');
 await import('./limits.test.mjs');
 await import('./image-gen.test.mjs');
+await import('./browser-tool.test.mjs');
+await import('./companion-browser.test.mjs');
 await import('./pi-ai.test.mjs');
 
 await import('./codex-usage.test.mjs');
@@ -90,3 +93,4 @@ await import('./stuck-commands.test.mjs');
 await import('./updater.test.mjs');
 await import('./edit-preview.test.mjs');
 await import('./reckless.test.mjs');
+await import('./tuning.test.mjs');

@@ -5,7 +5,7 @@
  *   chatTime(id)      "0:42" while running (elapsed), otherwise "4m", "1h", "Mon", "12 Mar"
  *   selectedProject() the project new chats from Home start in (renderer-local, persisted)
  */
-import { createRoot, createMemo, createSignal } from 'solid-js';
+import { createRoot, createMemo, createSignal, getOwner, onCleanup } from 'solid-js';
 import { readPersisted, writePersisted } from '../../persist';
 import type { SidebarProject, SidebarSession } from '../../protocol';
 import { isRunning, viewState } from '../../store';
@@ -59,8 +59,31 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Ticks every second so running rows count up. */
-const [now, setNow] = createSignal(Date.now());
-window.setInterval(() => setNow(Date.now()), 1000);
+const [clockNow, setNow] = createSignal(Date.now());
+const clockOwners = new WeakSet<object>();
+let clockListeners = 0;
+let clockTimer: number | undefined;
+
+function now(): number {
+  const owner = getOwner();
+  if (owner && !clockOwners.has(owner)) {
+    clockOwners.add(owner);
+    clockListeners += 1;
+    if (clockTimer === undefined) {
+      setNow(Date.now());
+      clockTimer = window.setInterval(() => setNow(Date.now()), 1000);
+    }
+    onCleanup(() => {
+      clockOwners.delete(owner);
+      clockListeners -= 1;
+      if (clockListeners === 0 && clockTimer !== undefined) {
+        window.clearInterval(clockTimer);
+        clockTimer = undefined;
+      }
+    });
+  }
+  return clockNow();
+}
 
 export function relativeAge(at: number | undefined, current = now()): string {
   if (!at) return '';

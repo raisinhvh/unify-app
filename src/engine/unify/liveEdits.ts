@@ -91,6 +91,18 @@ export class LiveEdits {
     return call.preview;
   }
 
+  /** Tracks a call and reads the files its whole input names, without building a preview (for replayed input). */
+  prime(id: string, name: string, input: Record<string, unknown>): void {
+    const call = this.calls.get(id) ?? { name, files: {}, nextRebuildAt: 0 };
+    this.calls.set(id, call);
+    call.name = name;
+    for (const target of editTargets(name, input)) {
+      if (!(target in call.files)) {
+        call.files[target] = this.readBefore(target);
+      }
+    }
+  }
+
   private rebuild(call: TrackedCall, streaming: boolean): void {
     const input = call.latestInput ?? {};
     call.builtInput = input;

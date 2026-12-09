@@ -4,6 +4,7 @@
  *
  *   <SubagentIndicator chatId={id} />     bot icon + count while any subagent of the chat runs (explorers excluded)
  *   <BackgroundIndicator chatId={id} />   terminal icon + running count while the chat has a background shell or task
+ *   <BrowserIndicator chatId={id} />      globe while the chat's built-in browser is open (tab count when over one)
  *
  * Closed: a compact line like ModelPicker's (icon, count, chevron), no words; hover title and aria-label say it in
  * full. Open: a Popover with the same anchor, placement and motion as the model menu, one row per item:
@@ -11,6 +12,7 @@
  *   subagent    loader, title, model, chevron; click opens its feed in the timeline (subagentView.ts)
  *   background  status glyph, kind icon, title (monospace for shell commands), elapsed time ticking every second,
  *               and Stop while the engine can stop it. Ended ones stay (dimmed) until the engine drops them.
+ *   browser     globe (loader while loading), page title, host; click expands the browser, Close shuts it
  *
  * Background subagents are listed with the subagents, not twice. Each line pops in and out with Presence; rows join,
  * leave and reorder through AnimatedList, and ended background rows dim on the Control spring.
@@ -22,6 +24,9 @@ import { AnimatedList, Presence, createSpring } from '../../motion';
 import type { SidebarBackgroundProcess, SidebarSubagent } from '../../protocol';
 import { backgroundProcesses, viewState } from '../../store';
 import { explorerProfile, openSubagent } from './subagentView';
+import type { BrowserState } from '@engine/browser/contract';
+import { GlobeGlyph } from './browser/BrowserCard';
+import { browserCommand, browserState, hostOf, requestBrowserOpen } from './browser/browserStore';
 import '../../components/modelPicker.css';
 import './activity-indicators.css';
 
@@ -46,7 +51,8 @@ function plural(count: number, word: string): string {
  */
 function ActivityIndicator(props: {
   visible: boolean;
-  icon: IconName;
+  /** An icon from the set, or a glyph of its own (the browser's globe). */
+  icon: IconName | (() => JSX.Element);
   count: number;
   title: string;
   listLabel: string;
@@ -73,7 +79,12 @@ function ActivityIndicator(props: {
           aria-expanded={open()}
           onClick={() => setOpen(!open())}
         >
-          <Icon name={props.icon} size={14} class="activity-indicator-icon" />
+          {(() => {
+            const icon = props.icon;
+            return typeof icon === 'function'
+              ? <span class="activity-indicator-icon activity-indicator-glyph">{icon()}</span>
+              : <Icon name={icon} size={14} class="activity-indicator-icon" />;
+          })()}
           <Show when={props.count > 0}>
             <span class="model-picker-name activity-indicator-count">{props.count}</span>
           </Show>
@@ -86,13 +97,13 @@ function ActivityIndicator(props: {
         placement="top-start"
         class="model-picker-popover activity-popover"
       >
-        {/* A row that navigates (a subagent) closes the popover; background rows stay open for Stop. */}
+        {/* A row that navigates (a subagent, the browser) closes the popover; background rows stay open for Stop. */}
         <div
           class="activity-list"
           role="group"
           aria-label={props.listLabel}
           onClick={event => {
-            if ((event.target as HTMLElement).closest('.activity-subagent-row')) setOpen(false);
+            if ((event.target as HTMLElement).closest('.activity-subagent-row, .activity-browser-open, .activity-browser-close')) setOpen(false);
           }}
         >
           {props.children}
@@ -135,6 +146,60 @@ export function SubagentIndicator(props: { chatId: string }): JSX.Element {
           </button>
         )}
       </AnimatedList>
+    </ActivityIndicator>
+  );
+}
+
+/**
+ * Globe while the chat's built-in browser is open (browserStore). One row: the page's title and host; clicking it
+ * expands the browser over the pane (the timeline mounts the card if needed), Close shuts the browser.
+ */
+export function BrowserIndicator(props: { chatId: string }): JSX.Element {
+  const state = () => browserState(props.chatId);
+  const open = () => !!state()?.open;
+  // Keeps the last page while the line pops away after the browser closes.
+  const shown = createMemo<BrowserState | undefined>(previous => (open() ? state() : previous));
+  const host = () => hostOf(shown()?.url);
+  const title = () => shown()?.title || host() || 'Browser';
+  const tabs = () => shown()?.tabCount ?? 1;
+
+  return (
+    <ActivityIndicator
+      visible={open()}
+      icon={() => <GlobeGlyph size={14} />}
+      count={tabs() > 1 ? tabs() : 0}
+      title={host() ? `Browser open on ${host()}` : 'Browser open'}
+      listLabel="Browser"
+    >
+      <div class="model-picker-row activity-row activity-browser-row">
+        <span class="activity-status">
+          <Show when={shown()?.loading} fallback={<GlobeGlyph size={12} />}>
+            <Loader id={actionLoader.other} size={12} />
+          </Show>
+        </span>
+        <button
+          type="button"
+          class="activity-browser-open"
+          title={shown()?.url}
+          onClick={() => {
+            openSubagent(props.chatId, '');
+            requestBrowserOpen(props.chatId);
+          }}
+        >
+          <span class="model-picker-row-label">{title()}</span>
+          <Show when={host() && host() !== title()}>
+            <span class="model-picker-row-hint">{host()}</span>
+          </Show>
+        </button>
+        <Button
+          variant="text"
+          class="activity-stop activity-browser-close"
+          aria-label="Close the browser"
+          onClick={() => browserCommand(props.chatId, { type: 'close' })}
+        >
+          Close
+        </Button>
+      </div>
     </ActivityIndicator>
   );
 }
@@ -232,11 +297,13 @@ export function ActivityPeek(props: { chatId: string }): JSX.Element {
     ).length;
   const background = () =>
     backgroundProcesses(props.chatId).filter(process => process.kind !== 'subagent' && process.state === 'running').length;
-  const busy = () => subagents() > 0 || background() > 0;
+  const browser = () => !!browserState(props.chatId)?.open;
+  const busy = () => subagents() > 0 || background() > 0 || browser();
   const label = () => {
     const parts: string[] = [];
     if (subagents()) parts.push(`${plural(subagents(), 'subagent')} running`);
     if (background()) parts.push(`${plural(background(), 'background task')} running`);
+    if (browser()) parts.push('browser open');
     return parts.join(', ') || 'Hover to reply';
   };
   return (
@@ -252,6 +319,11 @@ export function ActivityPeek(props: { chatId: string }): JSX.Element {
           <span class="activity-peek-item">
             <Icon name="terminal" size={12} />
             <span class="activity-indicator-count">{background()}</span>
+          </span>
+        </Show>
+        <Show when={browser()}>
+          <span class="activity-peek-item">
+            <GlobeGlyph size={12} />
           </span>
         </Show>
       </Show>

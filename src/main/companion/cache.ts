@@ -47,6 +47,7 @@ const chatTypes = new Set([
 	'mediaMessage',
 	'noteMessage',
 	'workflowEvent',
+	'tuningEvent',
 	'jobState',
 	'backgroundProcesses',
 	'chatDiffState',
@@ -83,6 +84,9 @@ export function allowedPost(value: unknown): value is SidebarWebviewMessage {
 	if ((message.type === 'sendPrompt' || message.type === 'cancel') && (typeof message.chatId !== 'string' || !message.chatId)) {
 		return false;
 	}
+	if (message.type === 'setUnifyFeature' && (message.id !== 'power.shutdownWhenIdle' || typeof message.value !== 'boolean')) {
+		return false;
+	}
 	return true;
 }
 
@@ -92,11 +96,19 @@ export class CompanionCache {
 	private readonly runs = new Map<string, SidebarHostMessage>();
 	private readonly queues = new Map<string, SidebarHostMessage>();
 	private readonly pending = new Map<string, SidebarHostMessage>();
+	/** Latest shutdown message while the one-shot shutdown is armed, so a phone that connects later sees it. */
+	private shutdown: SidebarHostMessage | undefined;
 
 	record(message: SidebarHostMessage): SidebarHostMessage | undefined {
 		const routed = message as SidebarHostMessage & { sessionId?: string; id?: string };
 		if ((snapshotTypes as readonly string[]).includes(message.type)) {
 			this.globals.set(message.type, message);
+		}
+		if (message.type === 'shutdownArmed' || message.type === 'shutdownCountdown' || message.type === 'shutdownWaiting') {
+			this.shutdown = message.type === 'shutdownArmed' && !message.armed ? undefined : message;
+		}
+		if (message.type === 'shutdownCancelled' || message.type === 'shutdownFailed') {
+			this.shutdown = undefined;
 		}
 		if (message.type === 'runState' && routed.sessionId) {
 			const previous = this.runs.get(routed.sessionId);
@@ -118,6 +130,7 @@ export class CompanionCache {
 
 	snapshot(): SidebarHostMessage[] {
 		const globals = snapshotTypes.map(type => this.globals.get(type)).filter((message): message is SidebarHostMessage => !!message);
-		return [...globals, ...this.runs.values(), ...this.queues.values(), ...this.pending.values()];
+		const shutdown = this.shutdown ? [this.shutdown] : [];
+		return [...globals, ...shutdown, ...this.runs.values(), ...this.queues.values(), ...this.pending.values()];
 	}
 }

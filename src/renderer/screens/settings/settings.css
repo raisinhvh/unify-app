@@ -690,6 +690,122 @@
   color: var(--text2);
 }
 
+/* Passwords (PasswordsPage.tsx) */
+.vault-explainer {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card, 10px);
+  background: var(--surface);
+  color: var(--text2);
+}
+
+.vault-explainer p {
+  margin: 0;
+  line-height: 18px;
+}
+
+.vault-explainer-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 18px;
+  color: var(--text2);
+}
+
+.vault-initial {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: calc(11px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* The 22px initial is wider than the 16px glyph column the rows were made for. */
+.setting-row-leading:has(.vault-initial) {
+  width: 22px;
+}
+
+.vault-entry-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-confirm-text {
+  margin-right: 6px;
+  color: var(--text2);
+  white-space: nowrap;
+}
+
+.vault-delete {
+  color: var(--del);
+}
+
+.vault-delete:hover:not(:disabled) {
+  color: var(--del);
+}
+
+/* Padding, not margin, so Collapse measures it. */
+.vault-form {
+  padding: 14px 0 16px;
+  border-bottom: var(--line-divider);
+}
+
+.vault-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+@media (max-width: 720px) {
+  .vault-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vault-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vault-form-label {
+  color: var(--text2);
+}
+
+.vault-password-field {
+  padding-right: 4px;
+}
+
+.vault-show {
+  flex: none;
+}
+
+.vault-form-error {
+  margin: 0;
+  padding-top: 12px;
+  color: var(--del);
+}
+
+.vault-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 /* Mobile companion (CompanionPage.tsx) */
 .companion-status {
   display: inline-flex;

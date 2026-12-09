@@ -6,6 +6,7 @@
  * In a plain browser (vite dev, screenshots) `installDevBridge` swaps in a mock fed from fixture JSON.
  */
 import type { CompanionPreloadApi } from '../main/companion/protocol';
+import type { UnifyBrowserApi, UnifyVaultApi } from '@engine/browser/contract';
 import type { SidebarHostMessage, SidebarWebviewMessage } from './protocol';
 
 export interface UnifyWindowControls {
@@ -174,6 +175,10 @@ export interface UnifyBridge {
   appInfo?: { version: string; dev: boolean };
   /** Integrated terminals (node-pty in the main process). Missing outside Electron. */
   terminal?: UnifyTerminalApi;
+  /** Built-in Chromium browser for the current chat. */
+  browser?: UnifyBrowserApi;
+  /** OS-encrypted logins managed exclusively by the user. */
+  vault?: UnifyVaultApi;
   /** Source Control (git in the main process). Missing outside Electron. */
   git?: UnifyGitApi;
   /** App updates. Missing outside Electron (the browser preview). */

@@ -12,6 +12,16 @@ if (!process.env.UNIFY_WORKFLOW_TEST_BUNDLE) {
 }
 const store = await import(pathToFileURL(bundle).href);
 
+test('workflow hash matches the legacy ordered byte stream', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'workflow-hash-'));
+  try {
+    await writeFile(join(folder, 'main.py'), 'print(42)\n');
+    await writeFile(join(folder, 'workflow.json'), '{"name":"fixture"}\n');
+    await writeFile(join(folder, 'README.md'), 'Ignored documentation');
+    assert.equal(await store.workflowHash(folder), 'eb7d33abbc2cf7b083630f6c1f6296a56c130bc8c302777bfa427bfd0abca195');
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
+
 test('workflow store lists, resolves, validates, hashes and persists', async () => {
   const base = await mkdtemp(join(tmpdir(), 'workflow-store-'));
   const previous = process.env.UNIFY_HOME;
@@ -38,21 +48,21 @@ test('workflow store lists, resolves, validates, hashes and persists', async () 
     } };
     assert.deepEqual(store.validateInputs(manifest, { count: '3', enabled: 'true', mode: 'fast', rate: '1.25' }).values, { count: 3, enabled: true, mode: 'fast', rate: 1.25 });
     assert.match(store.validateInputs(manifest, { surprise: 1, mode: 'wrong' }).error, /Unknown input.*Missing required input.*must be one of/);
-    const original = store.workflowHash(created.path);
+    const original = await store.workflowHash(created.path);
     await writeFile(join(created.path, 'README.md'), 'Edited docs');
-    assert.equal(store.workflowHash(created.path), original);
+    assert.equal(await store.workflowHash(created.path), original);
     await writeFile(join(created.path, 'main.py'), 'print("changed")');
-    const hash = store.workflowHash(created.path);
+    const hash = await store.workflowHash(created.path);
     assert.notEqual(hash, original);
-    assert.equal(store.isTrusted(hash), false);
-    store.trustWorkflow(hash, created.path);
-    assert.equal(store.isTrusted(hash), true);
+    assert.equal(await store.isTrusted(hash), false);
+    await store.trustWorkflow(hash, created.path);
+    assert.equal(await store.isTrusted(hash), true);
     const record = { runId: 'run-1', workflowId: created.id, state: 'running', startedAt: 1, startedBy: 'Main' };
-    store.appendRunRecord(record);
-    store.appendRunRecord({ ...record, state: 'done', endedAt: 2 });
-    store.appendRunRecord({ ...record, runId: 'run-2' });
+    await store.appendRunRecord(record);
+    await store.appendRunRecord({ ...record, state: 'done', endedAt: 2 });
+    await store.appendRunRecord({ ...record, runId: 'run-2' });
     await writeFile(join(base, 'home', 'workflow-runs', 'history.jsonl'), 'bad\n', { flag: 'a' });
-    assert.deepEqual(store.listRunRecords(created.id).map(item => [item.runId, item.state]), [['run-2', 'running'], ['run-1', 'done']]);
+    assert.deepEqual((await store.listRunRecords(created.id)).map(item => [item.runId, item.state]), [['run-2', 'running'], ['run-1', 'done']]);
     assert.throws(() => store.createWorkflow('project', ['art', 'blender'], 'render-scene', 'node', project), /already exists/);
     assert.throws(() => store.createWorkflow('global', [], 'Bad Name', 'node'), /kebab-case/);
   } finally {

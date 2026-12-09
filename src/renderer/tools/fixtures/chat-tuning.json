@@ -1,0 +1,61 @@
+{
+  "extends": "base",
+  "persisted": {
+    "panelOpen": false,
+    "layout": { "preset": "single", "cells": ["s-tune"], "splits": { "x": 0.5, "y": 0.5 }, "focused": 0 }
+  },
+  "messages": [
+    {
+      "type": "sessionState",
+      "activeSessionId": "s-tune",
+      "sessions": [
+        { "id": "s-tune", "name": "Tune the dash feel", "updatedAt": -1, "project": { "name": "Unify", "path": "C:/Users/User/Documents/Projects/Programs/Unify" } }
+      ]
+    },
+    {
+      "type": "timelineState",
+      "sessionId": "s-tune",
+      "timeline": [
+        { "id": "u1", "kind": "message", "role": "user", "text": "the dash feels floaty, give me knobs" },
+        { "id": "a1", "kind": "message", "role": "assistant", "text": "Here are the dash values, wired to Studio. Drag them while you play, then press **Keep**." },
+        {
+          "id": "tuning:tuning-dash",
+          "kind": "tuning",
+          "panel": {
+            "panelId": "tuning-dash",
+            "title": "Dash feel",
+            "description": "Changes apply to the running playtest through roblox_execute.",
+            "status": "live",
+            "createdAt": 0,
+            "apply": { "file": "C:/tmp/tuning-dash.json", "tool": "roblox_execute" },
+            "applyState": { "state": "idle", "appliedAt": 1 },
+            "controls": [
+              { "id": "speed", "label": "Dash speed", "type": "slider", "value": 64, "initial": 48, "min": 0, "max": 120, "step": 1, "unit": "studs/s", "group": "Movement" },
+              { "id": "duration", "label": "Duration", "type": "slider", "value": 0.18, "initial": 0.18, "min": 0.05, "max": 0.5, "step": 0.01, "unit": "s", "group": "Movement" },
+              { "id": "cooldown", "label": "Cooldown", "type": "number", "value": 1.5, "initial": 1.5, "min": 0, "max": 10, "step": 0.1, "unit": "s", "group": "Movement" },
+              { "id": "easing", "label": "Easing", "type": "dropdown", "value": "Quad", "initial": "Quad", "options": [{ "value": "Linear" }, { "value": "Quad" }, { "value": "Back" }], "group": "Movement" },
+              { "id": "trail", "label": "Trail", "type": "checkbox", "value": true, "initial": true, "group": "Effects" },
+              { "id": "trailColor", "label": "Trail colour", "type": "color", "value": "#ff8800", "initial": "#ff8800", "group": "Effects" },
+              { "id": "sound", "label": "Sound id", "type": "text", "value": "rbxassetid://12345", "initial": "rbxassetid://12345", "group": "Effects" }
+            ]
+          }
+        },
+        {
+          "id": "tuning:tuning-cam",
+          "kind": "tuning",
+          "panel": {
+            "panelId": "tuning-cam",
+            "title": "Camera shake",
+            "status": "kept",
+            "createdAt": 0,
+            "apply": { "file": "C:/tmp/tuning-cam.json" },
+            "controls": [
+              { "id": "amount", "label": "Amount", "type": "slider", "value": 0.4, "initial": 0.6, "min": 0, "max": 1, "step": 0.05 },
+              { "id": "enabled", "label": "Enabled", "type": "checkbox", "value": true, "initial": true }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

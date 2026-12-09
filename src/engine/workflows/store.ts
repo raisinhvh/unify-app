@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
+import * as io from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { globalMemoryFolder } from '../runtime/memory';
 import { unifyHome } from '../unify/settings';
@@ -130,75 +131,91 @@ export function validateInputs(manifest: WorkflowManifest, inputs: Record<string
  * agent must not be able to change it under a trusted hash. Symlinks hash their target path and,
  * for files, their content. A folder too large to hash fully gets a one-off hash that is never trusted.
  */
-export function workflowHash(folder: string): string {
+export async function workflowHash(folder: string): Promise<string> {
   const files: string[] = [];
   const links: string[] = [];
-  const walk = (directory: string): void => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+  const walk = async (directory: string): Promise<void> => {
+    for (const entry of await io.readdir(directory, { withFileTypes: true })) {
       if (entry.name === '.git') continue;
       const full = join(directory, entry.name);
       if (entry.isSymbolicLink()) links.push(full);
-      else if (entry.isDirectory()) walk(full);
+      else if (entry.isDirectory()) await walk(full);
       else if (entry.isFile() && !(directory === folder && entry.name === 'README.md')) files.push(full);
     }
   };
-  walk(folder);
+  await walk(folder);
   const byPath = (a: string, b: string): number => posix(relative(folder, a)).localeCompare(posix(relative(folder, b)));
   files.sort(byPath);
   links.sort(byPath);
   const hash = createHash('sha256');
   let count = 0;
   let bytes = 0;
+  // Prefetch at most eight files while updating the digest strictly in path order.
+  const pending = new Map<number, Promise<{ size: number; content: Buffer }>>();
+  const load = (index: number): void => {
+    pending.set(index, (async () => ({ size: (await io.stat(files[index])).size, content: await io.readFile(files[index]) }))());
+  };
+  for (let index = 0; index < Math.min(8, files.length); index++) load(index);
   for (const file of files) {
-    if (count >= 5000 || bytes + fs.statSync(file).size > 200 * 1024 * 1024) return `untrusted-${randomUUID()}`;
-    const content = fs.readFileSync(file);
+    const { size, content } = await pending.get(count)!;
+    pending.delete(count);
+    if (count + 8 < files.length) load(count + 8);
+    if (count >= 5000 || bytes + size > 200 * 1024 * 1024) {
+      await Promise.allSettled(pending.values());
+      return `untrusted-${randomUUID()}`;
+    }
     hash.update(posix(relative(folder, file))).update('\0').update(content);
     count++;
     bytes += content.length;
   }
   for (const link of links) {
-    hash.update('\0LINK').update(posix(relative(folder, link))).update('\0').update(fs.readlinkSync(link));
-    try { if (fs.statSync(link).isFile()) hash.update(fs.readFileSync(link)); } catch { hash.update('\0BROKEN'); }
+    hash.update('\0LINK').update(posix(relative(folder, link))).update('\0').update(await io.readlink(link));
+    try { if ((await io.stat(link)).isFile()) hash.update(await io.readFile(link)); } catch { hash.update('\0BROKEN'); }
   }
   return hash.digest('hex');
 }
 
 const trustFile = (): string => join(unifyHome(), 'workflow-trust.json');
-function trusted(): { trusted: { hash: string; path: string; trustedAt: number }[] } {
-  try {
-    const data = JSON.parse(fs.readFileSync(trustFile(), 'utf8'));
+function trusted(): Promise<{ trusted: { hash: string; path: string; trustedAt: number }[] }> {
+  return io.readFile(trustFile(), 'utf8').then(text => {
+    const data = JSON.parse(text);
     return { trusted: Array.isArray(data.trusted) ? data.trusted : [] };
-  } catch { return { trusted: [] }; }
+  }).catch(() => ({ trusted: [] }));
 }
 /** Whether a hash was explicitly approved. */
-export function isTrusted(hash: string): boolean { return trusted().trusted.some(item => item.hash === hash); }
-/** Atomically persist trust for a workflow hash. */
-export function trustWorkflow(hash: string, folder: string): void {
-  const data = trusted();
-  if (data.trusted.some(item => item.hash === hash)) return;
-  data.trusted.push({ hash, path: folder, trustedAt: Date.now() });
-  fs.mkdirSync(unifyHome(), { recursive: true });
-  const temporary = `${trustFile()}.${randomUUID()}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(data, null, 2));
-  fs.renameSync(temporary, trustFile());
+export async function isTrusted(hash: string): Promise<boolean> { return (await trusted()).trusted.some(item => item.hash === hash); }
+let trustWrite: Promise<void> = Promise.resolve();
+/** Atomically persist trust for a workflow hash. Serialize concurrent approvals to avoid losing updates. */
+export function trustWorkflow(hash: string, folder: string): Promise<void> {
+  const write = trustWrite.then(async () => {
+    const data = await trusted();
+    if (data.trusted.some(item => item.hash === hash)) return;
+    data.trusted.push({ hash, path: folder, trustedAt: Date.now() });
+    await io.mkdir(unifyHome(), { recursive: true });
+    const temporary = `${trustFile()}.${randomUUID()}.tmp`;
+    await io.writeFile(temporary, JSON.stringify(data, null, 2));
+    await io.rename(temporary, trustFile());
+  });
+  trustWrite = write.catch(() => {});
+  return write;
 }
 /** Create the output folder for a run. */
-export function newRunDir(runId: string): string {
+export async function newRunDir(runId: string): Promise<string> {
   if (!/^[a-zA-Z0-9_-]+$/.test(runId)) throw new Error('Invalid run id.');
   const directory = join(unifyHome(), 'workflow-runs', runId);
-  fs.mkdirSync(directory, { recursive: true });
+  await io.mkdir(directory, { recursive: true });
   return directory;
 }
 const historyFile = (): string => join(unifyHome(), 'workflow-runs', 'history.jsonl');
 /** Append one run status snapshot. */
-export function appendRunRecord(record: WorkflowRunRecord): void {
-  fs.mkdirSync(dirname(historyFile()), { recursive: true });
-  fs.appendFileSync(historyFile(), `${JSON.stringify(record)}\n`);
+export async function appendRunRecord(record: WorkflowRunRecord): Promise<void> {
+  await io.mkdir(dirname(historyFile()), { recursive: true });
+  await io.appendFile(historyFile(), `${JSON.stringify(record)}\n`);
 }
 /** Read the latest status for each run, newest first. */
-export function listRunRecords(workflowId?: string, limit = 100): WorkflowRunRecord[] {
+export async function listRunRecords(workflowId?: string, limit = 100): Promise<WorkflowRunRecord[]> {
   let lines: string[];
-  try { lines = fs.readFileSync(historyFile(), 'utf8').split(/\r?\n/); } catch { return []; }
+  try { lines = (await io.readFile(historyFile(), 'utf8')).split(/\r?\n/); } catch { return []; }
   const seen = new Set<string>();
   const result: WorkflowRunRecord[] = [];
   for (let index = lines.length - 1; index >= 0 && result.length < limit; index--) {

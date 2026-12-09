@@ -58,6 +58,10 @@ import * as smartAuto from './host/smartAuto';
 import * as sidebarMessages from './host/sidebarMessages';
 import * as local from './host/local';
 import * as workflows from './host/workflows';
+import * as browser from './host/browser';
+import * as tuning from './host/tuning';
+import type { TuningPanel } from './sidebar/view';
+import type { LatestWinsApplier } from './unify/tuning';
 import { LocalInferenceManager } from './local/manager';
 import { postToRenderer } from '../shim/vscode/host';
 
@@ -87,6 +91,7 @@ class ExtensionHost implements vscode.Disposable {
   /** Bumped by every voice start and stop, so a start that finishes downloading late knows it was cancelled. */
   voiceSession = 0;
   readonly chats = new Map<string, Chat>();
+  readonly tuningPanels = new Map<string, { chatId: string; panel: TuningPanel; applier?: LatestWinsApplier<Record<string, string | number | boolean>>; timer?: ReturnType<typeof setTimeout> }>();
   readonly chatLoads = new Map<string, Promise<Chat>>();
   readonly promptStarts = new Map<string, Promise<void>>();
   /** Turns started by other agents' messages since the chat's last user message, per chat id. */
@@ -112,6 +117,8 @@ class ExtensionHost implements vscode.Disposable {
   readonly timelines: Record<string, SavedTimeline>;
   /** Per-chat timeline and transcript files; only chats that changed are written. */
   readonly chatStore: ChatStore;
+  /** History migration and bounded disk reads finish before restoring sessions or handling sidebar messages. */
+  readonly chatsLoaded: Promise<void>;
   cursorModels: ModelEntry[];
   cursorAccount: CursorAccountState = { connected: false, label: 'Not connected' };
   fileSummaries?: FileSummaries;
@@ -134,7 +141,7 @@ class ExtensionHost implements vscode.Disposable {
   /** Images a background subagent sent its parent; they ride the parent's next tool result. */
   readonly pendingParentMedia = new Map<string, { item: MediaItem; shownBy: string; run?: ChildRun }[]>();
   readonly disposables: vscode.Disposable[] = [];
-  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; timer: NodeJS.Timeout; project?: string; prefix?: string; onAlways?: () => void }>();
+  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; timer: NodeJS.Timeout; project?: string; prefix?: string; onAlways?: () => void | Promise<void> }>();
   readonly pendingQuestions = new Map<string, { sessionId: string; resolve: (answers: string[] | null) => void; timer: NodeJS.Timeout }>();
   knowledgeTimer: ReturnType<typeof setTimeout> | undefined;
   /** When each account last reported a usage limit, so later runs try it last. */
@@ -160,20 +167,25 @@ class ExtensionHost implements vscode.Disposable {
       timeline: id => this.timelines[id],
       transcript: id => this.transcripts.get(id),
     });
-    // Older versions kept every chat in two workspaceState keys; move them to per-chat files once.
-    void this.chatStore.migrateLegacy(context.workspaceState, { timelines: TIMELINES_KEY, transcripts: TRANSCRIPTS_KEY })
-      .catch(error => this.output.appendLine(`Chat history migration failed: ${String(error)}`));
-    const savedChats = this.chatStore.loadAll();
-    this.timelines = savedChats.timelines;
-    for (const [id, items] of savedChats.transcripts) this.transcripts.set(id, items);
-    for (const saved of Object.values(this.timelines)) for (const item of saved.timeline) {
-      if (item.kind === 'question' && item.status === 'pending') item.status = 'skipped';
-      if (item.kind === 'workflow' && item.run.state === 'running') {
-        item.run.state = 'cancelled';
-        item.run.endedAt = Date.now();
-        item.run.summary = 'Unify closed during the run';
+    this.timelines = {};
+    // Migration must complete before reads: memento keys stay intact until their files are durable.
+    this.chatsLoaded = (async () => {
+      await this.chatStore.migrateLegacy(context.workspaceState, { timelines: TIMELINES_KEY, transcripts: TRANSCRIPTS_KEY });
+      const savedChats = await this.chatStore.loadAll();
+      for (const [id, saved] of Object.entries(savedChats.timelines)) {
+        if (this.timelines[id]) continue;
+        this.timelines[id] = saved;
+        for (const item of saved.timeline) {
+          if (item.kind === 'question' && item.status === 'pending') item.status = 'skipped';
+          if (item.kind === 'workflow' && item.run.state === 'running') {
+            item.run.state = 'cancelled';
+            item.run.endedAt = Date.now();
+            item.run.summary = 'Unify closed during the run';
+          }
+        }
       }
-    }
+      for (const [id, items] of savedChats.transcripts) if (!this.transcripts.has(id)) this.transcripts.set(id, items);
+    })().catch(error => this.output.appendLine(`Chat history loading failed: ${String(error)}`));
     this.toolpacks = new ToolpackRegistry({
       dir: join(context.globalStorageUri.fsPath, 'toolpacks'),
       workerPath: join(context.extensionPath, 'dist', 'toolpack-worker.js'),
@@ -185,11 +197,11 @@ class ExtensionHost implements vscode.Disposable {
           .catch(error => this.output.appendLine(`Uninstall script for ${folder} failed: ${error instanceof Error ? error.message : String(error)}`));
       },
     });
-    this.sidebar = new UnifySidebarProvider(context.extensionUri, message => this.onSidebarMessage(message), (id, timeline, subagents) => {
+    this.sidebar = new UnifySidebarProvider(context.extensionUri, async message => { await this.chatsLoaded; return this.onSidebarMessage(message); }, (id, timeline, subagents, turnEnded) => {
       if (this.deletedSessions.has(id)) return;
       this.timelines[id] = { timeline, subagents };
       // Streaming changes the timeline constantly: only this chat's file is written, debounced; dispose and shutdown flush the rest.
-      this.chatStore.schedule(id, ['timeline']);
+      this.chatStore.schedule(id, ['timeline'], { full: turnEnded });
     }, vscode.Uri.joinPath(context.globalStorageUri, 'media'));
     this.sync = new ConfigSync(context, {
       roots: () => ({ ...this.instructionRoots(), memory: this.memorySettings().global }),
@@ -258,6 +270,7 @@ class ExtensionHost implements vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument(document => this.adoptSave(document)),
     );
     this.registerCommands();
+    this.watchBrowser();
     this.delegateHost.start({
       describe: () => this.subagentInfos(),
       tools: owner => this.bridgeTools(owner),
@@ -284,8 +297,7 @@ class ExtensionHost implements vscode.Disposable {
     this.refreshCustomize();
     this.postUnifyFeatures();
     this.refreshModels();
-    this.refreshSessions();
-    this.resumeLastChat();
+    void this.chatsLoaded.then(() => { this.refreshSessions(); this.resumeLastChat(); });
     void this.refreshAccount();
     void this.refreshAccounts();
     // Startup sweep: files whose chats were deleted while the app was closed leave the index for good.
@@ -334,12 +346,18 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning);
+// Keep browser teardown alongside session deletion without changing the session storage module.
+const deleteSessionWithoutBrowser = sessions.deleteSession;
+ExtensionHost.prototype.deleteSession = async function (id: string): Promise<void> {
+  await deleteSessionWithoutBrowser.call(this, id);
+  await this.closeChatBrowser(id);
+};
 
 let host: ExtensionHost | undefined;
 

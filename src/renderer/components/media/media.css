@@ -109,6 +109,8 @@
   position: fixed;
   inset: 0;
   z-index: 70;
+  /* Pinch and pan are handled by the viewer, not the page. */
+  touch-action: none;
 }
 
 .media-viewer-scrim {
@@ -128,6 +130,20 @@
   transform-origin: top left;
   will-change: transform, opacity;
   cursor: zoom-out;
+}
+
+/* Zoomed: the image may grow past its fitted box. */
+.media-viewer-image.zoomed {
+  overflow: visible;
+  background: transparent;
+  cursor: grab;
+}
+
+.media-viewer-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: center;
+  will-change: transform;
 }
 
 .media-viewer-image img {

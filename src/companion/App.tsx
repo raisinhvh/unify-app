@@ -13,6 +13,7 @@ import { createEffect, createSignal, For, Show, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { Icon, TooltipHost, type IconName } from '../renderer/components';
 import { ImageContextMenuHost } from '../renderer/components/media';
+import { ShutdownOverlay } from '../renderer/components/ShutdownOverlay';
 import { setAppReducedMotion } from '../renderer/motion';
 import { connectStore, setChatVisibilityCheck, viewState } from '../renderer/store';
 import { installTheme } from '../renderer/theme';
@@ -106,6 +107,7 @@ function Shell(): JSX.Element {
       </PushPage>
       <ChatActions />
       <NewChatSheet />
+      <ShutdownOverlay />
     </div>
   );
 }

@@ -8,6 +8,9 @@
  * retargeted from where it is. Reduced motion: the image and scrim crossfade, nothing travels.
  *
  * Images without a thumbnail on screen (the "+K" ones of a strip) open and close with a soft scale and fade.
+ *
+ * Zoom: pinch (touch, or a trackpad's ctrl+wheel) zooms around the fingers up to 5x; one finger pans while zoomed.
+ * Letting go below 1x or past the edges springs back. While zoomed a tap zooms back out instead of closing.
  */
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
@@ -101,6 +104,25 @@ const topMargin = 40;
 const bottomMargin = 64;
 
 let nextLayerId = 1;
+
+/** Zoom limits: below 1x only while pinching (it springs back), never past maxZoom. */
+const maxZoom = 5;
+const minPinchZoom = 0.6;
+/** A pointer that travels less than this (px) is a tap. */
+const tapSlop = 8;
+
+interface ZoomState {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+interface Pointer {
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+}
 
 function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX.Element {
   let overlay!: HTMLDivElement;
@@ -235,10 +257,202 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
     setLayers(layers().filter(layer => layer.id !== id));
   };
 
+  /* Zoom and pan of the active image (a transform on its inner wrapper, so the open/close FLIP is untouched). */
+
+  let zoom: ZoomState = { scale: 1, x: 0, y: 0 };
+  let settleFrom: ZoomState = zoom;
+  let settleTo: ZoomState = zoom;
+  const settle = new Spring(1, 'sheet', 1);
+  const pointers = new Map<number, Pointer>();
+  let pinchStart: { distance: number; zoom: ZoomState; anchorX: number; anchorY: number } | undefined;
+  let panStart: { x: number; y: number; zoom: ZoomState } | undefined;
+  /** The current gesture moved or pinched, so its click must not close the viewer. */
+  let gestured = false;
+
+  const zoomTarget = () => states.get(activeLayerId)?.element.querySelector<HTMLDivElement>('.media-viewer-zoom');
+
+  const applyZoom = (next: ZoomState) => {
+    zoom = next;
+    const target = zoomTarget();
+    const layer = states.get(activeLayerId)?.element;
+    if (!target || !layer) {
+      return;
+    }
+    const identity = Math.abs(next.scale - 1) < 0.001 && Math.abs(next.x) < 0.5 && Math.abs(next.y) < 0.5;
+    target.style.transform = identity ? '' : `translate(${next.x}px, ${next.y}px) scale(${next.scale})`;
+    layer.classList.toggle('zoomed', !identity);
+  };
+
+  settle.onChange(value => {
+    applyZoom({
+      scale: settleFrom.scale + (settleTo.scale - settleFrom.scale) * value,
+      x: settleFrom.x + (settleTo.x - settleFrom.x) * value,
+      y: settleFrom.y + (settleTo.y - settleFrom.y) * value,
+    });
+  });
+
+  /** The nearest allowed state: 1x..maxZoom, and the image never pulled further than its own edges. */
+  const clampZoom = (next: ZoomState): ZoomState => {
+    const fit = states.get(activeLayerId)?.fit;
+    const scale = Math.max(1, Math.min(maxZoom, next.scale));
+    if (!fit) {
+      return { scale, x: 0, y: 0 };
+    }
+    // Pan until an edge of the zoomed image meets the screen's edge; a side smaller than the screen stays centred.
+    const boundX = Math.max(0, (fit.width * scale - window.innerWidth) / 2);
+    const boundY = Math.max(0, (fit.height * scale - window.innerHeight) / 2);
+    return {
+      scale,
+      x: Math.max(-boundX, Math.min(boundX, next.x)),
+      y: Math.max(-boundY, Math.min(boundY, next.y)),
+    };
+  };
+
+  const springZoomTo = (next: ZoomState) => {
+    settleFrom = zoom;
+    settleTo = next;
+    if (prefersReducedMotion()) {
+      settle.jump(1);
+      applyZoom(next);
+      return;
+    }
+    settle.jump(0);
+    settle.set(1, 'sheet');
+  };
+
+  const resetZoomNow = () => {
+    settle.stop();
+    pointers.clear();
+    pinchStart = undefined;
+    panStart = undefined;
+    applyZoom({ scale: 1, x: 0, y: 0 });
+  };
+
+  /** Keeps the image point under screen point (px, py) there while the scale changes. Points are from the fit's centre. */
+  const zoomAround = (base: ZoomState, scale: number, anchorX: number, anchorY: number, toX: number, toY: number): ZoomState => {
+    const imageX = (anchorX - base.x) / base.scale;
+    const imageY = (anchorY - base.y) / base.scale;
+    return { scale, x: toX - imageX * scale, y: toY - imageY * scale };
+  };
+
+  const fromCentre = (clientX: number, clientY: number) => {
+    const fit = states.get(activeLayerId)?.fit;
+    if (!fit) {
+      return { x: 0, y: 0 };
+    }
+    return { x: clientX - (fit.left + fit.width / 2), y: clientY - (fit.top + fit.height / 2) };
+  };
+
+  const beginGesture = () => {
+    settle.stop();
+    const list = [...pointers.values()];
+    pinchStart = undefined;
+    panStart = undefined;
+    if (list.length >= 2) {
+      const [first, second] = list;
+      const mid = fromCentre((first.x + second.x) / 2, (first.y + second.y) / 2);
+      pinchStart = {
+        distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+        zoom,
+        anchorX: mid.x,
+        anchorY: mid.y,
+      };
+    } else if (list.length === 1 && zoom.scale > 1.001) {
+      panStart = { x: list[0].x, y: list[0].y, zoom };
+    }
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    if (closing() || (event.pointerType === 'mouse' && event.button !== 0)) {
+      return;
+    }
+    if (pointers.size === 0) {
+      gestured = false;
+    }
+    pointers.set(event.pointerId, { startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY });
+    beginGesture();
+    try {
+      overlay.setPointerCapture(event.pointerId);
+    } catch {
+      // Not an active pointer (synthetic events); touch is captured implicitly anyway.
+    }
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer || closing()) {
+      return;
+    }
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    if (Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) > tapSlop) {
+      gestured = true;
+    }
+    if (pinchStart) {
+      gestured = true;
+      const [first, second] = [...pointers.values()];
+      const distance = Math.hypot(second.x - first.x, second.y - first.y);
+      const scale = Math.max(minPinchZoom, Math.min(maxZoom * 1.15, pinchStart.zoom.scale * (distance / pinchStart.distance)));
+      const mid = fromCentre((first.x + second.x) / 2, (first.y + second.y) / 2);
+      applyZoom(zoomAround(pinchStart.zoom, scale, pinchStart.anchorX, pinchStart.anchorY, mid.x, mid.y));
+    } else if (panStart) {
+      applyZoom({ scale: panStart.zoom.scale, x: panStart.zoom.x + pointer.x - panStart.x, y: panStart.zoom.y + pointer.y - panStart.y });
+    }
+  };
+
+  const onPointerEnd = (event: PointerEvent) => {
+    if (!pointers.delete(event.pointerId)) {
+      return;
+    }
+    if (pointers.size) {
+      beginGesture();
+      return;
+    }
+    pinchStart = undefined;
+    panStart = undefined;
+    const clamped = clampZoom(zoom);
+    if (clamped.scale !== zoom.scale || clamped.x !== zoom.x || clamped.y !== zoom.y) {
+      springZoomTo(clamped);
+    }
+  };
+
+  const onClick = () => {
+    if (gestured) {
+      gestured = false;
+      return;
+    }
+    if (zoom.scale > 1.001) {
+      springZoomTo({ scale: 1, x: 0, y: 0 });
+      return;
+    }
+    close();
+  };
+
+  const onDoubleClick = (event: MouseEvent) => {
+    // Desktop: the first click of a double-click has already closed at 1x; this only zooms back out.
+    if (zoom.scale > 1.001) {
+      event.preventDefault();
+      springZoomTo({ scale: 1, x: 0, y: 0 });
+    }
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    // Trackpad pinch arrives as ctrl+wheel; a plain wheel keeps its old meaning (nothing).
+    if (!event.ctrlKey || closing()) {
+      return;
+    }
+    event.preventDefault();
+    settle.stop();
+    const point = fromCentre(event.clientX, event.clientY);
+    const scale = Math.max(1, Math.min(maxZoom, zoom.scale * Math.exp(-event.deltaY * 0.01)));
+    applyZoom(clampZoom(zoomAround(zoom, scale, point.x, point.y, point.x, point.y)));
+  };
+
   const step = (delta: number) => {
     if (closing()) {
       return;
     }
+    resetZoomNow();
     const next = Math.max(0, Math.min(items.length - 1, index() + delta));
     if (next === index()) {
       return;
@@ -258,6 +472,10 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
     }
     setClosing(true);
     overlay.style.pointerEvents = 'none';
+    pointers.clear();
+    if (zoom.scale !== 1 || zoom.x !== 0 || zoom.y !== 0) {
+      springZoomTo({ scale: 1, x: 0, y: 0 });
+    }
     const state = states.get(activeLayerId);
     if (state) {
       // At rest (amount 1) the offset has no effect, so re-aiming at the current thumbnail never jumps.
@@ -324,6 +542,7 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
     progress.stop();
+    settle.stop();
     for (const state of states.values()) {
       state.fade.stop();
     }
@@ -363,8 +582,41 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
       aria-modal="true"
       aria-label={current().name}
       tabindex="-1"
-      ref={overlay}
-      onClick={close}
+      ref={element => {
+        overlay = element;
+        element.addEventListener('wheel', onWheel, { passive: false });
+        // iOS Safari ignores touch-action for pinches: it starts its own page zoom and cancels our pointers.
+        // Blocking the native touch moves and gesture events keeps the pointer stream ours. Taps still click.
+        const blockNative = (event: Event) => {
+          if (event.cancelable) {
+            event.preventDefault();
+          }
+        };
+        const blockMultiTouchStart = (event: TouchEvent) => {
+          if (event.touches.length > 1 && event.cancelable) {
+            event.preventDefault();
+          }
+        };
+        element.addEventListener('touchstart', blockMultiTouchStart, { passive: false });
+        element.addEventListener('touchmove', blockNative, { passive: false });
+        for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+          element.addEventListener(type, blockNative, { passive: false });
+        }
+        onCleanup(() => {
+          element.removeEventListener('wheel', onWheel);
+          element.removeEventListener('touchstart', blockMultiTouchStart);
+          element.removeEventListener('touchmove', blockNative);
+          for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+            element.removeEventListener(type, blockNative);
+          }
+        });
+      }}
+      onClick={onClick}
+      onDblClick={onDoubleClick}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
     >
       <div
         class="media-viewer-scrim"
@@ -378,29 +630,31 @@ function Viewer(props: { request: MediaViewerRequest; onGone: () => void }): JSX
               class="media-viewer-image"
               ref={element => registerLayer(layer, element)}
             >
-              <img
-                src={thumbSource(media)}
-                alt=""
-                draggable={false}
-              />
-              <img
-                class="media-viewer-full"
-                src={media.file}
-                alt={media.name}
-                draggable={false}
-                onLoad={event => {
-                  const state = states.get(layer.id);
-                  if (!state || closing()) {
-                    return;
-                  }
-                  const fit = fitFor(layer.index, event.currentTarget);
-                  if (fit.width !== state.fit.width || fit.height !== state.fit.height) {
-                    state.fit = fit;
-                    placeLayer(state);
-                    paintLayer(state);
-                  }
-                }}
-              />
+              <div class="media-viewer-zoom">
+                <img
+                  src={thumbSource(media)}
+                  alt=""
+                  draggable={false}
+                />
+                <img
+                  class="media-viewer-full"
+                  src={media.file}
+                  alt={media.name}
+                  draggable={false}
+                  onLoad={event => {
+                    const state = states.get(layer.id);
+                    if (!state || closing()) {
+                      return;
+                    }
+                    const fit = fitFor(layer.index, event.currentTarget);
+                    if (fit.width !== state.fit.width || fit.height !== state.fit.height) {
+                      state.fit = fit;
+                      placeLayer(state);
+                      paintLayer(state);
+                    }
+                  }}
+                />
+              </div>
             </div>
           );
         }}

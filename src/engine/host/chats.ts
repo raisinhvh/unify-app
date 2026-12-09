@@ -16,7 +16,7 @@ import { CodexCliRuntime } from '../runtime/codexCli';
 import { MirrorChange, WorkspaceMirror } from '../runtime/shadow';
 import { partsDir } from '../runtime/transcriptParts';
 import { handoffSummaryPrompt, KEEP_WITH_TOOL } from '../runtime/handoff';
-import { SidebarNameModel, SidebarProject } from '../sidebar/view';
+import { SidebarNameModel, SidebarProject, SidebarTimelineItem } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import { SMART_AUTO } from '../runtime/smartAuto';
@@ -254,7 +254,8 @@ export async function prepareChat(this: ExtensionHost, record: SessionRecord): P
     if (!record.noFolder) record.rootPath = root.uri.fsPath;
   }
   const chat = this.addChat(record, mirror, holder.review, ownerId, slot);
-  if (needsHandoff) chat.handoffPending = true;
+  // A fresh chat that already has a transcript (a fork) starts its new backend session from a handoff of it.
+  if (needsHandoff || (fresh && this.transcripts.get(record.id)?.length)) chat.handoffPending = true;
   await this.saveSession(record, false);
   this.trimChats();
   return chat;
@@ -422,6 +423,51 @@ export async function editMessage(this: ExtensionHost, sessionId: string, entryI
   await this.saveSession(chat.record);
   await this.saveTranscripts([sessionId]);
   await this.sendPrompt(text);
+}
+
+/**
+ * Copies a chat up to the end of one user message's turn into a new chat and opens it. The source chat is not
+ * touched, so a running turn keeps going. The fork starts its backend session from a handoff of the copied
+ * transcript (see prepareChat) and gets its own fresh working copy.
+ */
+export async function forkChat(this: ExtensionHost, sessionId: string, entryId: string): Promise<void> {
+  const sourceChat = this.chats.get(sessionId);
+  const source = sourceChat?.record ?? this.sessions().find(item => item.id === sessionId);
+  if (!source) throw new Error('This chat is no longer available.');
+  const isUser = (entry: SidebarTimelineItem): boolean => entry.kind === 'message' && entry.role === 'user';
+  const timeline = this.sidebar.timeline(sessionId);
+  const index = timeline.findIndex(entry => entry.id === entryId && isUser(entry));
+  if (index < 0) throw new Error('This message is no longer available.');
+  // The fork keeps the clicked message's whole turn: everything up to the next user message.
+  const next = timeline.findIndex((entry, at) => at > index && isUser(entry));
+  const retained = next < 0 ? timeline.slice() : timeline.slice(0, next);
+  const userCount = retained.filter(isUser).length;
+  const history = this.transcripts.get(sessionId) || [];
+  let users = 0;
+  const cut = history.findIndex(item => item.role === 'user' && !item.internal && users++ === userCount);
+  const transcript: TranscriptItem[] = history.length
+    ? (cut >= 0 ? history.slice(0, cut) : history.slice())
+    : retained.flatMap(entry => entry.kind === 'message' ? [{ role: entry.role, text: entry.text }] : []);
+  // A turn still running has not written its reply to the transcript yet; carry what it has said so far.
+  if (next < 0 && sourceChat?.running && sourceChat.turnReply.trim()) transcript.push({ role: 'assistant', text: sourceChat.turnReply });
+  const record: SessionRecord = {
+    id: randomUUID(), mirrorId: randomUUID(), pendingMirror: true, name: `${source.name} (fork)`, renamed: true,
+    project: source.project, direct: source.direct,
+    ...(source.noFolder ? { noFolder: true } : {}),
+    modelName: source.modelName, provider: source.provider, backend: source.backend,
+    codexRuntime: source.codexRuntime, effort: source.effort, accountId: source.accountId, updatedAt: Date.now(),
+    ...(source.icon ? { icon: source.icon } : {}),
+    ...(source.smartAuto ? { smartAuto: true } : {}),
+    ...(source.toolpacks?.length ? { toolpacks: [...source.toolpacks] } : {}),
+  };
+  this.transcripts.set(record.id, transcript);
+  await this.saveSession(record);
+  const agents = this.sidebar.subagents(sessionId);
+  const retainedAgents = Object.fromEntries(retained.flatMap(entry => entry.kind === 'subagent' && agents[entry.agentId] ? [[entry.agentId, agents[entry.agentId]]] : []));
+  const note: SidebarTimelineItem = { id: `fork:${Date.now()}`, kind: 'note', icon: 'call_split', text: `Forked from ${source.name}` };
+  this.sidebar.postMessage({ type: 'timelineState', sessionId: record.id, timeline: [...retained, note], subagents: retainedAgents });
+  await this.saveTranscripts([record.id]);
+  await this.continueChat(record.id);
 }
 
 /** Replaces a chat's first-message title with one from the configured name model. Failures keep the provisional title. */

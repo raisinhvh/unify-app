@@ -8,6 +8,7 @@ import { ModelEntry } from '../accounts';
 import { DelegateAgentInfo, DelegateResult } from '../delegate/host';
 import { registerSubagentAgent, setSubagentState, takeUserMessages, unregisterSubagentAgent } from '../delegate/messaging';
 import { SEND_MEDIA } from '../runtime/media';
+import { BROWSER_TOOL } from '../browser/contract';
 import { GENERATE_IMAGE } from '../runtime/imageGen';
 import { withExplorer, explorerPromptNote, formatExplorerRanges, parseExplorerRanges } from '../runtime/explorer';
 import { AfterTurn, CANCEL_SUBAGENT, delegationInstructions, messageByNameHint, TOOLPACK_SCOPE, WAIT_SUBAGENTS } from '../runtime/delegation';
@@ -19,6 +20,7 @@ import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
 import { parseCheckpoint } from '../runtime/checkpoint';
 import { displayTool, internalToolOf } from '../runtime/toolDisplay';
 import { LiveEdits } from '../unify/liveEdits';
+import { EditReplay, type ToolInputEvent } from '../unify/editReplay';
 import { applyRangeEdit } from '../runtime/rangeEdit';
 import { CHECKPOINT_MARKER, compactStep, CompactWatch, MAX_SUBAGENT_SEGMENTS, PAUSED_NOTE, sendCompactRequest, subagentCheckpoint, subagentCompactRequest, subagentResumeTask, takeFollowUp, TurnChannel } from '../runtime/midTurnCompact';
 import { CHAT_HISTORY_TOOL, chatHistoryReply } from '../runtime/handoff';
@@ -33,6 +35,7 @@ import { agentBus } from '../unify/agentBusImpl';
 import { WAIT_WORKFLOWS } from '../workflows/types';
 import type { SubagentProfile, ChildRun, BackgroundTask, Chat } from './types';
 import { pathCovers, isCliProvider, isCodexCliChat } from './helpers';
+import { previewJson } from './jsonPreview';
 
 export function subagentProfiles(this: ExtensionHost): SubagentProfile[] {
   const value = vscode.workspace.getConfiguration('unify').get<unknown>('subagents', []);
@@ -95,9 +98,12 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
     if (tool === WAIT_WORKFLOWS) return this.waitWorkflows(child.parent, child.owner, args);
     if (tool === SUMMARY_TOOL.name) return this.readSummaries(child.parent, args);
     if (tool === SEND_MEDIA) return this.sendMedia(child.parent, args, child);
+    if (tool === 'add_tuning_panel') return this.addTuningPanel(child.parent, args, child);
+    if (tool === 'read_tuning_panel') return this.readTuningPanel(child.parent, args);
+    if (tool === BROWSER_TOOL) return this.runBrowser(child.parent, args, child);
     if (tool === GENERATE_IMAGE) return this.generateImage(child.parent, args, child);
     if (tool === 'edit_range') return this.editRange(child.parent, owner, args);
-    return this.packCall(child.parent, tool, args) ?? { text: `Subagents may only use toolpack, file summary, media and image tools, not "${tool}".`, isError: true };
+    return this.packCall(child.parent, tool, args) ?? { text: `Subagents may only use browser, toolpack, file summary, media and image tools, not "${tool}".`, isError: true };
   }
   const chat = [...this.chats.values()].find(item => item.ownerId === owner);
   if (!chat) return { text: 'This chat is no longer active.', isError: true };
@@ -139,8 +145,11 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
   if (tool === CANCEL_SUBAGENT) return this.cancelSubagent(chat, args);
   if (tool === 'edit_range') return this.editRange(chat, chat.ownerId, args);
   if (tool === 'ask_questions') return this.askQuestions(chat, args);
+  if (tool === 'add_tuning_panel') return this.addTuningPanel(chat, args);
+  if (tool === 'read_tuning_panel') return this.readTuningPanel(chat, args);
   if (tool === SUMMARY_TOOL.name) return this.readSummaries(chat, args);
   if (tool === SEND_MEDIA) return this.sendMedia(chat, args);
+  if (tool === BROWSER_TOOL) return this.runBrowser(chat, args);
   if (tool === GENERATE_IMAGE) return this.generateImage(chat, args);
   return this.packCall(chat, tool, args, true) ?? { text: `Unknown tool "${tool}".`, isError: true };
 }
@@ -420,7 +429,6 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
   const editRows = new Map<string, ReturnType<typeof displayTool>>();
   const onTool = (id: string, title: string, detail: string | undefined, state: 'running' | 'complete' | 'error', error?: string): void => {
     if (state !== 'running') {
-      const shownRow = shownRows.get(id);
       // An edit that succeeded changed the files it names, whether or not it was ever asked to approve.
       const edited = state === 'complete' ? liveEdits.targets(id) : [];
       for (const rel of edited) {
@@ -428,11 +436,15 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         if (!run.files.some(file => pathCovers(file, rel))) run.outOfScope.add(rel);
       }
       this.claimEdits(chat, edited);
-      if (!shownRow) return;
-      shownRows.delete(id);
-      const edit = editRows.has(id) ? liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined) : undefined;
-      editRows.delete(id);
-      post({ messageId: `tool:${id}`, role: 'tool', tool: { ...shownRow, state, ...(edit ? { edit } : {}) } });
+      // An edit whose input came whole settles once its replay has typed out, as a streamed one would.
+      editReplay.after(id, () => {
+        const shownRow = shownRows.get(id);
+        if (!shownRow) return;
+        shownRows.delete(id);
+        const edit = editRows.has(id) ? liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined) : undefined;
+        editRows.delete(id);
+        post({ messageId: `tool:${id}`, role: 'tool', tool: { ...shownRow, state, ...(edit ? { edit } : {}) } });
+      });
       return;
     }
     gap = true;
@@ -449,10 +461,10 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     } });
     this.noteRead(chat.mirror.cwd, readToolPath(title, detail));
   };
-  const onToolInput = (event: { id: string; name: string; input: Record<string, unknown>; streaming: boolean }): void => {
+  const showToolInput = (event: ToolInputEvent): void => {
     const edit = liveEdits.update(event.id, event.name, event.input, event.streaming);
     if (!edit) return;
-    const shown = { ...displayTool(event.name, JSON.stringify(event.input).slice(0, 500)), kind: 'edit' as const };
+    const shown = { ...displayTool(event.name, previewJson(event.input, 500)), kind: 'edit' as const };
     if (!editRows.has(event.id)) {
       // The row starts before the call's running event, so later text opens a new message after it.
       gap = true;
@@ -462,6 +474,9 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     if (!shownRows.has(event.id)) shownRows.set(event.id, shown);
     post({ messageId: `tool:${event.id}`, role: 'tool', tool: { ...shown, state: 'running', edit } });
   };
+  // Runtimes that send an edit's input whole get it replayed as a stream, so every provider's preview types like Claude's.
+  const editReplay = new EditReplay(showToolInput, event => liveEdits.prime(event.id, event.name, event.input));
+  const onToolInput = (event: ToolInputEvent): void => editReplay.input(event);
   // Fingerprints of the locked paths before the run, for edits no edit row reported (shell commands, auto-approved writes).
   let filesBefore: Map<string, string> | undefined;
   const noteFileChanges = async (): Promise<void> => {
@@ -568,7 +583,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
           const rawInput = update.rawInput && typeof update.rawInput === 'object' ? update.rawInput as Record<string, unknown> : undefined;
           const editName = rawInput ? LiveEdits.acpToolName(title, String(update.kind || ''), rawInput) : undefined;
           if (rawInput && editName) onToolInput({ id: update.toolCallId, name: editName, input: rawInput, streaming: false });
-          onTool(update.toolCallId, editName || title, editName ? JSON.stringify(rawInput).slice(0, 500) : undefined, 'running');
+          onTool(update.toolCallId, editName || title, editName ? previewJson(rawInput, 500) : undefined, 'running');
         } else if (kind === 'tool_call_update' && typeof update.toolCallId === 'string' && (update.status === 'completed' || update.status === 'failed')) {
           const failed = update.status === 'failed';
           const contents = Array.isArray(update.content) ? update.content as Record<string, unknown>[] : [];
@@ -620,6 +635,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
           const user = fromUser.splice(0).join('\n\n');
           return compact ? `${compact}\n\n${user}` : `${PAUSED_NOTE}${user}`;
         };
+        const startedAt = Date.now();
         try {
           if (cursor) {
             await this.refreshCursorModels(slot.runtime, sessionId);
@@ -633,6 +649,17 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         } finally {
           turn = undefined;
           run.say = undefined;
+          // ACP agents do not report usage on the wire; it is read afterwards (runtime/acpUsage.ts) and counted like the CLI paths'.
+          const usage = this.logAcpUsage(slot.runtime, sessionId, startedAt, chat.record.id, explorer ? 'explorer' : 'subagent', entry.name).then(found => {
+            if (!found || !explorer) return;
+            const spent = found.total.input + found.total.cacheRead + found.total.cacheWrite + found.total.output;
+            explorerTokens += spent;
+            chat.record.explorerTokens = (chat.record.explorerTokens || 0) + spent;
+            this.refreshSessions();
+            void this.saveSession(chat.record).catch(error => this.output.appendLine(`Saving explorer usage failed: ${String(error)}`));
+          });
+          // The local runtime's log is read at once, so an explorer's card shows its tokens; Cursor lists usage seconds later.
+          if (!slot.runtime.isCursor && !cancelled) await usage;
           if (cancelled) await slot.runtime.stop();
           else await slot.runtime.closeSession(sessionId).catch(() => undefined);
         }
@@ -653,6 +680,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       gap = true;
       sessionTask = subagentResumeTask(task, checkpoint, segment);
     }
+    editReplay.flush();
     await noteFileChanges();
     if (cancelled) throw new Error('Cancelled.');
     const parsed = explorer
@@ -675,6 +703,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     if (mediaBlocks.length) return { text: result, content: [{ type: 'text', text: result }, ...mediaBlocks] };
     return { text: result };
   } catch (error) {
+    editReplay.flush();
     post({ state: cancelled ? 'cancelled' : 'error' });
     await noteFileChanges();
     const message = error instanceof Error ? error.message : String(error);

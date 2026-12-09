@@ -35,6 +35,7 @@ import {
   undoKnowledgeChange,
 } from './knowledge';
 import { searchWorkspaceContents } from './contentSearch';
+import { handleChatStatsRequest, handleUsageStatsRequest } from './stats';
 import {
   accountsState,
   openProviderUsage,
@@ -524,6 +525,17 @@ export async function handleUnifyRequest(
 
   if (type === 'hubBrowse' || type === 'hubInstall' || type === 'hubPublish' || type === 'hubCheckUpdates') {
     return handleHubRequest(message, send, paths, context, context.hubRegistry);
+  }
+
+  /* Stats ------------------------------------------------------------------------------------------------- */
+
+  if (type === 'usageStats') {
+    await handleUsageStatsRequest(context.usageLogPath, send);
+    return true;
+  }
+  if (type === 'chatStats') {
+    await handleChatStatsRequest(context.usageLogPath, stringField(message, 'chatId'), send);
+    return true;
   }
 
   return false;

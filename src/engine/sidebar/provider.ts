@@ -9,6 +9,7 @@ import {
   SidebarSubagent,
   SidebarToolEvent,
 } from './view';
+import { SidebarDeltaCoalescer } from './deltaCoalescer';
 
 export type SidebarMessageHandler = (message: SidebarWebviewMessage) => void | Promise<void>;
 
@@ -58,16 +59,19 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private state: SidebarViewState = initialSidebarState();
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly deltas = new SidebarDeltaCoalescer(message => this.deliver(message));
 
   public constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly onMessage?: SidebarMessageHandler,
-    private readonly saveTimeline?: (sessionId: string, timeline: SidebarTimelineItem[], subagents: Record<string, SidebarSubagent>) => void,
+    /** `turnEnded` asks for a full rewrite, so in-place changes (settled tools) far back in the chat reach disk. */
+    private readonly saveTimeline?: (sessionId: string, timeline: SidebarTimelineItem[], subagents: Record<string, SidebarSubagent>, turnEnded: boolean) => void,
     /** Folder that agent-sent media is copied into, so the webview may load it. */
     private readonly mediaRoot?: vscode.Uri,
   ) {}
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.deltas.flush();
     this.view = webviewView;
     webviewView.webview.options = { enableScripts: true, localResourceRoots: this.mediaRoot ? [this.extensionUri, this.mediaRoot] : [this.extensionUri] };
     const asset = (name: string): string => webviewView.webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', name)).toString();
@@ -84,17 +88,27 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
 
   /** Push a runtime event into the sidebar. Safe before the view has been opened. */
   public postMessage(message: SidebarHostMessage): Thenable<boolean> | undefined {
+    // The held state updates at once, so timeline() and saves never lag; only the send to the view is coalesced.
     this.reduce(message);
-    const sessionId = 'sessionId' in message ? message.sessionId : undefined;
+    const sessionId = 'sessionId' in message ? message.sessionId : message.type === 'agentMessage' ? message.chatId : undefined;
     // Only a chat whose timeline this view holds is saved: messages such as jobState or runState arrive for a chat
     // before its saved history is replayed after a reload, and saving then would overwrite that history with nothing.
-    if (sessionId && this.state.timeline[sessionId]) this.saveTimeline?.(sessionId, this.state.timeline[sessionId], this.state.subagents[sessionId] || {});
+    // The save callback only marks the chat dirty; the store writes on its own debounce.
+    if (sessionId && this.state.timeline[sessionId]) {
+      const turnEnded = message.type === 'runState' && message.state === 'idle';
+      this.saveTimeline?.(sessionId, this.state.timeline[sessionId], this.state.subagents[sessionId] || {}, turnEnded);
+    }
+    return this.deltas.post(message);
+  }
+
+  private deliver(message: SidebarHostMessage): Thenable<boolean> | undefined {
+    const sessionId = 'sessionId' in message ? message.sessionId : undefined;
     // Every chat-specific message names its chat, so a pane showing another chat can ignore it.
     const outgoing = sessionId && !message.chatId ? { ...message, chatId: sessionId } : message;
     return this.view?.webview.postMessage(outgoing);
   }
 
-  public dispose(): void { this.disposables.splice(0).forEach(d => d.dispose()); }
+  public dispose(): void { this.deltas.flush(); this.disposables.splice(0).forEach(d => d.dispose()); }
 
   public hasTimeline(sessionId: string): boolean { return (this.state.timeline[sessionId]?.length || 0) > 0; }
 
@@ -106,6 +120,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
    * that opened late (a pop-out) can show the chat. Returns false when nothing is held for it yet.
    */
   public resendChat(sessionId: string): boolean {
+    this.deltas.flush();
     if (!this.hasTimeline(sessionId)) return false;
     void this.postMessage({ type: 'timelineState', sessionId, timeline: this.timeline(sessionId), subagents: this.subagents(sessionId) });
     const run = this.state.runStates[sessionId];
@@ -134,12 +149,11 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
       case 'timelineState':
         this.state.timeline[message.sessionId] = message.timeline;
         this.state.subagents[message.sessionId] = message.subagents;
-        this.state.messages[message.sessionId] = message.timeline.flatMap(item => item.kind === 'message' ? [{ role: item.role, text: item.text }] : []);
         if (message.sessionId === this.state.activeSessionId) this.state.tools = [];
         break;
       case 'sessionState': Object.assign(this.state, { sessions: message.sessions, activeSessionId: message.activeSessionId }); break;
       case 'sessionDeleted':
-        for (const table of [this.state.timeline, this.state.messages, this.state.subagents, this.state.runStates, this.state.queues, this.state.jobs] as Record<string, unknown>[]) delete table[message.sessionId];
+        for (const table of [this.state.timeline, this.state.subagents, this.state.runStates, this.state.queues, this.state.jobs] as Record<string, unknown>[]) delete table[message.sessionId];
         break;
       case 'queueState': this.state.queues[message.sessionId] = message.items; break;
       case 'modelState': Object.assign(this.state, { models: message.models, cursorBackends: message.cursorBackends, selectedModelId: message.selectedModelId, selectedSpeed: message.selectedSpeed, selectedEffort: message.selectedEffort }); break;
@@ -165,15 +179,10 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
       case 'approvalState': this.state.approvalMode = message.mode; break;
       case 'showPage': this.state.page = message.page; break;
       case 'userMessage': {
-        (this.state.messages[message.sessionId] ||= []).push({ role: 'user', text: message.text });
         (this.state.timeline[message.sessionId] ||= []).push({ id: message.entryId || `user:${Date.now()}:${Math.random()}`, kind: 'message', role: 'user', text: message.text });
         break;
       }
       case 'assistantDelta': {
-        const items = this.state.messages[message.sessionId] ||= [];
-        const last = items[items.length - 1];
-        if (last?.role === 'assistant') last.text += message.text;
-        else items.push({ role: 'assistant', text: message.text });
         const timeline = this.state.timeline[message.sessionId] ||= [];
         const id = message.entryId || `assistant:${timeline.length}`;
         // Streaming appends to the last entry: search from the end rather than through the whole chat per chunk.
@@ -186,6 +195,14 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         }
         if (entry?.kind === 'message') entry.text += message.text;
         else timeline.push({ id, kind: 'message', role: 'assistant', text: message.text });
+        break;
+      }
+      case 'tuningEvent': {
+        const timeline = this.state.timeline[message.sessionId] ||= [];
+        const id = `tuning:${message.panel.panelId}`;
+        const index = timeline.findIndex(item => item.id === id);
+        const entry = { id, kind: 'tuning' as const, panel: message.panel };
+        if (index < 0) timeline.push(entry); else timeline[index] = entry;
         break;
       }
       case 'workflowEvent': {
@@ -209,8 +226,15 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         if (!timeline.some(item => item.id === message.entryId)) timeline.push({ id: message.entryId, kind: 'note', icon: message.icon, text: message.text });
         break;
       }
+      case 'agentMessage': {
+        // Held (and so saved) like any other entry. Only into a chat whose history is already loaded: creating the
+        // timeline here would make the next save overwrite the chat's saved history with just this message.
+        const timeline = this.state.timeline[message.chatId];
+        const id = `agentMessage:${message.message.id}`;
+        if (timeline && !timeline.some(item => item.id === id)) timeline.push({ id, kind: 'agentMessage', message: message.message });
+        break;
+      }
       case 'assistantMessage': {
-        (this.state.messages[message.sessionId] ||= []).push({ role: 'assistant', text: message.text });
         (this.state.timeline[message.sessionId] ||= []).push({ id: `assistant:${Date.now()}:${Math.random()}`, kind: 'message', role: 'assistant', text: message.text });
         break;
       }

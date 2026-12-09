@@ -24,7 +24,9 @@ export const defaultFeatures = (): SidebarFeatures => ({
   powershellSpeedups: true,
 } as SidebarFeatures);
 
-export function defaultViewState(): SidebarViewState {
+export type RendererViewState = Omit<SidebarViewState, 'messages' | 'tools'>;
+
+export function defaultViewState(): RendererViewState {
   return {
     page: 'chat',
     approvalMode: 'ask',
@@ -58,9 +60,7 @@ export function defaultViewState(): SidebarViewState {
     usage: {},
     dependencies: [],
     cursor: { connected: false, label: 'Not connected' },
-    messages: {},
     timeline: {},
-    tools: [],
     subagents: {},
     diffs: [],
     runStates: {},

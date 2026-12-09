@@ -21,6 +21,8 @@ files:
   - dist/**/*
   - media/**/*
   - package.json
+  # Source maps are for local debugging only; they would publish the full source.
+  - "!dist/**/*.map"
   - "!src/**/*"
   - "!test/**/*"
   - "!scripts/**/*"

@@ -13,6 +13,9 @@
  *   reconnect   backoff 1s, 2s, 4s, 8s, then every 15s; online after three failed tries shows as offline
  *   relay       before welcome, a failed tunnel tries the relay for a new URL, then reconnects immediately
  *   state       getState / setState live in localStorage
+ *   browser     `browser` (UnifyBrowserApi, remote flavour): states are cached from `browserState`; watches and the
+ *               expanded page's viewport are remembered and re-sent after every welcome; setBounds becomes a
+ *               debounced `browserViewport`; `input` sends taps, scrolls and typing (see protocol.ts "Browser")
  */
 import { createSignal } from 'solid-js';
 import type {
@@ -21,6 +24,13 @@ import type {
   CompanionServerEnvelope,
   PairPayload,
 } from '../../main/companion/protocol';
+import type {
+  BrowserState,
+  BrowserUserCommand,
+  BrowserUserInput,
+  BrowserViewport,
+  UnifyBrowserApi,
+} from '../../engine/browser/contract';
 import type { UnifyBridge } from '../../renderer/bridge';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../renderer/protocol';
 import { updateStoredUrl } from '../pairing';
@@ -32,8 +42,11 @@ const allowedPosts: ReadonlySet<string> = new Set<CompanionAllowedPost>([
   'cancel',
   'approvalResponse',
   'questionResponse',
+  'tuningChange',
+  'tuningAction',
   'unqueue',
   'editMessage',
+  'forkChat',
   'refreshUsage',
   'newSession',
   'renameSession',
@@ -45,7 +58,16 @@ const allowedPosts: ReadonlySet<string> = new Set<CompanionAllowedPost>([
   'selectModel',
   'selectEffort',
   'selectSpeed',
+  'setUnifyFeature',
+  'cancelShutdown',
 ]);
+
+/** The desktop accepts `setUnifyFeature` only for the one-shot shutdown switch (cache.ts allowedPost). */
+function postAllowed(message: SidebarWebviewMessage): boolean {
+  if (!allowedPosts.has(message.type)) return false;
+  if (message.type === 'setUnifyFeature') return message.id === 'power.shutdownWhenIdle' && typeof message.value === 'boolean';
+  return true;
+}
 
 const protocolVersion = 1;
 const stateKey = 'unify-companion:state';
@@ -203,6 +225,17 @@ function handleEnvelope(envelope: CompanionServerEnvelope): void {
       for (const message of envelope.snapshot) dispatch(message);
       // Always sent (even with no chat open) so the desktop learns whether the app is in front.
       sendSubscribe();
+      resendBrowser();
+      break;
+    case 'browserState':
+      browserStates.set(envelope.state.chatId, envelope.state);
+      for (const listener of [...browserStateListeners]) listener(envelope.state);
+      break;
+    case 'browserFrame':
+      for (const listener of [...browserFrameListeners]) listener(envelope.chatId, envelope.dataUrl);
+      break;
+    case 'browserFocus':
+      for (const listener of [...browserFocusListeners]) listener(envelope.chatId, envelope.editable);
       break;
     case 'host':
       setLastOnlineAt(Date.now());
@@ -352,7 +385,7 @@ export function sendPushSubscription(subscription: Extract<CompanionClientEnvelo
 
 /** A post the phone makes itself (outside the renderer components). */
 export function sendPost(message: SidebarWebviewMessage): boolean {
-  if (!allowedPosts.has(message.type)) return false;
+  if (!postAllowed(message)) return false;
   const sent = send({ type: 'post', message });
   if (!sent) showNotice('Not connected to your PC');
   return sent;
@@ -376,6 +409,104 @@ export function createChat(project: { name: string; path: string } | undefined):
   return sendPost(message) ? id : undefined;
 }
 
+/* Built-in browser (src/engine/browser/contract.ts; protocol.ts "Browser") */
+
+/** Waits this long after the last setBounds before telling the PC, so keyboard-driven resizes do not thrash. */
+const viewportDebounceMs = 150;
+
+const browserStates = new Map<string, BrowserState>();
+const browserStateListeners = new Set<(state: BrowserState) => void>();
+const browserFrameListeners = new Set<(chatId: string, dataUrl: string) => void>();
+const browserFocusListeners = new Set<(chatId: string, editable: boolean) => void>();
+/** Chats whose frames this phone wants; re-sent after every reconnect. */
+const watchedBrowsers = new Set<string>();
+/** The expanded page area per chat (only chats that have one); re-sent after every reconnect. */
+const browserViewports = new Map<string, BrowserViewport>();
+const viewportTimers = new Map<string, number>();
+
+/** After a welcome the bridge has forgotten this phone's watches and viewport: tell it again. */
+function resendBrowser(): void {
+  for (const chatId of watchedBrowsers) {
+    send({
+      type: 'browserWatch',
+      chatId,
+      watching: true,
+    });
+  }
+  for (const [chatId, viewport] of browserViewports) {
+    send({
+      type: 'browserViewport',
+      chatId,
+      viewport,
+    });
+  }
+}
+
+function sameViewport(first: BrowserViewport | undefined, second: BrowserViewport | null): boolean {
+  if (!first || !second) return !first && !second;
+  return first.width === second.width && first.height === second.height;
+}
+
+function setBrowserViewport(chatId: string, viewport: BrowserViewport | null): void {
+  window.clearTimeout(viewportTimers.get(chatId));
+  viewportTimers.delete(chatId);
+  if (sameViewport(browserViewports.get(chatId), viewport)) return;
+  if (viewport) browserViewports.set(chatId, viewport);
+  else browserViewports.delete(chatId);
+  // Offline: dropped quietly; the remembered viewport goes out again after the next welcome.
+  send({
+    type: 'browserViewport',
+    chatId,
+    viewport,
+  });
+}
+
+const companionBrowser: UnifyBrowserApi = {
+  async state(chatId) {
+    return browserStates.get(chatId);
+  },
+  onState(listener) {
+    browserStateListeners.add(listener);
+    return () => browserStateListeners.delete(listener);
+  },
+  watch(chatId, watching) {
+    if (watching) watchedBrowsers.add(chatId);
+    else watchedBrowsers.delete(chatId);
+    send({
+      type: 'browserWatch',
+      chatId,
+      watching,
+    });
+  },
+  onFrame(listener) {
+    browserFrameListeners.add(listener);
+    return () => browserFrameListeners.delete(listener);
+  },
+  setBounds(chatId, rect) {
+    // On the phone the bounds mean "expanded and settled at this size": the PC emulates that viewport.
+    const viewport: BrowserViewport | null = rect
+      ? {
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        }
+      : null;
+    window.clearTimeout(viewportTimers.get(chatId));
+    viewportTimers.set(chatId, window.setTimeout(() => setBrowserViewport(chatId, viewport), viewportDebounceMs));
+  },
+  command(chatId, command: BrowserUserCommand) {
+    // The vault stays on the PC.
+    if (command.type === 'fillLogin') return;
+    if (!send({ type: 'browserCommand', chatId, command })) showNotice('Not connected to your PC');
+  },
+  input(chatId, input: BrowserUserInput) {
+    if (!send({ type: 'browserInput', chatId, input })) showNotice('Not connected to your PC');
+  },
+  onFocus(listener) {
+    browserFocusListeners.add(listener);
+    return () => browserFocusListeners.delete(listener);
+  },
+};
+
 function detectPlatform(): UnifyBridge['platform'] {
   const agent = navigator.userAgent;
   if (/Mac|iPhone|iPad|iPod/.test(agent)) return 'darwin';
@@ -390,7 +521,7 @@ export const companionBridge: UnifyBridge = {
       // would load the chat twice.
       return;
     }
-    if (!allowedPosts.has(message.type)) return;
+    if (!postAllowed(message)) return;
     if (!send({ type: 'post', message })) showNotice('Not connected to your PC');
   },
   onMessage(listener) {
@@ -420,6 +551,7 @@ export const companionBridge: UnifyBridge = {
     isMaximized: async () => false,
   },
   pickFolder: async () => undefined,
+  browser: companionBrowser,
   openExternal: url => {
     window.open(url, '_blank', 'noopener');
   },

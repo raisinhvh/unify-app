@@ -31,9 +31,12 @@ import type { VoiceAction, VoicePart } from '../../../engine/voice/dictation';
 import { MentionMenu, type MentionMenuApi } from './MentionMenu';
 import { SlashMenu, type SlashMenuApi } from './SlashMenu';
 import { createVoiceSession, VoiceButton, VoiceHint } from './VoiceButton';
-import { ActivityPeek, BackgroundIndicator, SubagentIndicator } from './ActivityIndicators';
+import { ActivityPeek, BackgroundIndicator, BrowserIndicator, SubagentIndicator } from './ActivityIndicators';
 import { openedSubagent } from './subagentView';
 import './composer.css';
+
+/** Window event the composer fires on send ({ chatId }), so the timeline jumps to the bottom right away. */
+export const promptSentEvent = 'unify:prompt-sent';
 
 const maxAttachments = 8;
 const maxAttachmentBytes = 10 * 1024 * 1024;
@@ -278,6 +281,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       if (props.chatId) rememberSentImages(props.chatId, images);
       post({ type: 'sendPrompt', prompt, images, ...(mode ? { mode } : {}), chatId: props.chatId });
     }
+    if (props.chatId) window.dispatchEvent(new CustomEvent(promptSentEvent, { detail: { chatId: props.chatId } }));
     clear();
     input?.focus();
   }
@@ -504,12 +508,13 @@ export function Composer(props: ComposerProps): JSX.Element {
                 chatId={props.chatId}
                 placement="top-start"
               />
-              {/* What else the chat has running: subagents and background tasks (Home has no chat yet). */}
+              {/* What else the chat has running: subagents, background tasks, an open browser (Home has no chat yet). */}
               <Show when={props.chatId} keyed>
                 {chatId => (
                   <>
                     <SubagentIndicator chatId={chatId} />
                     <BackgroundIndicator chatId={chatId} />
+                    <BrowserIndicator chatId={chatId} />
                   </>
                 )}
               </Show>

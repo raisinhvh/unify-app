@@ -12,7 +12,7 @@ import { accountForModel } from '../sync/configSync';
 import { promptPrefix } from '../runtime/promptPrefix';
 import { isDelegationTool, messageAgentsByNameNote, takeMessageByNameHint } from '../runtime/delegation';
 import { editorContextDiff } from '../runtime/editorContext';
-import { RuntimeEvent } from '../runtime/acp';
+import type { AcpRuntime, RuntimeEvent } from '../runtime/acp';
 import { CliTurn, OAuthCliRuntime, TurnUsage } from '../runtime/oauthCli';
 import { codexBackend } from '../runtime/models';
 import { CodexCliRuntime } from '../runtime/codexCli';
@@ -22,6 +22,7 @@ import { activateRustTools, deactivateRustTools, ensureRustTools } from '../runt
 import { checkpointHandoff } from '../runtime/checkpoint';
 import { displayTool, internalToolOf } from '../runtime/toolDisplay';
 import { LiveEdits } from '../unify/liveEdits';
+import { EditReplay, type ToolInputEvent } from '../unify/editReplay';
 import { chatCompactRequest, compactStep, CONTINUE_AFTER_CHECKPOINT, sendCompactRequest, takeFollowUp, TurnChannel } from '../runtime/midTurnCompact';
 import { trimSessionImages } from '../runtime/imageTrim';
 import { buildHandoff, ChatMessage, handoffSummaryPrompt, KEEP_WITH_TOOL, MAX_TURN_TOOLS, toolLine } from '../runtime/handoff';
@@ -36,6 +37,7 @@ import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, MediaItem, TurnOptions, Chat } from './types';
 import { RESUME_NOTES, IMAGE_TYPES, PARENT, DELEGATE_SERVER, CODEX_AUTH_ERROR } from './constants';
 import { isRiskyAction, isOAuthProvider, isCliProvider, isCodexCliChat, usesCliChat, runtimeLabel } from './helpers';
+import { previewJson } from './jsonPreview';
 
 export async function sendPrompt(this: ExtensionHost, prompt: string, images?: SidebarImage[], queued?: { path: string; mimeType: string; data: string; name: string }[], queuedChatId?: string, mode: 'interrupt' | 'queue' = 'interrupt', options: TurnOptions = {}): Promise<void> {
   if (!prompt.trim() && !images?.length && !queued?.length) return;
@@ -201,8 +203,13 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     if (batch || isDelegationTool(title) || (title === 'MCP tool' && isDelegationTool(detail || ''))) { if (!chat.delegationToolIds.has(id)) breakMessage(); chat.delegationToolIds.add(id); }
     if (chat.delegationToolIds.has(id)) return;
     if (state === 'running') this.noteRead(chat.mirror.cwd, readToolPath(title, detail));
-    const shown = displayTool(title, detail);
     if (state === 'complete') this.claimEdits(chat, liveEdits.targets(id));
+    // An edit whose input came whole settles once its replay has typed out, as a streamed one would.
+    if (state !== 'running' && editReplay.replaying(id)) { editReplay.after(id, () => showTool(id, title, detail, state, error)); return; }
+    showTool(id, title, detail, state, error);
+  };
+  const showTool = (id: string, title: string, detail: string | undefined, state: 'running' | 'complete' | 'error', error?: string): void => {
+    const shown = displayTool(title, detail);
     const edit = state === 'running' ? liveEdits.current(id) : liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined);
     const progress = this.toolProgressFor(`${record.id}:${id}`, shown.kind, shown.full ?? postedTools.get(id)?.full, state, chat.mirror.cwd);
     const event: SidebarToolEvent = {
@@ -230,14 +237,18 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     });
   };
   // Live edit preview: the edit row appears and its diff grows while the call's input is still streaming.
-  const postToolInput = (event: { id: string; name: string; input: Record<string, unknown>; streaming: boolean }): void => {
+  const showToolInput = (event: ToolInputEvent): void => {
     const edit = liveEdits.update(event.id, event.name, event.input, event.streaming);
     if (!edit || this.deletedSessions.has(record.id)) return;
-    const shown = displayTool(event.name, JSON.stringify(event.input).slice(0, 500));
+    const shown = displayTool(event.name, previewJson(event.input, 500));
     this.sidebar.postMessage({ type: 'toolEvent', sessionId: record.id, entryId: `tool:${turnEntryId}:${event.id}`, event: {
       id: event.id, kind: 'edit', title: shown.title, detail: shown.detail, full: shown.full, state: 'running', edit,
     } });
   };
+  // Runtimes that send an edit's input whole (Codex exec) get it replayed as a stream, so it types like Claude's.
+  chat.editReplay?.clear();
+  const editReplay = chat.editReplay = new EditReplay(showToolInput, event => liveEdits.prime(event.id, event.name, event.input));
+  const postToolInput = (event: ToolInputEvent): void => editReplay.input(event);
   const postSubagent = (event: { id: string; title?: string; model?: string; prompt?: string; state?: 'running' | 'complete' | 'error'; text?: string; messageId?: string; role?: 'assistant' | 'tool' }): void => {
     // Harnesses report a subagent's tool call as "Title: detail" or "Title detail". A lazy title keeps a
     // Windows drive colon ("C:\src\file.ts") inside the detail instead of splitting the path.
@@ -463,6 +474,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       await this.saveSession(record);
     } else {
       if (!chat.runtime) throw new Error('This chat has no running agent. Use "Unify: Restart Runtime" and try again.');
+      const turnStartedAt = Date.now();
       try {
         if (record.provider === 'codex-cli') {
           await this.promptCodex(chat, fullPrompt, imageAttachments, async limited => {
@@ -481,7 +493,13 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
         // Mid-turn compaction stopped the prompt to ask for a checkpoint; the request is this turn's next prompt.
         for (let ask = takeFollowUp(chat.compactWatch); ask && !chat.cancelRequested; ask = takeFollowUp(chat.compactWatch)) await chat.runtime.prompt(this.rid(record), ask);
       }
-      finally { const accountId = record.accountId; if (accountId) setTimeout(() => this.refreshUsage(true, accountId), 1500); }
+      finally {
+        const accountId = record.accountId;
+        if (accountId) setTimeout(() => this.refreshUsage(true, accountId), 1500);
+        // A cancelled or failed turn still spent tokens. An account switch may have replaced the runtime and session.
+        const sessionId = this.rid(record);
+        if (chat.runtime && sessionId) void this.logAcpUsage(chat.runtime, sessionId, turnStartedAt, record.id, 'main', record.modelName);
+      }
     }
     // A ChatGPT turn that changed accounts or refreshed its runtime may have ended on a new session.
     const sentTo = oauth ? record.cliSessionId : this.rid(record);
@@ -509,6 +527,8 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       }
       await this.saveSession(record);
     }
+    // Rows still typing out a replayed edit settle before the turn reads as finished.
+    chat.editReplay?.flush();
     const reply = chat.turnReply;
     const cancelled = chat.cancelRequested;
     chat.turnReply = '';
@@ -798,8 +818,26 @@ export function mcpServers(this: ExtensionHost, ownerId?: string, toolpacksOnly 
   return delegate ? [...value, { name: DELEGATE_SERVER, command: delegate.command, args: delegate.args, env: Object.entries(delegate.env).map(([name, envValue]) => ({ name, value: envValue })) }] : value;
 }
 
-/** Records usage without delaying or failing the agent turn. */
-export function logUsage(this: ExtensionHost, chatId: string, kind: 'main' | 'oneshot' | 'subagent' | 'keepalive' | 'explorer', model: string, usage: TurnUsage): void {
+type UsageKind = 'main' | 'oneshot' | 'subagent' | 'keepalive' | 'explorer';
+
+/**
+ * Logs an ACP turn's usage, which ACP agents do not report on the wire (runtime/acpUsage.ts), so every provider counts
+ * in Stats like the CLI ones. Never rejects; resolves with the usage once it is known (Cursor's takes seconds).
+ */
+export async function logAcpUsage(this: ExtensionHost, runtime: AcpRuntime, sessionId: string, since: number, chatId: string, kind: UsageKind, model: string): Promise<TurnUsage | undefined> {
+  if (typeof runtime.turnUsage !== 'function') return undefined;
+  try {
+    const usage = await runtime.turnUsage(sessionId, since);
+    if (usage) this.logUsage(chatId, kind, model, usage);
+    return usage;
+  } catch (error) {
+    this.output?.appendLine(`Reading turn usage failed: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
+/** Records usage without delaying or failing the agent turn. A `context` of 0 means the prompt size is unknown. */
+export function logUsage(this: ExtensionHost, chatId: string, kind: UsageKind, model: string, usage: TurnUsage): void {
   const file = join(this.context.globalStorageUri.fsPath, 'usage-log.jsonl');
   const line = JSON.stringify({ at: new Date().toISOString(), chatId, kind, model, ...usage.total, context: usage.context ?? (usage.total.input + usage.total.cacheRead + usage.total.cacheWrite) }) + '\n';
   void mkdir(dirname(file), { recursive: true }).then(() => appendFile(file, line)).catch(error => {
@@ -843,6 +881,7 @@ export async function runOneShot(this: ExtensionHost, choice: { model: string; e
     const slot = await this.ensureRuntime(route, cwd, `oneshot:${randomUUID()}`);
     if (!slot) throw new Error('No runtime is available for this model.');
     try {
+      const startedAt = Date.now();
       const sessionId = await slot.runtime.newSession(cwd, []);
       const listener = `${slot.key}\n${sessionId}`;
       this.oneShots.set(listener, update => {
@@ -858,6 +897,9 @@ export async function runOneShot(this: ExtensionHost, choice: { model: string; e
         if (choice.effort) await slot.runtime.setConfigOption(sessionId, 'reasoning_effort', choice.effort);
         await slot.runtime.prompt(sessionId, prompt);
       } finally {
+        // The usage reader needs only the session id and the runtime kind, so the runtime can be released meanwhile.
+        const chat = [...this.chats.values()].find(item => item.mirror.cwd === cwd);
+        void this.logAcpUsage(slot.runtime, sessionId, startedAt, chat?.record.id || '', 'oneshot', choice.model);
         this.oneShots.delete(listener);
         await slot.runtime.closeSession(sessionId).catch(() => undefined);
       }
@@ -957,31 +999,39 @@ export function onRuntimeUpdate(this: ExtensionHost, event: RuntimeEvent, key: s
     const shown = displayTool(title, rawInput || detail);
     const state = update.status === 'failed' ? 'error' : kind === 'tool_call' || update.status === 'in_progress' ? 'running' : 'complete';
     const entryId = `tool:${chat.turnEntryId}:${id}`;
-    // Live edit preview: ACP sends an edit's whole input with the call, so the diff shows at once rather than streaming.
+    // Live edit preview: ACP sends an edit's whole input with the call; the turn's replay streams it in like Claude's.
     const liveEdits = chat.liveEdits ??= new LiveEdits(chat.mirror.cwd);
     const editInput = update.rawInput && typeof update.rawInput === 'object' ? update.rawInput as Record<string, unknown> : undefined;
     const editName = editInput ? LiveEdits.acpToolName(title, rawKind, editInput) : undefined;
-    if (editInput && editName && state === 'running') liveEdits.update(id, editName, editInput, false);
+    if (editInput && editName && state === 'running') {
+      if (chat.editReplay) chat.editReplay.input({ id, name: editName, input: editInput, streaming: false });
+      else liveEdits.update(id, editName, editInput, false);
+    }
     const contents = Array.isArray(update.content) ? update.content as Record<string, unknown>[] : [];
     const failure = contents.map(item => (item.content as Record<string, unknown> | undefined)?.text ?? item.text).filter(text => typeof text === 'string').join('\n').trim().slice(0, 300);
     if (state === 'complete') this.claimEdits(chat, liveEdits.targets(id));
-    const edit = state === 'running' ? liveEdits.current(id) : liveEdits.finish(id, state === 'error' ? failure || 'The edit failed.' : undefined);
-    const shownKind = (shown.kind === 'other' ? toolKind : shown.kind) as SidebarToolEvent['kind'];
-    const progress = this.toolProgressFor(`${chatId}:${id}`, shownKind, shown.full, state as SidebarToolEvent['state'], chat.mirror.cwd);
-    const shownEvent = {
-      id, kind: shownKind, title: shown.title, detail: shown.detail, full: shown.full, state: state as SidebarToolEvent['state'],
-      internal: internalToolOf({ tool: title, input: update.rawInput ?? detail }, places),
-      ...(edit ? { edit } : {}),
-      ...(progress ? { progress } : {}),
+    const settle = (): void => {
+      const edit = state === 'running' ? liveEdits.current(id) : liveEdits.finish(id, state === 'error' ? failure || 'The edit failed.' : undefined);
+      const shownKind = (shown.kind === 'other' ? toolKind : shown.kind) as SidebarToolEvent['kind'];
+      const progress = this.toolProgressFor(`${chatId}:${id}`, shownKind, shown.full, state as SidebarToolEvent['state'], chat.mirror.cwd);
+      const shownEvent = {
+        id, kind: shownKind, title: shown.title, detail: shown.detail, full: shown.full, state: state as SidebarToolEvent['state'],
+        internal: internalToolOf({ tool: title, input: update.rawInput ?? detail }, places),
+        ...(edit ? { edit } : {}),
+        ...(progress ? { progress } : {}),
+      };
+      this.sidebar.postMessage({ type: 'toolEvent', sessionId: chatId, entryId, event: shownEvent });
+      // Images a tool returned (batch read_file, screenshots) go on the same row once stored.
+      const images = this.incomingImages(update.content);
+      if (images.length) void this.storeIncomingImages(chatId, images, 'the main agent').then(items => {
+        if (items.length && !this.deletedSessions.has(chatId)) {
+          this.sidebar.postMessage({ type: 'toolEvent', sessionId: chatId, entryId, event: { ...shownEvent, media: items } });
+        }
+      });
     };
-    this.sidebar.postMessage({ type: 'toolEvent', sessionId: chatId, entryId, event: shownEvent });
-    // Images a tool returned (batch read_file, screenshots) go on the same row once stored.
-    const images = this.incomingImages(update.content);
-    if (images.length) void this.storeIncomingImages(chatId, images, 'the main agent').then(items => {
-      if (items.length && !this.deletedSessions.has(chatId)) {
-        this.sidebar.postMessage({ type: 'toolEvent', sessionId: chatId, entryId, event: { ...shownEvent, media: items } });
-      }
-    });
+    // A replayed edit settles once it has typed out, as a streamed one would.
+    if (state !== 'running' && chat.editReplay?.replaying(id)) chat.editReplay.after(id, settle);
+    else settle();
     if (chat.running) this.postRun(chatId, 'tool', 'Using tools…');
   }
 }

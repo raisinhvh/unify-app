@@ -6,6 +6,7 @@
  * The phone must send `hello` within 5 seconds of connecting or the socket is closed.
  */
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../engine/sidebar/view';
+import type { BrowserState, BrowserUserCommand, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 
 export const COMPANION_PROTOCOL_VERSION = 1;
 
@@ -75,14 +76,19 @@ export const COMPANION_CLOUDFLARE_TOKEN_URL = 'https://dash.cloudflare.com/profi
  *   does (the phone composer has the same model picker and slash menu, e.g. `/permissions`). Slash commands typed in
  *   the phone composer are sent as ordinary `sendPrompt` text, exactly like the desktop.
  * - Approvals render exactly like the desktop chat: Allow / Always allow (when `canAlwaysAllow`) / Deny buttons.
+ * - `setUnifyFeature` is accepted only for `power.shutdownWhenIdle` with a boolean value (the phone's Shut down PC
+ *   button); `cancelShutdown` cancels it, like the desktop title-bar indicator and countdown overlay.
  */
 export const COMPANION_ALLOWED_POSTS = [
   'sendPrompt',
   'cancel',
   'approvalResponse',
   'questionResponse',
+  'tuningChange',
+  'tuningAction',
   'unqueue',
   'editMessage',
+  'forkChat',
   'refreshUsage',
   'newSession',
   'renameSession',
@@ -94,6 +100,8 @@ export const COMPANION_ALLOWED_POSTS = [
   'selectModel',
   'selectEffort',
   'selectSpeed',
+  'setUnifyFeature',
+  'cancelShutdown',
 ] as const;
 export type CompanionAllowedPost = (typeof COMPANION_ALLOWED_POSTS)[number];
 
@@ -109,7 +117,17 @@ export type CompanionClientEnvelope =
    * VAPID key. `subscription` is PushSubscription.toJSON(); null unsubscribes this device.
    */
   | { type: 'push'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } | null }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  /**
+   * Built-in browser (src/engine/browser/contract.ts), see "Browser" below. chatId at most 128 chars; the bridge
+   * drops anything malformed. Stopping, disconnecting or a new hello undoes this phone's watch and viewport.
+   */
+  | { type: 'browserWatch'; chatId: string; watching: boolean }
+  /** The phone's expanded page area (CSS px, each side 100-4000), or null when the card is minimized. */
+  | { type: 'browserViewport'; chatId: string; viewport: BrowserViewport | null }
+  /** Toolbar commands. `fillLogin` is refused (the vault stays on the PC). */
+  | { type: 'browserCommand'; chatId: string; command: BrowserUserCommand }
+  | { type: 'browserInput'; chatId: string; input: BrowserUserInput };
 
 /**
  * Push payloads (JSON, encrypted per RFC 8291) sent when an approval/question arrives or a turn finishes and no
@@ -130,7 +148,24 @@ export type CompanionServerEnvelope =
   | { type: 'host'; message: SidebarHostMessage }
   /** Sent just before the bridge closes the socket. */
   | { type: 'denied'; reason: 'bad-token' | 'protocol' | 'timeout' | 'disabled' | 'replaced' }
-  | { type: 'pong' };
+  | { type: 'pong' }
+  /** Every state change of any chat's browser, to every phone; also sent for the chat on each `subscribe`. */
+  | { type: 'browserState'; state: BrowserState }
+  /** JPEG data URL, only to phones watching that chat. */
+  | { type: 'browserFrame'; chatId: string; dataUrl: string }
+  /** Answer to this phone's `tap`: whether an editable element now has focus. */
+  | { type: 'browserFocus'; chatId: string; editable: boolean };
+
+/**
+ * Browser: the phone uses the chat's built-in browser like the desktop card does.
+ * - Frames: while any phone watches a chat, its frames go to that phone (same ~4/s, only on change). A phone with a
+ *   viewport set gets sharp frames (2x its viewport); otherwise preview-sized ones (640 wide). Frames are skipped
+ *   for a phone whose socket has more than ~1 MB buffered, so a slow link drops frames instead of lagging.
+ * - Viewport: while a phone's viewport is set and the desktop has not attached the page to a window, main resizes
+ *   the page to that size and emulates a mobile device (Emulation.setDeviceMetricsOverride, mobile, 2x). The latest
+ *   phone to set one wins. Cleared when every phone unsets it (or disconnects), or while the desktop attaches.
+ * - Input: applied at once, outside the agent queue. A tap triggers an immediate frame and a `browserFocus` answer.
+ */
 
 /**
  * What the bridge forwards (`host` envelopes):

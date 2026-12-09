@@ -8,6 +8,7 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { CompanionPreloadApi, CompanionStatus } from '../main/companion/protocol';
+import type { BrowserState, UnifyBrowserApi, UnifyVaultApi } from '../engine/browser/contract';
 
 type HostMessage = Record<string, unknown>;
 type Listener = (message: HostMessage) => void;
@@ -20,6 +21,14 @@ const terminalDataListeners = new Set<(id: string, data: string) => void>();
 const terminalExitListeners = new Set<(id: string, code: number) => void>();
 const updateStateListeners = new Set<(snapshot: unknown) => void>();
 const openUpdatesListeners = new Set<() => void>();
+const browserStateListeners = new Set<(state: BrowserState) => void>();
+const browserFrameListeners = new Set<(chatId: string, dataUrl: string) => void>();
+ipcRenderer.on('unify:browser-state', (_event, state: BrowserState) => {
+  for (const listener of [...browserStateListeners]) listener(state);
+});
+ipcRenderer.on('unify:browser-frame', (_event, chatId: string, dataUrl: string) => {
+  for (const listener of [...browserFrameListeners]) listener(chatId, dataUrl);
+});
 let lastMessage: HostMessage | undefined;
 
 /** Absolute path of the open project folder, read once from the main process. */
@@ -115,8 +124,28 @@ const companion: CompanionPreloadApi = {
   },
 };
 
+const browser: UnifyBrowserApi = {
+  state: chatId => ipcRenderer.invoke('unify:browser-state-get', chatId) as Promise<BrowserState | undefined>,
+  onState(listener) { browserStateListeners.add(listener); return () => browserStateListeners.delete(listener); },
+  watch(chatId, watching) { ipcRenderer.send('unify:browser-watch', chatId, watching); },
+  onFrame(listener) { browserFrameListeners.add(listener); return () => browserFrameListeners.delete(listener); },
+  setBounds(chatId, rect) { ipcRenderer.send('unify:browser-bounds', chatId, rect); },
+  command(chatId, command) { ipcRenderer.send('unify:browser-command', chatId, command); },
+};
+
+const vault: UnifyVaultApi = {
+  available: () => ipcRenderer.invoke('unify:vault-available'),
+  list: () => ipcRenderer.invoke('unify:vault-list'),
+  save: entry => ipcRenderer.invoke('unify:vault-save', entry),
+  remove: id => ipcRenderer.invoke('unify:vault-remove', id),
+  reveal: id => ipcRenderer.invoke('unify:vault-reveal', id),
+  matches: chatId => ipcRenderer.invoke('unify:vault-matches', chatId),
+};
+
 const api = {
   companion,
+  browser,
+  vault,
   post(message: unknown): void {
     ipcRenderer.send('unify:post', message);
   },

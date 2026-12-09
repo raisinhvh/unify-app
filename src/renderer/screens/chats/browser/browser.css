@@ -1,0 +1,509 @@
+/* Built-in browser card (BrowserCard.tsx): a live preview in the feed that zooms over its chat pane. */
+
+/* Card in the feed */
+
+.bc-card {
+  width: min(400px, 100%);
+  border: var(--line-box);
+  border-radius: var(--radius-card, 10px);
+  background: var(--surface);
+  font-family: var(--font-ui);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.bc-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 4px 0 10px;
+}
+
+.bc-globe {
+  flex: none;
+  color: var(--text2);
+}
+
+.bc-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.bc-host {
+  /* Gives way before the title does. */
+  flex: 0 4 auto;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text3);
+}
+
+.bc-loading {
+  display: inline-flex;
+  flex: none;
+  color: var(--text2);
+}
+
+.bc-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.bc-expand {
+  flex: none;
+}
+
+.bc-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-top: var(--line-divider);
+  border-radius: 0;
+  background: var(--raised);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.bc-preview:disabled {
+  cursor: default;
+}
+
+.bc-preview:focus-visible {
+  outline: var(--stroke-focus) solid var(--text2);
+  outline-offset: -2px;
+}
+
+/* The surface carries the frame while it is zoomed over the pane, so the card's copy steps aside. */
+.bc-preview-away > * {
+  visibility: hidden;
+}
+
+.bc-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  user-select: none;
+  -webkit-user-drag: none;
+  transition: opacity 240ms ease, filter 240ms ease;
+}
+
+.bc-card-closed .bc-frame,
+.bc-surface .bc-page-closed .bc-frame {
+  opacity: 0.4;
+  filter: grayscale(0.6);
+}
+
+.bc-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text3);
+}
+
+.bc-closed-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text2);
+  white-space: nowrap;
+}
+
+.bc-dialog {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-top: var(--line-divider);
+  background: var(--accent-tint);
+  color: var(--text2);
+}
+
+.bc-dialog-label {
+  flex: none;
+  color: var(--warn);
+}
+
+/* Up to two lines, so a confirm() question reads whole in the narrow card. */
+.bc-dialog-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+/* Sign-in handoff: same strip as the dialog banner, but with room for the agent's reason and two buttons. Calm:
+   no warning colour, the key sits in a quiet badge. Padding (not margin) so Collapse measures it. */
+
+.bc-signin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px 8px 12px;
+  border-top: var(--line-divider);
+  background: var(--accent-tint);
+}
+
+.bc-signin-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text2);
+}
+
+.bc-signin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bc-signin-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+/* The agent's reason, up to two lines. */
+.bc-signin-message {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text2);
+}
+
+.bc-signin-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.bc-signin-done {
+  height: 28px;
+  padding: 0 14px;
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+/* The narrow card: smaller badge and buttons, so the reason keeps its room. */
+.bc-signin-compact {
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+}
+
+.bc-signin-compact .bc-signin-badge {
+  width: 24px;
+  height: 24px;
+}
+
+.bc-signin-compact .bc-signin-done {
+  height: 24px;
+  padding: 0 10px;
+}
+
+.bc-signin-compact .bc-signin-cancel {
+  height: 24px;
+}
+
+/* Close sits alone at the far left, away from Minimize at the far right, and asks before ending the session. */
+
+.bc-close {
+  flex: none;
+  margin-right: 6px;
+}
+
+/* Fill button: a little air sets it apart from the window controls (minimize, close). */
+
+.bc-fill {
+  flex: none;
+  margin-right: 4px;
+}
+
+.bc-fill-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 200px;
+  padding: 10px 8px 6px 12px;
+}
+
+.bc-fill-empty-text {
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.bc-fill-empty-link {
+  margin-left: -6px;
+  color: var(--text);
+}
+
+/* Older browser cards: one quiet row. */
+
+.bc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text2);
+}
+
+.bc-row-verb {
+  flex: none;
+}
+
+.bc-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.bc-row-host {
+  flex: 0 4 auto;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text3);
+}
+
+/* Expanded surface, portaled into the chat pane (its container query gives it layout containment, so the pane is
+   this layer's containing block). Geometry is written by the zoom spring, then left to CSS once settled. */
+
+.bc-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.bc-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  contain: layout paint;
+  transform-origin: 0 0;
+  will-change: transform, width, height;
+}
+
+.bc-surface-settled {
+  will-change: auto;
+}
+
+.bc-chrome {
+  flex: none;
+  background: var(--bg);
+  will-change: opacity, transform;
+}
+
+.bc-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+}
+
+.bc-back svg {
+  rotate: 180deg;
+}
+
+.bc-address-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 80px;
+  height: 26px;
+  margin: 0 6px;
+  padding: 0 8px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text2);
+  cursor: text;
+}
+
+.bc-address-field:focus-within {
+  border-color: var(--text3);
+}
+
+.bc-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.bc-address:disabled {
+  color: var(--text3);
+}
+
+.bc-toolbar-title {
+  flex: 0 1 auto;
+  max-width: 30%;
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text3);
+}
+
+@container chat-pane (max-width: 560px) {
+  .bc-toolbar-title {
+    display: none;
+  }
+}
+
+.bc-page {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-top: var(--line-divider);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+/* Remote hosts (the phone companion, RemotePage.tsx): no native view, so the page area takes touch input itself.
+   Everything here sits behind .bc-remote, which the desktop never sets. */
+
+.bc-remote .bc-toolbar-title {
+  display: none;
+}
+
+.bc-remote .bc-keyboard {
+  flex: none;
+}
+
+.bc-remote .bc-page {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bc-remote-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Present and focusable (the phone's keyboard types into it) but never seen. 16px so iOS does not zoom on focus. */
+.bc-remote-keyboard {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  outline: none;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  font-size: 16px;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  pointer-events: none;
+  /* iOS will not focus or edit a field that inherits user-select: none from .bc-remote-layer. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Shown when a tap focused a page field but the phone would not raise its keyboard without a direct tap (iOS). */
+.bc-type-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 14px;
+  box-shadow: 0 4px 16px color-mix(in srgb, black 25%, transparent);
+  transform: translateX(-50%);
+  will-change: transform, opacity;
+}
+
+/* Where a tap landed: a soft dot that swells a little and fades while the next frame arrives. */
+.bc-tap-dot {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface) 70%, transparent);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-frame {
+    transition: none;
+  }
+}

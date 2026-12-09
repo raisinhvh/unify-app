@@ -7,10 +7,13 @@
  *   ?mock&tab=<t>            chats | inbox | usage | settings
  *   #chat=<id>               opens a chat (s-header: approval + question, s-agents: subagents, s-acp: streaming)
  *   one idle chat finishes a run right after connect, so it shows as unread ("Finished" in the Inbox)
+ *   s-acp has a live browser card: a fake docs page drawn into a canvas (sharp 2x frames once the expanded card
+ *   sets a viewport); taps leave red dots, drags scroll, the search box takes typing (tap answers browserFocus)
  *
  * It answers hello, subscribe, ping and the allowed posts (sendPrompt streams a short reply, approvals resolve,
  * rename / delete / new chat update the list).
  */
+import type { BrowserState, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 import type { CompanionClientEnvelope, CompanionServerEnvelope } from '../../main/companion/protocol';
 import type { SidebarHostMessage, SidebarSession, SidebarTimelineItem, SidebarSubagent } from '../../renderer/protocol';
 import type { CompanionTransport } from './connection';
@@ -75,6 +78,8 @@ class MockEngine {
   base: SidebarHostMessage[];
   /** A chat that is running at connect and finishes just after, so it lands unread ("Finished" in the Inbox). */
   finishingChatId: string | undefined;
+  /** Chats with a (fake) built-in browser. */
+  browsers = new Map<string, MockBrowser>();
 
   constructor() {
     const now = Date.now();
@@ -125,8 +130,11 @@ class MockEngine {
         },
         { id: 'acp-t1', kind: 'tool', event: { id: 'acp-t1', kind: 'read', title: 'Read', detail: 'src/runtime/acp.ts', state: 'complete' } },
         { id: 'acp-t2', kind: 'tool', event: { id: 'acp-t2', kind: 'edit', title: 'Edited', detail: 'src/runtime/acp.ts', state: 'complete' } },
+        { id: 'acp-a2', kind: 'message', role: 'assistant', text: 'Checking the protocol docs for the initialize handshake.' },
+        { id: 'browser:acp', kind: 'browser', chatId: 's-acp', startedAt: now - 2 * minute, url: mockBrowserUrl, title: mockBrowserTitle },
       ],
     });
+    this.browsers.set('s-acp', new MockBrowser('s-acp'));
     this.runStates.set('s-header', { type: 'runState', sessionId: 's-header', state: 'tool', label: 'Editing' });
     this.runStates.set('s-agents', { type: 'runState', sessionId: 's-agents', state: 'tool', label: 'Working' });
     this.finishingChatId = this.sessions.find(session => !this.chats.has(session.id) && !this.runStates.has(session.id))?.id;
@@ -159,6 +167,151 @@ export interface MockOptions {
    * mid-session). restarted | replaced: the bridge denies the hello.
    */
   state?: string;
+}
+
+/* Fake built-in browser (protocol.ts "Browser"): one page drawn into a canvas, answering watch, viewport, commands
+   and input so the phone's browser card can be clicked through. */
+
+const mockBrowserUrl = 'https://agentclientprotocol.com/protocol/initialization';
+const mockBrowserTitle = 'Initialization - Agent Client Protocol';
+/** Without a viewport the PC sends preview-sized frames (640 wide, the desktop page's 16:10). */
+const previewSize = { width: 640, height: 400 };
+const headerHeight = 56;
+const searchTop = 64;
+const searchHeight = 40;
+const contentHeight = 2200;
+
+class MockBrowser {
+  state: BrowserState;
+  viewport: BrowserViewport | undefined;
+  scrollY = 0;
+  searchFocused = false;
+  typed = '';
+  /** Recent taps in page coordinates (CSS px, document space), newest last. */
+  taps: { x: number; y: number }[] = [];
+  canvas = document.createElement('canvas');
+
+  constructor(chatId: string) {
+    this.state = {
+      chatId,
+      open: true,
+      url: mockBrowserUrl,
+      title: mockBrowserTitle,
+      loading: false,
+      canGoBack: true,
+      canGoForward: false,
+      tabCount: 1,
+      activeTab: 0,
+    };
+  }
+
+  size(): BrowserViewport {
+    return this.viewport ?? previewSize;
+  }
+
+  /** Fixed header (with the search box) over a long scrolling article; the tap points drawn where they landed. */
+  frame(): string {
+    const { width, height } = this.size();
+    const scale = this.viewport ? 2 : 1;
+    this.canvas.width = Math.round(width * scale);
+    this.canvas.height = Math.round(height * scale);
+    const context = this.canvas.getContext('2d')!;
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
+
+    // Article, scrolled.
+    context.save();
+    context.translate(0, -this.scrollY);
+    const margin = 20;
+    let y = headerHeight + searchHeight + 56;
+    context.fillStyle = '#111827';
+    context.font = '600 24px system-ui, sans-serif';
+    context.fillText(this.typed && !this.searchFocused ? `Results for "${this.typed}"` : 'Initialization', margin, y);
+    y += 28;
+    for (let section = 0; section < 14; section += 1) {
+      context.fillStyle = '#1f2937';
+      context.font = '600 17px system-ui, sans-serif';
+      context.fillText(`${section + 1}. ${['Handshake', 'Capabilities', 'Session setup', 'Timeouts', 'Errors'][section % 5]}`, margin, y + 24);
+      y += 40;
+      context.fillStyle = '#d1d5db';
+      for (let line = 0; line < 5; line += 1) {
+        const lineWidth = (width - margin * 2) * (line === 4 ? 0.55 : 0.92 - ((line * 7 + section * 3) % 10) / 60);
+        context.fillRect(margin, y, lineWidth, 9);
+        y += 18;
+      }
+      y += 16;
+    }
+    context.fillStyle = 'rgba(239, 68, 68, 0.85)';
+    for (const tap of this.taps) {
+      context.beginPath();
+      context.arc(tap.x, tap.y, 7, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+
+    // Header and search box stay put.
+    context.fillStyle = '#f8fafc';
+    context.fillRect(0, 0, width, headerHeight + searchHeight + 16);
+    context.fillStyle = '#e5e7eb';
+    context.fillRect(0, headerHeight + searchHeight + 16, width, 1);
+    context.fillStyle = '#4f46e5';
+    context.font = '700 18px system-ui, sans-serif';
+    context.fillText('ACP Docs', margin, 38);
+    context.fillStyle = '#ffffff';
+    context.strokeStyle = this.searchFocused ? '#4f46e5' : '#d1d5db';
+    context.lineWidth = this.searchFocused ? 2 : 1;
+    context.beginPath();
+    context.roundRect(margin, searchTop, width - margin * 2, searchHeight, 8);
+    context.fill();
+    context.stroke();
+    context.font = '16px system-ui, sans-serif';
+    context.fillStyle = this.typed ? '#111827' : '#9ca3af';
+    const shown = this.typed || 'Search docs';
+    context.fillText(shown, margin + 12, searchTop + 26);
+    if (this.searchFocused) {
+      const caretX = margin + 12 + (this.typed ? context.measureText(this.typed).width + 1 : 0);
+      context.fillStyle = '#4f46e5';
+      context.fillRect(caretX, searchTop + 10, 1.5, 20);
+    }
+    return this.canvas.toDataURL('image/jpeg', 0.82);
+  }
+
+  maxScroll(): number {
+    return Math.max(0, contentHeight - this.size().height);
+  }
+
+  /** Applies one input; answers whether the search box (the page's one editable) now has focus, for taps. */
+  input(input: BrowserUserInput): boolean | undefined {
+    const { width, height } = this.size();
+    switch (input.type) {
+      case 'tap': {
+        const x = input.x * width;
+        const y = input.y * height;
+        const inHeader = y < headerHeight + searchHeight + 16;
+        this.searchFocused = y >= searchTop && y <= searchTop + searchHeight && x >= 20 && x <= width - 20;
+        if (!inHeader) {
+          this.taps = [...this.taps.slice(-5), { x, y: y + this.scrollY }];
+        }
+        return this.searchFocused;
+      }
+      case 'scroll':
+        this.scrollY = Math.min(this.maxScroll(), Math.max(0, this.scrollY + input.deltaY * height));
+        return undefined;
+      case 'text':
+        if (this.searchFocused) this.typed += input.text;
+        return undefined;
+      case 'key':
+        if (!this.searchFocused) return undefined;
+        if (input.key === 'Backspace') this.typed = [...this.typed].slice(0, -1).join('');
+        if (input.key === 'Enter') {
+          this.searchFocused = false;
+          this.scrollY = 0;
+          this.state = { ...this.state, url: `https://agentclientprotocol.com/search?q=${encodeURIComponent(this.typed)}` };
+        }
+        return undefined;
+    }
+  }
 }
 
 /** A fake WebSocket talking to one shared MockEngine. */
@@ -265,11 +418,92 @@ class MockSocket implements CompanionTransport {
         const chat = engine.chats.get(envelope.chatId) ?? { timeline: [], subagents: {} };
         this.host({ type: 'timelineState', sessionId: envelope.chatId, timeline: chat.timeline, subagents: chat.subagents });
         this.host({ type: 'chatLoaded', sessionId: envelope.chatId });
+        const browser = engine.browsers.get(envelope.chatId);
+        if (browser) this.reply({ type: 'browserState', state: browser.state });
         return;
       }
       case 'post':
         this.handlePost(envelope.message);
         return;
+      case 'browserWatch': {
+        const browser = engine.browsers.get(envelope.chatId);
+        if (!browser) return;
+        if (envelope.watching) this.watching.add(envelope.chatId);
+        else this.watching.delete(envelope.chatId);
+        this.reply({ type: 'browserState', state: browser.state });
+        this.sendFrameSoon(envelope.chatId);
+        return;
+      }
+      case 'browserViewport': {
+        const browser = engine.browsers.get(envelope.chatId);
+        if (!browser) return;
+        browser.viewport = envelope.viewport ?? undefined;
+        browser.scrollY = Math.min(browser.scrollY, browser.maxScroll());
+        this.sendFrameSoon(envelope.chatId);
+        return;
+      }
+      case 'browserCommand':
+        this.handleBrowserCommand(envelope.chatId, envelope.command);
+        return;
+      case 'browserInput': {
+        const browser = engine.browsers.get(envelope.chatId);
+        if (!browser || !browser.state.open) return;
+        const urlBefore = browser.state.url;
+        const editable = browser.input(envelope.input);
+        if (envelope.input.type === 'tap') this.reply({ type: 'browserFocus', chatId: envelope.chatId, editable: !!editable });
+        if (browser.state.url !== urlBefore) this.reply({ type: 'browserState', state: browser.state });
+        this.sendFrameSoon(envelope.chatId);
+        return;
+      }
+    }
+  }
+
+  private watching = new Set<string>();
+  private frameTimers = new Map<string, number>();
+
+  /** Coalesces changes into one frame (~60 ms, a bit quicker than the PC's ~4/s so drags read in the mock). */
+  private sendFrameSoon(chatId: string): void {
+    if (this.frameTimers.has(chatId)) return;
+    const timer = window.setTimeout(() => {
+      this.frameTimers.delete(chatId);
+      const browser = this.engine.browsers.get(chatId);
+      if (!browser || !this.watching.has(chatId)) return;
+      this.reply({ type: 'browserFrame', chatId, dataUrl: browser.frame() });
+    }, 60);
+    // Not in `timers`: a cancelled run must not leave the chat without frames (reply() drops them once closed).
+    this.frameTimers.set(chatId, timer);
+  }
+
+  private handleBrowserCommand(chatId: string, command: Extract<CompanionClientEnvelope, { type: 'browserCommand' }>['command']): void {
+    const browser = this.engine.browsers.get(chatId);
+    if (!browser) return;
+    const publish = (next: Partial<BrowserState>) => {
+      browser.state = { ...browser.state, ...next };
+      this.reply({ type: 'browserState', state: browser.state });
+    };
+    switch (command.type) {
+      case 'close':
+        publish({ open: false, loading: false });
+        return;
+      case 'navigate':
+      case 'reload':
+      case 'back':
+      case 'forward': {
+        const url = command.type === 'navigate' ? command.url : command.type === 'back' ? mockBrowserUrl : browser.state.url;
+        browser.scrollY = 0;
+        publish({
+          url,
+          loading: true,
+          canGoBack: command.type !== 'back',
+        });
+        this.later(600, () => {
+          publish({ loading: false });
+          this.sendFrameSoon(chatId);
+        });
+        return;
+      }
+      default:
+        console.info('[mock] browser command', command);
     }
   }
 
@@ -336,6 +570,19 @@ class MockSocket implements CompanionTransport {
       case 'setApproval':
         engine.approvalMode = message.mode;
         this.host({ type: 'approvalState', mode: message.mode });
+        return;
+      case 'setUnifyFeature':
+        // Shut down PC: armed at once; the countdown starts 3 s later (the real PC waits for every task to finish).
+        if (message.id !== 'power.shutdownWhenIdle') return;
+        this.host({ type: 'shutdownArmed', armed: message.value === true });
+        if (message.value !== true) return;
+        for (let second = 60; second >= 50; second -= 1) {
+          this.later(3000 + (60 - second) * 1000, () => this.host({ type: 'shutdownCountdown', secondsLeft: second }));
+        }
+        return;
+      case 'cancelShutdown':
+        for (const timer of this.timers) window.clearTimeout(timer);
+        this.host({ type: 'shutdownCancelled' });
         return;
       default:
         console.info('[mock] post', message);

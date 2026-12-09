@@ -11,6 +11,7 @@ import type { CodexCliRuntime } from '../runtime/codexCli';
 import type { WorkspaceMirror } from '../runtime/shadow';
 import type { Checkpoint } from '../runtime/checkpoint';
 import type { LiveEdits } from '../unify/liveEdits';
+import type { EditReplay } from '../unify/editReplay';
 import type { CompactWatch } from '../runtime/midTurnCompact';
 import type { ChatMessage } from '../runtime/handoff';
 import type { TranscriptPart } from '../runtime/transcriptParts';
@@ -88,7 +89,7 @@ export interface SubagentProfile { name: string; description?: string; model: st
 
 export interface Actor { owner: string; label: string; readOnly: boolean }
 
-export interface ToolInfo { tool: string; input: Record<string, unknown>; autoAllowEdits?: boolean; workflowApproval?: { name: string; onAlways: () => void } }
+export interface ToolInfo { tool: string; input: Record<string, unknown>; autoAllowEdits?: boolean; workflowApproval?: { name: string; onAlways: () => void | Promise<void> } }
 
 /** The contract's SidebarMedia, plus the hash and size the renderer reads (view.ts predates them). */
 export type MediaItem = SidebarMedia & { hash: string; width?: number; height?: number };
@@ -162,6 +163,8 @@ export interface Chat {
   startedTools: Set<string>;
   /** Live edit preview of this turn's edit calls (spec "Live edit preview in chat"); reset when a turn starts. */
   liveEdits?: LiveEdits;
+  /** Replays this turn's whole-input edits (ACP, Codex exec) as a stream, so they type like Claude's; reset when a turn starts. */
+  editReplay?: EditReplay;
   /** Workspace-relative paths this chat's own edit tools (and its subagents') wrote this turn; reset when a turn starts. */
   turnEdits?: Set<string>;
   subagentIds: Set<string>;

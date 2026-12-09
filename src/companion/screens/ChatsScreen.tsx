@@ -10,6 +10,7 @@
  */
 import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { Button, ChatLoader, Icon } from '../../renderer/components';
+import { Collapse, createSpring } from '../../renderer/motion';
 import { RetypeText } from '../../renderer/motion/organic';
 import type { SidebarSession } from '../../renderer/protocol';
 import { unread, viewState } from '../../renderer/store';
@@ -80,6 +81,75 @@ function ChatRow(props: { session: SidebarSession }): JSX.Element {
   );
 }
 
+const openFoldersKey = 'unify-companion:open-folders';
+const noFolderKey = '\u0000no-folder';
+
+function readOpenFolders(): string[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(openFoldersKey) || '[]');
+    return Array.isArray(stored) ? stored.filter(item => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Folders start collapsed; the ones the user opens are remembered on this phone. */
+const [openFolders, setOpenFolders] = createSignal<ReadonlySet<string>>(new Set(readOpenFolders()));
+
+function toggleFolder(folderKey: string): void {
+  const next = new Set(openFolders());
+  if (next.has(folderKey)) {
+    next.delete(folderKey);
+  } else {
+    next.add(folderKey);
+  }
+  setOpenFolders(next);
+  localStorage.setItem(openFoldersKey, JSON.stringify([...next]));
+}
+
+function FolderSection(props: {
+  folderKey: string;
+  name: string;
+  path?: string;
+  sessions: SidebarSession[];
+  forceOpen: boolean;
+}): JSX.Element {
+  const open = () => props.forceOpen || openFolders().has(props.folderKey);
+  const chevronTurn = createSpring(() => (open() ? 90 : 0), 'indicator', { precision: 100 });
+  return (
+    <section class="list-section folder-section" classList={{ open: open() }}>
+      <button
+        type="button"
+        class="section-head folder-toggle"
+        aria-expanded={open()}
+        onClick={() => toggleFolder(props.folderKey)}
+      >
+        <span class="section-name">
+          <Icon
+            name="chevronRight"
+            size={12}
+            class="folder-chevron"
+            style={{ rotate: `${chevronTurn()}deg` }}
+          />
+          <Icon name="folder" size={13} />
+          {props.name}
+        </span>
+        <span class="folder-meta">
+          <Show when={props.path}>
+            <span class="section-meta">{shortPath(props.path!)}</span>
+          </Show>
+          <span class="folder-count">{props.sessions.length}</span>
+        </span>
+      </button>
+      <Collapse open={open()}>
+        <div class="folder-rows">
+          <For each={props.sessions}>{session => <ChatRow session={session} />}</For>
+        </div>
+      </Collapse>
+    </section>
+  );
+}
+
 export function ChatsScreen(): JSX.Element {
   const [query, setQuery] = createSignal('');
   const matches = (session: SidebarSession) => {
@@ -134,18 +204,13 @@ export function ChatsScreen(): JSX.Element {
 
       <For each={groups()}>
         {group => (
-          <section class="list-section">
-            <div class="section-head">
-              <span class="section-name">
-                <Icon name="folder" size={13} />
-                {group.project?.name || 'No folder'}
-              </span>
-              <Show when={group.project?.path}>
-                <span class="section-meta">{shortPath(group.project!.path)}</span>
-              </Show>
-            </div>
-            <For each={group.sessions}>{session => <ChatRow session={session} />}</For>
-          </section>
+          <FolderSection
+            folderKey={group.project?.path ?? noFolderKey}
+            name={group.project?.name || 'No folder'}
+            path={group.project?.path}
+            sessions={group.sessions}
+            forceOpen={query().trim().length > 0}
+          />
         )}
       </For>
 

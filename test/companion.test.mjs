@@ -53,6 +53,12 @@ test('all renderer global state is forwarded and replayed to a new phone', () =>
     assert.equal(shouldForward({ type }, null), true, type);
     assert.equal(cache.snapshot().some(message => message.type === type), false);
   }
+  // Only the latest armed shutdown state is replayed, after the global states.
+  cache.record({ type: 'shutdownArmed', armed: true });
+  cache.record({ type: 'shutdownCountdown', secondsLeft: 42 });
+  assert.deepEqual(cache.snapshot().filter(message => message.type.startsWith('shutdown')), [{ type: 'shutdownCountdown', secondsLeft: 42 }]);
+  cache.record({ type: 'shutdownCancelled' });
+  assert.equal(cache.snapshot().some(message => message.type.startsWith('shutdown')), false);
   assert.equal(shouldForward({ type: 'timelineState', sessionId: 'another' }, 'selected'), false);
 });
 
@@ -91,6 +97,10 @@ test('allowed posts enforce background creation and target chat', () => {
   assert.equal(allowedPost({ type: 'sendPrompt', prompt: 'hi' }), false);
   assert.equal(allowedPost({ type: 'renameSession', name: '   ' }), false);
   assert.equal(allowedPost({ type: 'sendPrompt', chatId: 'a', prompt: 'hi' }), true);
+  assert.equal(allowedPost({ type: 'setUnifyFeature', id: 'power.shutdownWhenIdle', value: true }), true);
+  assert.equal(allowedPost({ type: 'setUnifyFeature', id: 'power.shutdownWhenIdle', value: 'yes' }), false);
+  assert.equal(allowedPost({ type: 'setUnifyFeature', id: 'agents.noQuestions', value: true }), false);
+  assert.equal(allowedPost({ type: 'cancelShutdown' }), true);
 });
 
 test('pair fragment encodes token and websocket URL', () => {

@@ -8,7 +8,7 @@
  *               hand-drawn sections whose keywords match ("walnut" → Appearance)
  *
  * Rows are generated from catalog.ts (featureDefinitions plus the engine's own settings); Appearance, Agents,
- * Power, Accounts, Sync, Mobile companion (CompanionPage.tsx) and About add hand-drawn parts. Every change is posted at once and shows as soon as the engine echoes it.
+ * Power, Accounts, Passwords (PasswordsPage.tsx), Sync, Mobile companion (CompanionPage.tsx) and About add hand-drawn parts. Every change is posted at once and shows as soon as the engine echoes it.
  *
  * Two ways to mount it:
  *   <SettingsScreen />               nav inside the content card (default)
@@ -30,6 +30,7 @@ import { appInfo, requestAppInfo } from './adapters';
 import { rowMatches, rowsIn, sectionById, sectionMatches, sections, settingRows, type SectionId } from './catalog';
 import { CompanionPage } from './CompanionPage';
 import { PageStack } from './PageStack';
+import { PasswordsPage } from './PasswordsPage';
 import { InfoRow, SectionHead } from './parts';
 import { SettingRows } from './SettingControls';
 import { DesignCards } from './ThemePicker';
@@ -503,6 +504,8 @@ function SectionPage(props: { id: SectionId }): JSX.Element {
         return <PowerPage />;
       case 'accounts':
         return <AccountsPage />;
+      case 'passwords':
+        return <PasswordsPage />;
       case 'sync':
         return <SyncPage />;
       case 'companion':

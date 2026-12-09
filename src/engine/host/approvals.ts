@@ -20,12 +20,13 @@ import { addAllowRule, commandPrefix, isAlwaysAllowed } from '../sidebar/allowRu
 import type { Actor, ToolInfo, ChildRun, Chat } from './types';
 import { PARENT, EDIT_TOOLS, APPROVAL_TIMEOUT_MS } from './constants';
 import { pathCovers, isRiskyAction } from './helpers';
+import { previewJson } from './jsonPreview';
 
 /**
  * `background` marks a request from a background subagent, which stays open when the parent's turn ends.
  * `prefix` is the command prefix an "Always allow" answer would remember.
  */
-export function askInChat(this: ExtensionHost, sessionId: string | undefined, title: string, detail: string, background = false, prefix?: string, onAlways?: () => void): Promise<boolean> {
+export function askInChat(this: ExtensionHost, sessionId: string | undefined, title: string, detail: string, background = false, prefix?: string, onAlways?: () => void | Promise<void>): Promise<boolean> {
   if (!sessionId) return Promise.resolve(false);
   const asking = this.sessions().find(item => item.id === sessionId);
   const project = asking?.noFolder ? undefined : asking?.project?.path || this.currentProject()?.path;
@@ -117,7 +118,12 @@ export function settleApproval(this: ExtensionHost, id: string, allow: boolean, 
   clearTimeout(pending.timer);
   // "Always allow" remembers the command prefix for this project, so later matching requests skip the prompt.
   if (allow && always && pending.onAlways) {
-    try { pending.onAlways(); } catch (error) { this.output.appendLine(`Could not trust workflow: ${String(error)}`); }
+    const report = (error: unknown): void => this.output.appendLine(`Could not trust workflow: ${String(error)}`);
+    try {
+      void Promise.resolve(pending.onAlways()).catch(report);
+    } catch (error) {
+      report(error);
+    }
   }
   if (allow && always && !pending.onAlways && pending.project && pending.prefix) {
     try {
@@ -147,8 +153,8 @@ export async function requestPermission(this: ExtensionHost, params: Record<stri
   const path = locations.find(item => typeof item.path === 'string')?.path;
   const isEdit = ['edit', 'delete', 'move'].includes(String(tool?.kind || ''));
   const actor: Actor = child ? { owner: child.owner, label: child.label, readOnly: child.readOnly } : PARENT;
-  const shown = displayTool(title, tool?.rawInput && typeof tool.rawInput === 'object' ? JSON.stringify(tool.rawInput) : undefined);
-  const detail = `${shown.title}${shown.detail ? `: ${shown.detail}` : ''}${path ? ` (${path})` : ''} ${JSON.stringify(tool?.rawInput ?? tool?.content ?? '')}`;
+  const shown = displayTool(title, tool?.rawInput && typeof tool.rawInput === 'object' ? previewJson(tool.rawInput, 500) : undefined);
+  const detail = `${shown.title}${shown.detail ? `: ${shown.detail}` : ''}${path ? ` (${path})` : ''} ${previewJson(tool?.rawInput ?? tool?.content ?? '', 2000)}`;
   const verdict = await this.decideApproval(parent, actor, detail, isEdit ? { tool: 'Edit', input: { file_path: typeof path === 'string' ? path : undefined } } : { tool: title, input: {} });
   return verdict === true ? String(allow?.optionId || '') : reject ? String(reject.optionId || '') : undefined;
 }

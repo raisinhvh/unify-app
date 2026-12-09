@@ -19,7 +19,7 @@
  * A standalone context (the pop-out window, Popout.tsx) hides the grip and the pop-out button.
  */
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
-import { Button, Icon, IconButton, Loader, Menu, actionLabel, actionLoader, chatAction, type MenuEntry } from '../../components';
+import { Button, Icon, IconButton, Loader, Menu, Popover, actionLabel, actionLoader, chatAction, type MenuEntry } from '../../components';
 import { Collapse } from '../../motion';
 import { bridge, post } from '../../bridge';
 import type { PaneContext } from '../../shell/PaneGrid';
@@ -31,6 +31,7 @@ import { openProjectInFiles } from '../../shell/fileLinks';
 import { paneFullWidth, ScaleToWidth } from '../../shell/paneScale';
 import { feature } from '../../store/features';
 import { shortPath } from './projects';
+import { ChatSummary } from './ChatSummary';
 import { Composer, type ComposerApi } from './Composer';
 import { JobBar } from './JobBar';
 import { ScheduleBar } from './ScheduleBar';
@@ -194,6 +195,7 @@ export function ChatPane(props: { context: PaneContext }): JSX.Element {
   const session = () => viewState.sessions.find(item => item.id === chatId());
   const [moreOpen, setMoreOpen] = createSignal(false);
   const [moreAnchor, setMoreAnchor] = createSignal<HTMLButtonElement>();
+  const [summaryOpen, setSummaryOpen] = createSignal(false);
   const [renaming, setRenaming] = createSignal(false);
   const [paneElement, setPaneElement] = createSignal<HTMLDivElement>();
   let composer: ComposerApi | undefined;
@@ -219,6 +221,7 @@ export function ChatPane(props: { context: PaneContext }): JSX.Element {
   });
 
   const moreItems = (): MenuEntry[] => [
+    { id: 'summary', label: 'Chat summary' },
     { id: 'rename', label: 'Rename' },
     { kind: 'separator' },
     { id: 'delete', label: 'Delete chat', danger: true },
@@ -226,6 +229,7 @@ export function ChatPane(props: { context: PaneContext }): JSX.Element {
 
   const onMore = (id: string) => {
     setMoreOpen(false);
+    if (id === 'summary') setSummaryOpen(true);
     if (id === 'rename') setRenaming(true);
     if (id === 'delete') post({ type: 'deleteSession', sessionId: chatId() });
   };
@@ -333,6 +337,15 @@ export function ChatPane(props: { context: PaneContext }): JSX.Element {
       </ScaleToWidth>
       <QuoteSelection root={paneElement()} onQuote={text => composer?.quote(text)} />
       <Menu anchor={moreAnchor()} open={moreOpen()} onClose={() => setMoreOpen(false)} placement="bottom-end" items={moreItems()} onSelect={onMore} />
+      <Popover
+        anchor={moreAnchor()}
+        open={summaryOpen()}
+        onClose={() => setSummaryOpen(false)}
+        placement="bottom-end"
+        class="chat-summary-popover"
+      >
+        <ChatSummary chatId={chatId()} />
+      </Popover>
     </div>
   );
 }

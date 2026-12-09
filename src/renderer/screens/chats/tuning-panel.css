@@ -1,0 +1,147 @@
+/* Live tuning panel card (TuningPanelCard.tsx). Flat row on the interrupt guide line, like questions. */
+
+.tuning-panel {
+  min-width: 0;
+}
+
+.tuning-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tuning-description,
+.tuning-control-description {
+  color: var(--text3);
+  overflow-wrap: anywhere;
+}
+
+.tuning-error {
+  color: var(--danger, var(--warn));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tuning-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tuning-group-name {
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tuning-control {
+  display: grid;
+  grid-template-columns: minmax(96px, 38%) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tuning-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tuning-label-text {
+  color: var(--text2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 160ms ease;
+}
+
+.tuning-control.changed .tuning-label-text {
+  color: var(--text);
+}
+
+.tuning-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tuning-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tuning-readout {
+  /* Fixed width so every slider track in a panel ends at the same x, whatever the unit. */
+  width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tuning-number {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tuning-unit {
+  color: var(--text3);
+}
+
+.tuning-field {
+  box-sizing: border-box;
+  width: 96px;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  outline: none;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuning-field.tuning-text {
+  width: 100%;
+}
+
+.tuning-field:focus {
+  border-color: var(--text3);
+}
+
+.tuning-field:disabled {
+  color: var(--text3);
+}
+
+.tuning-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.tuning-apply {
+  margin-left: auto;
+  color: var(--text3);
+}
+
+.tuning-status {
+  color: var(--text2);
+}
+
+.tuning-panel.resolved .tuning-label-text {
+  color: var(--text3);
+}

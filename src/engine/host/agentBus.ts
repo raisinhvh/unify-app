@@ -20,10 +20,16 @@ export function onAgentBusEvent(this: ExtensionHost, event: AgentBusEvent): void
   }
   const message: AgentMessage = event.message;
   const chatId = this.agentRoster.get(message.toId)?.chatId ?? this.agentRoster.get(message.fromId)?.chatId ?? message.toId;
-  this.sidebar.postMessage({ type: 'agentMessage', chatId, message });
+  // The message is saved in the chat's timeline, so a chat whose history isn't loaded yet loads it first;
+  // otherwise the message would be dropped (or saved over that history).
+  const post = (target: string) => {
+    if (this.sessions().some(session => session.id === target)) this.replayTranscript(target);
+    this.sidebar.postMessage({ type: 'agentMessage', chatId: target, message });
+  };
+  post(chatId);
   // The sender's chat shows what it sent too, when that is a different chat (e.g. a message to another chat's agent).
   const senderChatId = this.agentRoster.get(message.fromId)?.chatId;
-  if (senderChatId && senderChatId !== chatId) this.sidebar.postMessage({ type: 'agentMessage', chatId: senderChatId, message });
+  if (senderChatId && senderChatId !== chatId) post(senderChatId);
   // A message from a subagent lands in that subagent's own feed as an outgoing row.
   const sender = [...this.childRuns].find(run => run.agentId === message.fromId);
   if (sender) {

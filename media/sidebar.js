@@ -2549,7 +2549,7 @@
       }
       case 'sessionDeleted':
         if (unread.delete(message.sessionId)) saveLocal();
-        for (const table of [state.timeline, state.messages, state.subagents, state.runStates, state.queues, state.jobs]) delete table?.[message.sessionId];
+        for (const table of [state.timeline, state.subagents, state.runStates, state.queues, state.jobs]) delete table?.[message.sessionId];
         jobBarExpanded.delete(message.sessionId);
         break;
       case 'jobState':
@@ -2595,14 +2595,13 @@
       }
       case 'instructionSaved': el('instruction-form').hidden = true; state.error = undefined; break;
       case 'showPage': showPage(message.page); break;
-      case 'userMessage': (state.messages[message.sessionId] ||= []).push({ role: 'user', text: message.text }); (state.timeline[message.sessionId] ||= []).push({ id: message.entryId || `user:${Date.now()}`, kind: 'message', role: 'user', text: message.text }); break;
+      case 'userMessage': (state.timeline[message.sessionId] ||= []).push({ id: message.entryId || `user:${Date.now()}`, kind: 'message', role: 'user', text: message.text }); break;
       case 'assistantDelta': {
-        const items = state.messages[message.sessionId] ||= []; const last = items[items.length - 1]; if (last && last.role === 'assistant') last.text += message.text; else items.push({ role: 'assistant', text: message.text });
         const timeline = state.timeline[message.sessionId] ||= []; const id = message.entryId || `assistant:${timeline.length}`;
         const entry = timeline.find(item => item.id === id); if (entry) entry.text += message.text; else timeline.push({ id, kind: 'message', role: 'assistant', text: message.text });
         break;
       }
-      case 'assistantMessage': (state.messages[message.sessionId] ||= []).push({ role: 'assistant', text: message.text }); (state.timeline[message.sessionId] ||= []).push({ id: `assistant:${Date.now()}`, kind: 'message', role: 'assistant', text: message.text }); break;
+      case 'assistantMessage': (state.timeline[message.sessionId] ||= []).push({ id: `assistant:${Date.now()}`, kind: 'message', role: 'assistant', text: message.text }); break;
       case 'runState':
         if (state.runStates[message.sessionId]?.state === 'cancelling' && message.state === 'idle') {
           if (message.sessionId === state.activeSessionId) state.tools = state.tools.map(tool => tool.state === 'running' ? { ...tool, state: 'cancelled' } : tool);

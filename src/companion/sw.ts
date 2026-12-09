@@ -82,7 +82,8 @@ worker.addEventListener('fetch', event => {
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      // no-cache: revalidate with the server, so a deploy shows up on the next open instead of after Pages' 10 min max-age.
+      fetch(request, { cache: 'no-cache' })
         .then(response => {
           const copy = response.clone();
           void caches.open(cacheName).then(cache => cache.put(scope, copy));

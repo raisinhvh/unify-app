@@ -25,6 +25,15 @@ function expiresAt(token: string): number {
   try { return int(record(JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8')))?.exp) * 1000; } catch { return NaN; }
 }
 
+/** The Cursor Agent CLI's access token, or undefined when it is missing or expired. */
+export async function readCursorToken(): Promise<string | undefined> {
+  let token: unknown;
+  try { token = record(JSON.parse(await readFile(authFile(), 'utf8')))?.accessToken; } catch { /* Missing credentials. */ }
+  if (typeof token !== 'string' || !token) return undefined;
+  const expiry = expiresAt(token);
+  return Number.isFinite(expiry) && expiry <= Date.now() ? undefined : token;
+}
+
 /**
  * Read Cursor plan usage for the signed-in Cursor Agent CLI account. Uses Cursor's undocumented
  * dashboard API, so it may stop working if Cursor changes it. Never modifies CLI credentials.

@@ -1,0 +1,195 @@
+/* Chat summary popover (ChatSummary.tsx): calm, compact, no cards; hairlines between sections. */
+
+.popover.chat-summary-popover {
+  width: 300px;
+  padding: 0;
+}
+
+.chat-summary {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 12px;
+  color: var(--text);
+}
+
+.chat-summary-title {
+  margin: 0 0 4px;
+  color: var(--text);
+}
+
+.chat-summary-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.chat-summary-section + .chat-summary-section {
+  border-top: var(--line-divider);
+}
+
+.chat-summary-section.chat-summary-footer {
+  padding-bottom: 2px;
+}
+
+.chat-summary-label {
+  margin: 0;
+  color: var(--text3);
+  text-transform: var(--section-case);
+  letter-spacing: var(--section-tracking);
+}
+
+.chat-summary-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-summary-muted {
+  color: var(--text3);
+}
+
+.chat-summary-strong {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- context */
+
+.chat-summary-context-head,
+.chat-summary-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chat-summary-figure {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: calc(20px * var(--text-scale, 1));
+  font-weight: var(--weight-heading);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-summary-figure-of {
+  color: var(--text3);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 400;
+}
+
+.chat-summary-percent {
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  transition: color 200ms ease-out;
+}
+
+.chat-summary-percent.warn {
+  color: var(--warn);
+}
+
+.chat-summary-meter {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  background: var(--hover);
+  border-radius: var(--radius-round);
+}
+
+.chat-summary-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--radius-round);
+  background: var(--accent);
+  transition: background-color 200ms ease-out;
+}
+
+.chat-summary-meter-fill.warn {
+  background: var(--warn);
+}
+
+.chat-summary-secondary {
+  align-self: flex-start;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- tokens */
+
+.chat-summary-hit {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text3);
+}
+
+.chat-summary-footer {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chat-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-summary-cell-label {
+  overflow: hidden;
+  color: var(--text3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-summary-cell-value {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- breakdowns */
+
+.chat-summary-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-summary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(64px, auto);
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.chat-summary-row-name {
+  overflow: hidden;
+  color: var(--text2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-summary-row > .chat-summary-num {
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- states */
+
+.chat-summary-loading {
+  display: grid;
+  place-items: center;
+  padding: 20px 0 14px;
+  color: var(--text2);
+}
+
+.chat-summary-quiet {
+  margin: 0;
+  padding: 10px 0 2px;
+  color: var(--text3);
+}

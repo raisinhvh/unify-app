@@ -11,11 +11,12 @@ import { HubScreen } from './hub/HubScreen';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen';
 import { ProvidersScreen } from './providers/ProvidersScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
+import { StatsScreen } from './stats/StatsScreen';
 import { ToolpacksScreen } from './toolpacks/ToolpacksScreen';
 import { UpdatesScreen } from './updates/UpdatesScreen';
 import { WorkflowsScreen } from './workflows/WorkflowsScreen';
 
-type ScreenRoute = 'knowledge' | 'workflows' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'settings' | 'updates' | 'setup';
+type ScreenRoute = 'knowledge' | 'workflows' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'stats' | 'settings' | 'updates' | 'setup';
 
 const screens: Record<ScreenRoute, () => JSX.Element> = {
   knowledge: () => <KnowledgeScreen />,
@@ -24,6 +25,7 @@ const screens: Record<ScreenRoute, () => JSX.Element> = {
   hub: () => <HubScreen />,
   agents: () => <AgentsScreen />,
   providers: () => <ProvidersScreen />,
+  stats: () => <StatsScreen />,
   settings: () => <SettingsScreen />,
   updates: () => <UpdatesScreen />,
   setup: () => null,

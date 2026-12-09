@@ -123,6 +123,8 @@ type SidebarWebviewPayload =
   | { type: 'sendPrompt'; prompt: string; images?: SidebarImage[]; mode?: 'interrupt' | 'queue'; subagentId?: string }
   | { type: 'unqueue'; sessionId: string; index: number }
   | { type: 'editMessage'; sessionId: string; entryId: string; text: string }
+  /** Copies the chat through this user message's turn into a new chat, leaving the source running. */
+  | { type: 'forkChat'; sessionId: string; entryId: string }
   | { type: 'readInstruction'; id: string }
   | { type: 'openInstruction'; id: string }
   | { type: 'saveInstruction'; id?: string; kind: 'rule' | 'skill'; scope: 'workspace' | 'global'; file?: string; name?: string; description?: string; content: string }
@@ -130,6 +132,10 @@ type SidebarWebviewPayload =
   | { type: 'setApproval'; mode: ApprovalMode }
   | { type: 'approvalResponse'; id: string; allow: boolean; /** Also persist an allow rule for this project and command prefix. */ always?: boolean }
   | { type: 'questionResponse'; id: string; answers: string[] | null }
+  /** Unify: tuning panel edits. `values` may hold only the controls that changed. Sent at most every ~60 ms while dragging. */
+  | { type: 'tuningChange'; sessionId: string; panelId: string; values: Record<string, TuningValue> }
+  /** keep: send final values to the chat's agent. reset: back to initial values, panel stays live. discard: reset and close. */
+  | { type: 'tuningAction'; sessionId: string; panelId: string; action: 'keep' | 'reset' | 'discard' }
   | { type: 'pickToolpack' }
   | { type: 'toolpackAction'; id: string; action: 'enable' | 'disable' | 'reload' | 'remove' }
   | { type: 'cancel' }
@@ -275,6 +281,58 @@ export interface SidebarQuestion {
   options: { label: string; description?: string }[];
   /** The user may pick several options; their labels are joined with ", ". */
   multiSelect?: boolean;
+}
+
+/** Unify: live tuning panels (docs/contracts/tuning.md). */
+export type TuningValue = number | boolean | string;
+
+export interface TuningOption {
+  value: string;
+  label?: string;
+}
+
+export interface TuningControl {
+  /** Unique within the panel; the key in the values record and the `{{id}}` placeholder. */
+  id: string;
+  label: string;
+  type: 'slider' | 'number' | 'dropdown' | 'checkbox' | 'color' | 'text';
+  /** Current value. Numbers for slider/number, boolean for checkbox, '#rrggbb' for color, string otherwise. */
+  value: TuningValue;
+  /** Value when the panel was created; Reset and Discard go back to it. */
+  initial: TuningValue;
+  description?: string;
+  /** Controls with the same group are shown under one small heading, in order of first appearance. */
+  group?: string;
+  /** slider/number. A slider requires min and max. */
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** dropdown only. */
+  options?: TuningOption[];
+}
+
+/** Where changed values go. The JSON file is always written; `tool` additionally calls a toolpack tool. */
+export interface TuningApply {
+  /** Absolute path of the JSON file holding `{ [controlId]: value }`, rewritten on every change. */
+  file: string;
+  /** Toolpack tool to call (latest values win; never more than one call in flight), e.g. roblox_execute. */
+  tool?: string;
+  /** Arguments for `tool`. In every string, `{{id}}` becomes that control's literal and `{{values}}` the JSON object. */
+  arguments?: Record<string, unknown>;
+}
+
+export interface TuningPanel {
+  panelId: string;
+  title: string;
+  description?: string;
+  controls: TuningControl[];
+  apply: TuningApply;
+  /** live: user can tune. kept: values sent back to the agent. discarded: initial values restored. Both end states are read-only. */
+  status: 'live' | 'kept' | 'discarded';
+  /** Last apply through `tool`; absent when the panel has no tool. */
+  applyState?: { state: 'idle' | 'applying' | 'error'; error?: string; appliedAt?: number };
+  createdAt: number;
 }
 
 export interface SidebarSession {
@@ -532,7 +590,14 @@ export type SidebarTimelineItem =
   /** Unify: an agent-to-agent message that involves this chat's agents ("who → who"). Shown behind agents.messaging.showInChat. */
   | { id: string; kind: 'agentMessage'; message: AgentMessage }
   /** Unify: one workflow run's live card (docs/contracts/workflows.md). The id is `workflow:${run.runId}`; every workflowEvent replaces `run`. */
-  | { id: string; kind: 'workflow'; run: WorkflowRun };
+  | { id: string; kind: 'workflow'; run: WorkflowRun }
+  /** Unify: a live tuning panel (docs/contracts/tuning.md). The id is `tuning:${panel.panelId}`; every tuningEvent replaces `panel`. */
+  | { id: string; kind: 'tuning'; panel: TuningPanel }
+  /**
+   * Unify: the chat's built-in browser (src/engine/browser/contract.ts). Added at the first browser call of a turn;
+   * the id is `browser:${startedAt}`. Only the chat's newest browser card is live; `url`/`title` follow the page.
+   */
+  | { id: string; kind: 'browser'; chatId: string; startedAt: number; url?: string; title?: string };
 
 type SidebarHostPayload =
   /** `reset` replaces everything, including agent messages a resent timeline would otherwise keep. */
@@ -584,6 +649,8 @@ type SidebarHostPayload =
   | { type: 'noteMessage'; sessionId: string; entryId: string; icon?: string; text: string }
   /** Unify: a workflow run's full snapshot. Adds the `workflow:${runId}` timeline entry, or replaces its run. Throttled by the engine. */
   | { type: 'workflowEvent'; sessionId: string; run: WorkflowRun }
+  /** Unify: a tuning panel's full snapshot. Adds the `tuning:${panelId}` timeline entry, or replaces its panel. */
+  | { type: 'tuningEvent'; sessionId: string; panel: TuningPanel }
   | { type: 'runState'; sessionId: string; state: 'idle' | 'thinking' | 'tool' | 'cancelling'; label?: string }
   | { type: 'toolEvent'; event: SidebarToolEvent; sessionId?: string; entryId?: string }
   | { type: 'toolState'; tools: SidebarToolEvent[] }
@@ -650,7 +717,6 @@ export interface SidebarViewState {
   usage: Record<string, SidebarAccountUsage>;
   dependencies: SidebarDependency[];
   cursor: CursorAccountState;
-  messages: Record<string, { role: 'user' | 'assistant'; text: string }[]>;
   timeline: Record<string, SidebarTimelineItem[]>;
   tools: SidebarToolEvent[];
   subagents: Record<string, Record<string, SidebarSubagent>>;
@@ -708,7 +774,7 @@ export function normalizeCompactTokens(value: unknown): number {
 export const initialSidebarState = (): SidebarViewState => ({
   page: 'chat', approvalMode: 'ask', subagentProfiles: [], instructions: [], toolpacks: [], features: defaultFeatures(), unifyFeatures: {}, nameModel: {}, reviewModel: {}, summaryModel: {}, deciderModel: {}, explorerModel: {}, smartAutoRanks: [], autoCompactTokens: DEFAULT_COMPACT_TOKENS, voiceCommands: defaultVoiceCommands(), voiceAvailable: process.platform === 'win32', processPriority: 'normal', slashCommands: SLASH_COMMANDS.map(command => ({ ...command })), jobs: {}, accessibility: defaultAccessibility(), sync: { connected: false, auto: true }, railIcons: [...RAIL_FALLBACK_ICONS], sessions: [], models: [], providerLabel: 'No provider', accountLabel: 'No account connected',
   accountConnected: false, accounts: [], usage: {}, dependencies: [], cursor: { connected: false, label: 'Not connected' },
-  messages: {}, timeline: {}, tools: [], subagents: {}, diffs: [], runStates: {}, queues: {},
+  timeline: {}, tools: [], subagents: {}, diffs: [], runStates: {}, queues: {},
 });
 
 export function escapeHtml(value: unknown): string {

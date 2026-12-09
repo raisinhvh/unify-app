@@ -55,22 +55,22 @@ export async function runWorkflow(this: ExtensionHost, chat: Chat, actor: Actor,
   if (!workflow?.manifest) return { text: workflow?.error || `Workflow not found: ${args.path}`, isError: true };
   const validation = validateInputs(workflow.manifest, args.inputs || {});
   if ('error' in validation) return { text: validation.error, isError: true };
-  const hash = workflowHash(workflow.path);
+  const hash = await workflowHash(workflow.path);
   const userApproved = userAction && approvedHash === hash;
-  if (!userApproved && !isTrusted(hash)) {
+  if (!userApproved && !await isTrusted(hash)) {
     const command = workflowCommand(workflow.manifest, workflow.path);
     const verdict = await this.decideApproval(chat, actor, `Run workflow ${workflow.manifest.name}: ${command}`, {
       tool: 'Bash', input: { command }, workflowApproval: { name: workflow.manifest.name, onAlways: () => trustWorkflow(hash, workflow.path) },
     });
     if (verdict !== true) return { text: typeof verdict === 'string' ? verdict : 'Workflow run was not approved.', isError: true };
-    if (workflowHash(workflow.path) !== hash) return { text: 'The workflow files changed while waiting for approval. Run it again to review the new version.', isError: true };
+    if (await workflowHash(workflow.path) !== hash) return { text: 'The workflow files changed while waiting for approval. Run it again to review the new version.', isError: true };
   }
   const runId = randomUUID();
   const child = !userAction && actor.owner !== chat.ownerId ? [...this.childRuns].find(item => item.owner === actor.owner) : undefined;
-  const runDir = newRunDir(runId);
+  const runDir = await newRunDir(runId);
   const run: WorkflowRun = { runId, name: workflow.manifest.name, path: workflow.path, scope: workflow.scope, state: 'running', startedAt: Date.now(), startedBy: userAction ? 'You' : actor.label, elements: [], log: [], logTotal: 0, runDir };
   const record = { runId, workflowId: workflow.id, chatId: chat.record.id, startedAt: run.startedAt, startedBy: run.startedBy };
-  appendRunRecord({ ...record, state: 'running' });
+  await appendRunRecord({ ...record, state: 'running' });
   // Point Claude tooling inside the workflow (transcript reports, CLI calls) at the chat's own Claude account directory.
   const ownAccount = this.oauthAccounts.get(chat.record.accountId);
   const claudeAccount = ownAccount?.provider === 'claude-cli' ? ownAccount : this.oauthAccounts.getDefault('claude-cli');
@@ -87,18 +87,25 @@ export async function runWorkflow(this: ExtensionHost, chat: Chat, actor: Actor,
   });
   activeRuns.set(runId, { process, chatId: chat.record.id, background: !!args.background, inputs: validation.values, workflowId: workflow.id });
   previousRuns.set(runId, { run, inputs: validation.values, hash });
+  if (previousRuns.size > 200) previousRuns.delete(previousRuns.keys().next().value!);
   const cancelWatch = args.background ? undefined : setInterval(() => { if (chat.cancelRequested) process.cancel(); }, 100);
   const waitable: BackgroundRun | undefined = args.background ? { runId, name: workflow.manifest.name, owner: actor.owner, finished: Promise.resolve({ text: '' }), waiters: 0 } : undefined;
-  const done = process.finished.then(finished => {
+  const done = process.finished.then(async finished => {
     if (cancelWatch) clearInterval(cancelWatch);
     activeRuns.delete(runId);
-    appendRunRecord({ ...record, state: finished.state, endedAt: finished.endedAt, summary: finished.summary });
+    await appendRunRecord({ ...record, state: finished.state, endedAt: finished.endedAt, summary: finished.summary });
     const result = outcome(finished, process.outputs);
     if (waitable) {
       waitable.result = result;
       // An agent inside wait_for_workflows receives the result there, so it does not also arrive as a message.
       if (!waitable.waiters) queueUserMessage(actor.owner === chat.ownerId ? chat.record.id : [...this.childRuns].find(child => child.owner === actor.owner)?.agentId || chat.record.id, `Workflow ${finished.name} (${runId}) finished: ${result.text}`);
     }
+    return result;
+  }).catch(error => {
+    if (cancelWatch) clearInterval(cancelWatch);
+    activeRuns.delete(runId);
+    const result: DelegateResult = { text: `Workflow ${runId} failed: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+    if (waitable) waitable.result = result;
     return result;
   });
   if (waitable) {

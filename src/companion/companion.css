@@ -243,6 +243,46 @@ button {
   letter-spacing: var(--section-tracking, normal);
 }
 
+.folder-toggle {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.folder-toggle:active {
+  color: var(--text);
+}
+
+.folder-chevron {
+  flex: none;
+  color: var(--text3);
+}
+
+.folder-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.folder-count {
+  flex: none;
+  color: var(--text3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .section-link {
   border: 0;
   background: none;
@@ -658,6 +698,25 @@ button {
   will-change: transform;
 }
 
+/* The desktop shutdown countdown (renderer ShutdownOverlay), over every page and sheet on the phone. */
+.companion-shell .shutdown-overlay {
+  position: fixed;
+  z-index: 70;
+  padding: 0 16px;
+}
+
+.companion-shell .shutdown-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 340px;
+}
+
+.shutdown-armed-glyph {
+  display: grid;
+  place-items: center;
+  color: var(--warn);
+}
+
 .toast {
   position: fixed;
   left: 50%;
@@ -814,6 +873,29 @@ button {
 /* The composer may sit inside the home-indicator inset: the indicator only uses its bottom ~13pt. */
 .chat-body .chat-pane-bottom {
   padding: 0 calc(var(--safe-right) + 8px) max(calc(var(--safe-bottom) - 14px), 8px) calc(var(--safe-left) + 8px);
+}
+
+/* Expanded browser (BrowserCard + RemotePage): the address field takes the room, the icons keep their small size
+   without clipping, and the toolbar clears the side insets in landscape. The page fills the rest, full bleed. */
+/* The expanded surface covers the whole chat screen, its header included, so the toolbar clears the status bar. */
+.companion-shell .bc-remote .bc-chrome {
+  padding-top: var(--safe-top);
+}
+
+.companion-shell .bc-remote .bc-toolbar {
+  gap: 0;
+  height: 44px;
+  padding: 0 calc(var(--safe-right) + 4px) 0 calc(var(--safe-left) + 4px);
+}
+
+.companion-shell .bc-remote .bc-toolbar > .icon-button {
+  flex: none;
+}
+
+.companion-shell .bc-remote .bc-address-field {
+  min-width: 0;
+  height: 32px;
+  margin: 0 4px;
 }
 
 /* While a turn runs: Stop sits beside a Send that is shown disabled (sending waits for the turn). */

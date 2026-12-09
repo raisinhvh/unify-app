@@ -7,7 +7,9 @@
  *   Menu                   groups, checks, hints, keyboard
  *   Select                 text button + Menu
  *   Tooltip / TooltipHost  tooltip(el, content) ref helper; one host in App
- *   Toggle                 flat switch on the Control spring
+ *   Toggle                 flat switch on the Control spring (also the checkbox of tuning panels)
+ *   Slider                 track + fill + thumb; direct drag, keys, step snapping (snapToStep, stepDecimals)
+ *   ColorSwatch            swatch opening the system picker + hex field (normalizeHex)
  *   TreeFolder, TreeItem   file-system tree with guide lines, chevron spring, Collapse
  *   FindBar                find in document (Ctrl+F): controller, DOM / textarea highlight surfaces, scoped shortcuts;
  *                          contents-search pieces (MatchCaseToggle, MatchSnippet, createContentSearch)
@@ -23,6 +25,8 @@ export { Menu, type MenuEntry, type MenuProps } from './Menu';
 export { Select, type SelectOption, type SelectProps } from './Select';
 export { tooltip, TooltipHost, type TooltipOptions } from './Tooltip';
 export { Toggle, type ToggleProps } from './Toggle';
+export { Slider, snapToStep, stepDecimals, type SliderProps } from './Slider';
+export { ColorSwatch, normalizeHex, type ColorSwatchProps } from './ColorSwatch';
 export { TreeFolder, TreeItem, type TreeFolderProps, type TreeItemProps } from './Tree';
 export {
   createContentSearch,

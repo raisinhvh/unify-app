@@ -7,11 +7,20 @@ import { mediaFilePath, readMediaIndex } from '../../engine/unify/media/store';
 import WebSocket, { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import webpush from 'web-push';
-import type { SidebarHostMessage } from '../../engine/sidebar/view';
+import type { BrowserState, BrowserUserCommand, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
+import type { SidebarHostMessage, SidebarWebviewMessage } from '../../engine/sidebar/view';
 import { CompanionCache, allowedPost, shouldForward } from './cache';
 import { COMPANION_APP_URL, COMPANION_PROTOCOL_VERSION, type CompanionClientEnvelope, type CompanionPushPayload, type CompanionServerEnvelope, type CompanionStatus } from './protocol';
 import { QuickTunnel } from './tunnel';
 import { deployRelay, publishRelay } from './relay';
+export interface CompanionBrowserHost {
+	state(chatId: string): BrowserState | undefined;
+	onState(listener: (state: BrowserState) => void): () => void;
+	watchRemote(chatId: string, watcherId: string, send: ((dataUrl: string) => void) | undefined): void;
+	setRemoteViewport(chatId: string, watcherId: string, viewport: BrowserViewport | null): void;
+	userCommand(chatId: string, command: BrowserUserCommand): void;
+	userInput(chatId: string, input: BrowserUserInput): Promise<{ editable?: boolean }>;
+}
 interface StoredPairing {
 	enabled: boolean;
 	token: string;
@@ -20,6 +29,8 @@ interface StoredPairing {
 		privateKey: string;
 	};
 	cloudflare?: { accountId: string; accountName: string; relayUrl: string };
+	/** Chats the phone has acted in (prompt, answer, approval, ...); only these get push notifications. Oldest first. */
+	phoneChats: string[];
 	subscriptions: Record<string, {
 		endpoint: string;
 		keys: {
@@ -36,17 +47,59 @@ interface Phone {
 	chatId: string | null;
 	visible: boolean;
 	authenticated: boolean;
+	watches: Set<string>;
+	viewports: Set<string>;
 }
 /** Encode the fragment-only pair payload without leaking the token to the Pages origin. */
 export function pairUrl(publicUrl: string, token: string, name = hostname(), relayUrl?: string): string {
 	const payload = { u: `${publicUrl.replace(/^http/, 'ws')}/ws`, t: token, n: name, v: COMPANION_PROTOCOL_VERSION, ...(relayUrl ? { r: relayUrl } : {}) };
 	return `${COMPANION_APP_URL}#pair=${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
 }
+const PHONE_CHAT_LIMIT = 500;
+function validBrowserChat(chatId: unknown): chatId is string {
+	return typeof chatId === 'string' && chatId.length > 0 && chatId.length <= 128;
+}
+function validBrowserInput(input: unknown): input is BrowserUserInput {
+	if (!input || typeof input !== 'object') return false;
+	const value = input as Record<string, unknown>;
+	const fraction = (number: unknown): boolean => typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 1;
+	if (value.type === 'tap') return fraction(value.x) && fraction(value.y);
+	if (value.type === 'scroll') return fraction(value.x) && fraction(value.y) && fraction(value.deltaX) && fraction(value.deltaY);
+	if (value.type === 'text') return typeof value.text === 'string' && value.text.length <= 2000;
+	return value.type === 'key' && typeof value.key === 'string' && value.key.length > 0 && value.key.length <= 64;
+}
+/**
+ * Chat a phone action belongs to: its explicit chat (sendPrompt/cancel carry chatId, newSession carries id),
+ * otherwise the chat the phone has open (approval/question answers, edits, queue changes).
+ * Global actions (refreshUsage) and session management elsewhere (rename/delete) do not count.
+ */
+function postChatId(message: SidebarWebviewMessage, openChatId: string | null): string | undefined {
+	const routed = message as SidebarWebviewMessage & {
+		chatId?: unknown;
+		sessionId?: unknown;
+		id?: unknown;
+	};
+	if (message.type === 'refreshUsage' || message.type === 'renameSession' || message.type === 'deleteSession') {
+		return undefined;
+	}
+	if (message.type === 'newSession') {
+		return typeof routed.id === 'string' ? routed.id : undefined;
+	}
+	if (typeof routed.chatId === 'string' && routed.chatId) {
+		return routed.chatId;
+	}
+	if (typeof routed.sessionId === 'string' && routed.sessionId) {
+		return routed.sessionId;
+	}
+	return openChatId || undefined;
+}
 /** Electron-independent bridge for one desktop process. */
 export class CompanionBridge {
 	private readonly path: string;
 	private readonly cache = new CompanionCache();
 	private readonly phones = new Set<Phone>();
+	private browser?: CompanionBrowserHost;
+	private unsubscribeBrowser?: () => void;
 	private readonly listeners = new Set<(status: CompanionStatus) => void>();
 	private data: StoredPairing;
 	private server?: Server;
@@ -69,10 +122,26 @@ export class CompanionBridge {
 			token: stored.token || randomBytes(32).toString('base64url'),
 			vapid: stored.vapid?.publicKey && stored.vapid.privateKey ? stored.vapid : webpush.generateVAPIDKeys(),
 			subscriptions: stored.subscriptions || {},
+			phoneChats: Array.isArray(stored.phoneChats) ? stored.phoneChats.filter(id => typeof id === 'string') : [],
 			cloudflare: stored.cloudflare,
 		};
 		this.status = { enabled: this.data.enabled, state: 'off', devices: [], cloudflare: this.cloudflareStatus() };
 		this.save();
+	}
+	/** Attach the Electron-owned browser without importing Electron into the bridge. */
+	attachBrowser(host: CompanionBrowserHost): void {
+		this.unsubscribeBrowser?.();
+		for (const phone of this.phones) this.cleanupBrowser(phone);
+		this.browser = host;
+		this.unsubscribeBrowser = host.onState(state => {
+			for (const phone of this.phones) if (phone.authenticated) this.send(phone, { type: 'browserState', state });
+		});
+	}
+	private cleanupBrowser(phone: Phone): void {
+		for (const chatId of phone.watches) this.browser?.watchRemote(chatId, phone.id, undefined);
+		for (const chatId of phone.viewports) this.browser?.setRemoteViewport(chatId, phone.id, null);
+		phone.watches.clear();
+		phone.viewports.clear();
 	}
 	private cloudflareStatus(): CompanionStatus['cloudflare'] {
 		return this.data.cloudflare ? { state: 'connected', accountName: this.data.cloudflare.accountName, relayUrl: this.data.cloudflare.relayUrl } : { state: 'disconnected' };
@@ -296,6 +365,7 @@ export class CompanionBridge {
 	}
 	private close(phone: Phone, reason: 'bad-token' | 'protocol' | 'timeout' | 'disabled' | 'replaced'): void {
 		this.send(phone, { type: 'denied', reason });
+		this.cleanupBrowser(phone);
 		phone.socket.close();
 	}
 	private connect(socket: WebSocket): void {
@@ -307,6 +377,8 @@ export class CompanionBridge {
 			chatId: null,
 			visible: true,
 			authenticated: false,
+			watches: new Set(),
+			viewports: new Set(),
 		};
 		this.phones.add(phone);
 		const timeout = setTimeout(() => {
@@ -316,6 +388,7 @@ export class CompanionBridge {
 		}, 5000);
 		socket.on('close', () => {
 			clearTimeout(timeout);
+			this.cleanupBrowser(phone);
 			this.phones.delete(phone);
 			this.announce();
 		});
@@ -329,7 +402,7 @@ export class CompanionBridge {
 				return;
 			}
 			if (!phone.authenticated) {
-				if (value.type !== 'hello' || typeof value.token !== 'string' || !this.validToken(value.token)) {
+				if (!value || value.type !== 'hello' || typeof value.token !== 'string' || !this.validToken(value.token)) {
 					this.close(phone, 'bad-token');
 					return;
 				}
@@ -353,6 +426,10 @@ export class CompanionBridge {
 				this.announce();
 				return;
 			}
+			if (value.type === 'hello') {
+				this.cleanupBrowser(phone);
+				return;
+			}
 			if (value.type === 'subscribe') {
 				if (value.chatId !== null && (typeof value.chatId !== 'string' || value.chatId.length > 128)) {
 					return;
@@ -361,12 +438,51 @@ export class CompanionBridge {
 				phone.chatId = value.chatId;
 				phone.visible = value.visible !== false;
 				// A subscribe that only reports visibility must not reload the chat.
+				if (value.chatId) {
+					const state = this.browser?.state(value.chatId);
+					if (state) this.send(phone, { type: 'browserState', state });
+				}
 				if (value.chatId && chatChanged) {
 					this.post({ type: 'loadChat', sessionId: value.chatId });
 				}
 			}
+			else if (value.type === 'browserWatch' && validBrowserChat(value.chatId) && typeof value.watching === 'boolean') {
+				if (value.watching) {
+					phone.watches.add(value.chatId);
+					this.browser?.watchRemote(value.chatId, phone.id, dataUrl => {
+						if (phone.authenticated && phone.socket.bufferedAmount <= 1_000_000) this.send(phone, { type: 'browserFrame', chatId: value.chatId, dataUrl });
+					});
+				} else {
+					phone.watches.delete(value.chatId);
+					this.browser?.watchRemote(value.chatId, phone.id, undefined);
+				}
+			}
+			else if (value.type === 'browserViewport' && validBrowserChat(value.chatId) && (value.viewport === null
+				|| (value.viewport && typeof value.viewport.width === 'number' && typeof value.viewport.height === 'number'
+					&& Number.isFinite(value.viewport.width) && Number.isFinite(value.viewport.height)
+					&& value.viewport.width >= 100 && value.viewport.width <= 4000 && value.viewport.height >= 100 && value.viewport.height <= 4000))) {
+				if (value.viewport) phone.viewports.add(value.chatId);
+				else phone.viewports.delete(value.chatId);
+				this.browser?.setRemoteViewport(value.chatId, phone.id, value.viewport);
+			}
+			else if (value.type === 'browserCommand' && validBrowserChat(value.chatId) && value.command && typeof value.command === 'object') {
+				const command = value.command;
+				if (command.type === 'back' || command.type === 'forward' || command.type === 'reload'
+					|| command.type === 'stop' || command.type === 'close' || command.type === 'signInDone' || command.type === 'signInCancel'
+					|| (command.type === 'navigate' && typeof command.url === 'string' && command.url.length <= 2048)) {
+					this.browser?.userCommand(value.chatId, command);
+				}
+			}
+			else if (value.type === 'browserInput' && validBrowserChat(value.chatId) && validBrowserInput(value.input)) {
+				const chatId = value.chatId;
+				const input = value.input;
+				void this.browser?.userInput(chatId, input).then(result => {
+					if (input.type === 'tap' && phone.authenticated) this.send(phone, { type: 'browserFocus', chatId, editable: result.editable === true });
+				}).catch(() => undefined);
+			}
 			else if (value.type === 'post') {
 				if (allowedPost(value.message)) {
+					this.markPhoneChat(postChatId(value.message, phone.chatId));
 					this.post(value.message);
 				}
 			}
@@ -407,9 +523,19 @@ export class CompanionBridge {
 		const kind = message.type === 'approvalRequest' ? 'approval' : message.type === 'questionRequest' ? 'question' : message.type === 'runState' && routed.state === 'idle' && previous && (previous as {
 			state?: string;
 		}).state !== 'idle' ? 'done' : undefined;
-		if (kind && routed.sessionId && ![...this.phones].some(phone => phone.authenticated && phone.visible && phone.chatId === routed.sessionId)) {
+		if (kind && routed.sessionId && this.data.phoneChats.includes(routed.sessionId) && ![...this.phones].some(phone => phone.authenticated && phone.visible && phone.chatId === routed.sessionId)) {
 			void this.push({ title: kind === 'done' ? 'Unify turn finished' : routed.title || `Unify ${kind}`, body: routed.detail || 'Open Unify to respond.', chatId: routed.sessionId, kind });
 		}
+	}
+	/** Remember a chat the phone acted in so its questions and turn finishes push to the phone. */
+	private markPhoneChat(chatId: string | undefined): void {
+		if (!chatId || chatId.length > 128) {
+			return;
+		}
+		const chats = this.data.phoneChats.filter(id => id !== chatId);
+		chats.push(chatId);
+		this.data.phoneChats = chats.slice(-PHONE_CHAT_LIMIT);
+		this.save();
 	}
 	private async push(payload: CompanionPushPayload): Promise<void> {
 		webpush.setVapidDetails('mailto:notifications@unify.dev', this.data.vapid.publicKey, this.data.vapid.privateKey);

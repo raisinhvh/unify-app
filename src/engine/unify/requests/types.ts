@@ -60,6 +60,8 @@ export interface UnifyRequestContext {
   confirm?: (message: string, detail: string) => Promise<boolean>;
   /** The Hub registry to read; the public GitHub registry when missing. Tests pass their own. */
   hubRegistry?: HubRegistry;
+  /** The per-turn token log the Stats screen reads (`logUsage` in host/prompt.ts). */
+  usageLogPath?: string;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------

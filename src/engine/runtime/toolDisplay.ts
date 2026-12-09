@@ -53,6 +53,7 @@ const NAMED_TOOLS: Record<string, { title: string; kind: ToolKind; field?: strin
   listsubagents: { title: 'Subagents', kind: 'other' },
   batch: { title: 'Batch', kind: 'other' },
   sendmedia: { title: 'Media', kind: 'other' },
+  browser: { title: 'Browser', kind: 'other' },
   generateimage: { title: 'Image', kind: 'other' },
   askuserquestion: { title: 'Question', kind: 'other' },
   askquestions: { title: 'Question', kind: 'other' },
@@ -195,6 +196,11 @@ export function displayTool(rawTitle: string, rawDetail?: string): ToolDisplay {
     }
   }
   const named = NAMED_TOOLS[key];
+  if (key === 'browser' && args) {
+    const action = typeof args.action === 'string' ? args.action : 'open';
+    const target = typeof args.url === 'string' ? args.url : typeof args.ref === 'number' ? `#${args.ref}` : typeof args.selector === 'string' ? args.selector : '';
+    return { kind: 'other', title: 'Browser', detail: oneLine(`${action}${target ? ` · ${target}` : ''}`), full: rawDetail?.trim() ? `${name} ${rawDetail.trim()}` : undefined };
+  }
   let detail: string | undefined;
   if (args) {
     const field = DETAIL_FIELDS.find(item => typeof args[item] === 'string' && (args[item] as string).trim());

@@ -2,7 +2,7 @@
 import type { Host as ExtensionHost } from '../extension';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
 import { locateInstruction, readInstruction } from '../instructions/store';
 import { SELF_HOSTED, normalizeBaseURL } from '../runtime/selfHosted';
@@ -128,12 +128,15 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         break;
       }
       case 'editMessage': await this.editMessage(message.sessionId, message.entryId, message.text); break;
+      case 'forkChat': await this.forkChat(message.sessionId, message.entryId); break;
       case 'readInstruction': this.sidebar.postMessage({ type: 'instructionContent', id: message.id, content: await readInstruction(this.instructionRoots(), message.id) }); break;
       case 'openInstruction': await vscode.window.showTextDocument(vscode.Uri.file(await locateInstruction(this.instructionRoots(), message.id))); break;
       case 'saveInstruction': await this.saveInstructionRequest(message); break;
       case 'removeInstruction': await this.removeInstructionRequest(message.id); break;
       case 'approvalResponse': this.settleApproval(message.id, message.allow === true, message.always === true); break;
       case 'questionResponse': this.settleQuestion(message.id, Array.isArray(message.answers) ? message.answers.map(item => String(item)) : null); break;
+      case 'tuningChange': await this.handleTuningChange(message); break;
+      case 'tuningAction': await this.handleTuningAction(message); break;
       case 'pickToolpack': await this.addToolpack(); break;
       case 'setFeature': await this.setFeature(message.key, message.enabled); break;
       case 'setUnifyFeature':
@@ -337,7 +340,8 @@ export async function handleUnhandledSidebarMessage(this: ExtensionHost, message
       confirm: async (message, detail) => {
         const choice = await vscode.window.showInformationMessage(message, { modal: true, detail }, 'Publish');
         return choice === 'Publish';
-      } },
+      },
+      usageLogPath: join(this.context.globalStorageUri.fsPath, 'usage-log.jsonl') },
   );
   if (!handled) {
     const type = (message as { type?: unknown }).type;
