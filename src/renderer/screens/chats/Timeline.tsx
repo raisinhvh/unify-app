@@ -29,6 +29,7 @@ import type {
   SidebarInternalTool,
   SidebarMedia,
   SidebarSubagent,
+  SidebarSubagentTool,
   SidebarTimelineItem,
   SidebarToolEvent,
   SidebarToolProgress,
@@ -55,6 +56,8 @@ type ToolLike = Pick<SidebarToolEvent, 'title' | 'detail' | 'full' | 'kind'> & {
 };
 
 const noMediaIds: ReadonlySet<string> = new Set();
+/** A subagent's feed has no attachment media to pair with its bubbles. */
+const noUserMedia: ReadonlyMap<string, MediaItem[]> = new Map();
 /** Feed rows mounted at the bottom; older rows mount a window at a time as the reader scrolls up. */
 const mountedRows = 40;
 /** Distance (px) from the top of the scroller that mounts the previous window. */
@@ -64,8 +67,17 @@ function isExplorer(chatId: string, agentId: string): boolean {
   return viewState.subagents[chatId]?.[agentId]?.profile === explorerProfile;
 }
 
+/**
+ * An agent → agent message the shown agent sent ("To X") or received ("From X"). Only a subagent's feed has these
+ * as rows of their own; the main feed shows them through its `agentMessage` entries.
+ */
+type AgentBubbleItem = { id: string; kind: 'agentBubble'; direction: 'to' | 'from'; name: string; text: string };
+
+/** What a feed is built from: the chat's timeline, or a subagent's messages turned into the same entries. */
+type FeedSource = SidebarTimelineItem | AgentBubbleItem;
+
 type FeedItem =
-  | Exclude<SidebarTimelineItem, { kind: 'tool' } | { kind: 'diff' }>
+  | Exclude<FeedSource, { kind: 'tool' } | { kind: 'diff' }>
   | { id: string; kind: 'toolbatch'; tools: SidebarToolEvent[] }
   | { id: string; kind: 'edit'; event: SidebarToolEvent };
 
@@ -109,7 +121,15 @@ interface PendingBatch {
   last: SidebarToolEvent;
 }
 
-function feedItems(timeline: SidebarTimelineItem[], hiddenMedia: ReadonlySet<string>): FeedItem[] {
+/**
+ * Groups a feed's entries into rows. `keepSubagentTools` keeps calls that start a subagent as tool rows: the main
+ * feed shows those as subagent rows instead, but inside a subagent's feed there is no such row.
+ */
+function feedItems(
+  timeline: FeedSource[],
+  hiddenMedia: ReadonlySet<string>,
+  keepSubagentTools = false,
+): FeedItem[] {
   const items: FeedItem[] = [];
   const editRows = feature('chats.liveEditPreview');
   let batch: PendingBatch | undefined;
@@ -135,7 +155,7 @@ function feedItems(timeline: SidebarTimelineItem[], hiddenMedia: ReadonlySet<str
   };
   for (const entry of timeline) {
     if (entry.kind === 'tool') {
-      if (entry.event.kind === 'subagent') continue;
+      if (entry.event.kind === 'subagent' && !keepSubagentTools) continue;
       if (entry.event.kind === 'edit' && editRows) {
         flushBatch();
         let item = editFeedItems.get(entry.event);
@@ -483,6 +503,8 @@ function UserMessage(props: {
   chatId: string;
   item: Extract<FeedItem, { kind: 'message' }>;
   media: MediaItem[];
+  /** In a subagent's feed: its prompt and the messages sent to it are not the user's turns, so they cannot be edited. */
+  readOnly?: boolean;
 }): JSX.Element {
   const [editing, setEditing] = createSignal(false);
   let editor: HTMLTextAreaElement | undefined;
@@ -582,7 +604,7 @@ function UserMessage(props: {
             </For>
           </div>
         </Show>
-        <Show when={!isRunning(props.chatId)}>
+        <Show when={!props.readOnly && !isRunning(props.chatId)}>
           <button type="button" class="message-edit" aria-label="Edit message" onClick={() => setEditing(true)}>
             <Icon name="edit" size={12} />
           </button>
@@ -837,10 +859,7 @@ function SubagentRow(props: {
 
 type SubagentMessage = SidebarSubagent['messages'][number];
 
-/**
- * What a running subagent is doing, for the status row under its feed. Only edit calls report a running state
- * (other subagent tools have no completion event), so anything else reads as thinking.
- */
+/** What a running subagent is doing, for the status row under its feed: its latest call while that runs, else thinking. */
 function subagentAction(agent: SidebarSubagent): AgentAction | undefined {
   if (agent.state !== 'running') return undefined;
   const last = agent.messages[agent.messages.length - 1];
@@ -861,38 +880,150 @@ function subagentLiveEdit(agent: SidebarSubagent): SidebarEditPreview | undefine
   return undefined;
 }
 
-/** A subagent tool call's state: only edit calls send one; a call still "running" when the agent stopped did not finish. */
-function subagentToolState(agent: SidebarSubagent, tool: NonNullable<SubagentMessage['tool']>): SidebarToolEvent['state'] {
+/**
+ * A subagent tool call's state. Rows saved before the engine sent a state for every call have none: those read as
+ * complete (a streaming edit as running). A call still "running" when the agent stopped did not finish.
+ */
+function subagentToolState(agent: SidebarSubagent, tool: SidebarSubagentTool): SidebarToolEvent['state'] {
   const state = tool.state ?? (tool.edit?.streaming ? 'running' : 'complete');
   if (state !== 'running' || agent.state === 'running') return state;
   return agent.state === 'cancelled' || agent.state === 'error' ? 'cancelled' : 'complete';
 }
 
-/** Edit calls get the live edit row when `chats.liveEditPreview` is on. */
-function isEditRow(tool: NonNullable<SubagentMessage['tool']>): boolean {
-  return tool.kind === 'edit' && feature('chats.liveEditPreview');
+/* A subagent's messages as feed entries */
+
+/**
+ * The entries are cached per store object, and text that streams in is read through getters, so the entry list keeps
+ * its objects while the agent writes: rows stay mounted (no replayed entry animations) and an unchanged run of tool
+ * calls keeps its batch. The store replaces a call's `tool` (and a row's `media`) when it changes, so a new object
+ * there means a new entry; a message's `workflow` is reconciled in place, so its card keeps its state.
+ */
+const subagentMessageEntries = new WeakMap<SubagentMessage, FeedSource>();
+const subagentToolEntries = new WeakMap<SidebarSubagentTool, { state: SidebarToolEvent['state']; entry: FeedSource }>();
+const subagentMediaEntries = new WeakMap<SidebarMedia[], FeedSource>();
+const subagentPromptEntries = new WeakMap<SidebarSubagent, FeedSource>();
+
+/** The cached entry for a message, rebuilt only when the message now shows as another kind of row. */
+function subagentMessageEntry(message: SubagentMessage, kind: FeedSource['kind'], build: () => FeedSource): FeedSource {
+  const cached = subagentMessageEntries.get(message);
+  if (cached?.kind === kind) return cached;
+  const entry = build();
+  subagentMessageEntries.set(message, entry);
+  return entry;
 }
 
-/** A message's images as an inline media entry (send_media and the like), captioned by its text. */
-function messageMedia(message: SubagentMessage, caption: boolean): Extract<FeedItem, { kind: 'media' }> {
-  return {
+/** A tool call as the main feed's tool entry. Its id is scoped to the agent, as progress and edit rows key by it. */
+function subagentToolEntry(agent: SidebarSubagent, message: SubagentMessage, tool: SidebarSubagentTool): FeedSource {
+  const state = subagentToolState(agent, tool);
+  const cached = subagentToolEntries.get(tool);
+  if (cached?.state === state) return cached.entry;
+  const event: SidebarToolEvent = { ...tool, id: `${agent.id}:${message.id}`, state };
+  const entry: FeedSource = { id: message.id, kind: 'tool', event };
+  subagentToolEntries.set(tool, { state, entry });
+  return entry;
+}
+
+/** A message's images as an inline media entry (send_media and the like), captioned by its text when `caption`. */
+function subagentMediaEntry(message: SubagentMessage, media: SidebarMedia[], caption: boolean): FeedSource {
+  const cached = subagentMediaEntries.get(media);
+  if (cached) return cached;
+  const entry: FeedSource = {
     id: `media:${message.id}`,
     kind: 'media',
-    caption: caption && message.text ? message.text : undefined,
-    items: message.media ?? [],
+    items: media,
+    get caption() {
+      return caption && message.text ? message.text : undefined;
+    },
   };
+  subagentMediaEntries.set(media, entry);
+  return entry;
 }
 
-function SubagentToolEntry(props: { tool: ToolLike }): JSX.Element {
-  const media = createMemo(() => toolMedia([props.tool]));
-  return (
-    <div class="feed-entry tool-batch">
-      <ToolEntry tool={props.tool} />
-      <Show when={media().length}>
-        <ToolMediaLine media={media()} />
-      </Show>
-    </div>
-  );
+function subagentPromptEntry(agent: SidebarSubagent): FeedSource {
+  let entry = subagentPromptEntries.get(agent);
+  if (!entry) {
+    entry = {
+      id: `prompt:${agent.id}`,
+      kind: 'message',
+      role: 'user',
+      get text() {
+        return agent.prompt ?? '';
+      },
+    };
+    subagentPromptEntries.set(agent, entry);
+  }
+  return entry;
+}
+
+/** An agent → agent bubble for a message the subagent sent (`to`) or got from another agent (`from`). */
+function subagentBubbleEntry(message: SubagentMessage, direction: AgentBubbleItem['direction'], name: string): FeedSource {
+  return subagentMessageEntry(message, 'agentBubble', () => ({
+    id: message.id,
+    kind: 'agentBubble',
+    direction,
+    name,
+    get text() {
+      return message.text;
+    },
+  }));
+}
+
+/** A plain message row (a reply, or a message the parent sent), with its text read live. */
+function subagentTextEntry(message: SubagentMessage, role: 'user' | 'assistant'): FeedSource {
+  return subagentMessageEntry(message, 'message', () => ({
+    id: message.id,
+    kind: 'message',
+    role,
+    get text() {
+      return message.text;
+    },
+  }));
+}
+
+/**
+ * A subagent's messages as the main timeline's entries, so its feed goes through the same rows: tool batches, edit
+ * rows, media, notes, workflow cards and markdown replies. Agent → agent messages become bubbles.
+ */
+function subagentTimeline(agent: SidebarSubagent): FeedSource[] {
+  const entries: FeedSource[] = [];
+  if (agent.prompt) entries.push(subagentPromptEntry(agent));
+  for (const message of agent.messages) {
+    if (message.to) {
+      entries.push(subagentBubbleEntry(message, 'to', message.to));
+    } else if (message.role === 'user' && message.from) {
+      entries.push(subagentBubbleEntry(message, 'from', message.from));
+    } else if (message.role === 'user') {
+      entries.push(subagentTextEntry(message, 'user'));
+    } else if (message.role === 'tool' && message.tool) {
+      entries.push(subagentToolEntry(agent, message, message.tool));
+      // Media the call itself sent (send_media) stays its own entry, as the main agent's does.
+      if (message.media?.length) entries.push(subagentMediaEntry(message, message.media, false));
+    } else if (message.workflow) {
+      entries.push(subagentMessageEntry(message, 'workflow', () => ({
+        id: message.id,
+        kind: 'workflow',
+        get run() {
+          return message.workflow!;
+        },
+      })));
+    } else if (message.media?.length) {
+      entries.push(subagentMediaEntry(message, message.media, true));
+    } else if (message.role === 'tool') {
+      // A note from Unify (compaction, account switch).
+      if (message.text) {
+        entries.push(subagentMessageEntry(message, 'note', () => ({
+          id: message.id,
+          kind: 'note',
+          get text() {
+            return message.text;
+          },
+        })));
+      }
+    } else {
+      entries.push(subagentTextEntry(message, 'assistant'));
+    }
+  }
+  return entries;
 }
 
 /**
@@ -937,72 +1068,16 @@ function AgentBubble(props: { direction: 'to' | 'from'; name: string; text: stri
   );
 }
 
-/** A subagent's own feed, shown in place of the chat until "Back". */
-function SubagentFeed(props: { agent: SidebarSubagent }): JSX.Element {
+/** The line under a running subagent's feed saying what it is doing (a subagent has no composer status of its own). */
+function SubagentStatus(props: { agent: SidebarSubagent }): JSX.Element {
+  const action = () => subagentAction(props.agent);
   return (
-    <div class="feed">
-      <Show when={props.agent.prompt}>
-        <div class="feed-entry bubble user">
-          <div class="message-content">{props.agent.prompt}</div>
-        </div>
-      </Show>
-      <For each={props.agent.messages}>
-        {message => (
-          <Switch fallback={<AssistantMessage text={message.text} />}>
-            <Match when={message.to}>
-              {to => (
-                <AgentBubble
-                  direction="to"
-                  name={to()}
-                  text={message.text}
-                />
-              )}
-            </Match>
-            <Match when={message.role === 'user'}>
-              <div class="feed-entry bubble user">
-                <Show when={message.from}>
-                  <div class="bubble-from type-caption">From {message.from}</div>
-                </Show>
-                <div class="message-content">{message.text}</div>
-              </div>
-            </Match>
-            <Match when={message.role === 'tool' && message.tool}>
-              {tool => (
-                <>
-                  <Show
-                    when={isEditRow(tool())}
-                    fallback={<SubagentToolEntry tool={{ ...tool(), state: subagentToolState(props.agent, tool()) }} />}
-                  >
-                    <EditRow
-                      id={`${props.agent.id}:${message.id}`}
-                      tool={{ ...tool(), state: subagentToolState(props.agent, tool()) }}
-                    />
-                  </Show>
-                  <Show when={message.media?.length}>
-                    <MediaEntry
-                      item={messageMedia(message, false)}
-                      sender={props.agent.title}
-                    />
-                  </Show>
-                </>
-              )}
-            </Match>
-            <Match when={message.media?.length}>
-              <MediaEntry
-                item={messageMedia(message, true)}
-                sender={props.agent.title}
-              />
-            </Match>
-          </Switch>
-        )}
-      </For>
-      <Presence when={subagentAction(props.agent) !== undefined} from={0.96}>
-        <div class="feed-entry subagent-status type-caption" role="status">
-          <Loader id={actionLoader[subagentAction(props.agent) ?? 'thinking']} size={12} />
-          <span class="subagent-status-label">{actionLabel[subagentAction(props.agent) ?? 'thinking']}</span>
-        </div>
-      </Presence>
-    </div>
+    <Presence when={action() !== undefined} from={0.96}>
+      <div class="feed-entry subagent-status type-caption" role="status">
+        <Loader id={actionLoader[action() ?? 'thinking']} size={12} />
+        <span class="subagent-status-label">{actionLabel[action() ?? 'thinking']}</span>
+      </div>
+    </Presence>
   );
 }
 
@@ -1024,6 +1099,10 @@ function FeedRow(props: {
   userMedia: Accessor<ReadonlyMap<string, MediaItem[]>>;
   parentMedia: Accessor<ReadonlySet<string>>;
   onOpenSubagent: (id: string) => void;
+  /** Set in a subagent's feed: its user bubbles are not the user's turns, so they cannot be edited. */
+  readOnly?: boolean;
+  /** Who sent the feed's images, for the media viewer (the subagent's name in its feed). */
+  mediaSender?: string;
 }): JSX.Element {
   return (
     <Show when={props.item()}>
@@ -1036,6 +1115,7 @@ function FeedRow(props: {
                   chatId={props.chatId}
                   item={message()}
                   media={props.userMedia().get(message().id) || []}
+                  readOnly={props.readOnly}
                 />
               </Show>
             )}
@@ -1058,7 +1138,12 @@ function FeedRow(props: {
             {question => <QuestionRow chatId={props.chatId} item={question()} />}
           </Match>
           <Match when={item().kind === 'media' && (item() as Extract<FeedItem, { kind: 'media' }>)}>
-            {media => <MediaEntry item={media()} />}
+            {media => (
+              <MediaEntry
+                item={media()}
+                sender={props.mediaSender}
+              />
+            )}
           </Match>
           <Match when={item().kind === 'note' && (item() as Extract<FeedItem, { kind: 'note' }>)}>
             {note => <NoteEntry item={note()} />}
@@ -1073,6 +1158,15 @@ function FeedRow(props: {
                 agentId={subagent().agentId}
                 parentMedia={props.parentMedia}
                 onOpen={props.onOpenSubagent}
+              />
+            )}
+          </Match>
+          <Match when={item().kind === 'agentBubble' && (item() as AgentBubbleItem)}>
+            {bubble => (
+              <AgentBubble
+                direction={bubble().direction}
+                name={bubble().name}
+                text={bubble().text}
               />
             )}
           </Match>
@@ -1156,24 +1250,37 @@ export function Timeline(props: { chatId: string }): JSX.Element {
   let scroller: HTMLDivElement | undefined;
   let stickToBottom = true;
 
+  const openedAgent = () => (openedSubagent() ? viewState.subagents[props.chatId]?.[openedSubagent()] : undefined);
+  const subagentOpen = createMemo(() => !!openedAgent());
+
+  /**
+   * The rows on screen: the chat's own timeline, or the open subagent's messages turned into the same entries, so
+   * both feeds share one path (batching, windowing, pinning). `key` names the feed; a new key starts a fresh feed.
+   */
   const feed = createMemo(() => {
+    const agent = openedAgent();
+    if (agent) {
+      const items = feedItems(subagentTimeline(agent), noMediaIds, true);
+      const byId = new Map(items.map(item => [item.id, item]));
+      return { key: `${props.chatId}/subagent/${agent.id}`, order: items.map(item => item.id), byId, userMedia: noUserMedia };
+    }
     const timeline = viewState.timeline[props.chatId] || [];
     const paired = pairUserMedia(timeline);
     // With the feature off the engine's media row stays where it was; only turn it inline when the bubble shows it.
     const items = feedItems(timeline, feature('chats.imagesInBubble') ? paired.hidden : noMediaIds);
     const byId = new Map(items.map(item => [item.id, item]));
-    return { order: items.map(item => item.id), byId, userMedia: paired.media };
+    return { key: props.chatId, order: items.map(item => item.id), byId, userMedia: paired.media };
   });
 
   // Only the last window of rows is mounted. The window stays pinned on the bottom while output streams in; a
-  // reader who scrolls up mounts the previous window, and a chat change (or a reset to fewer rows) starts at the end.
+  // reader who scrolls up mounts the previous window, and a feed change (or a reset to fewer rows) starts at the end.
   const [mountedFrom, setMountedFrom] = createSignal(Math.max(0, feed().order.length - mountedRows));
-  let mountedChat = props.chatId;
+  let mountedFeed = feed().key;
   let mountedLength = feed().order.length;
   createEffect(() => {
     const length = feed().order.length;
-    if (props.chatId !== mountedChat || length < mountedLength) {
-      mountedChat = props.chatId;
+    if (feed().key !== mountedFeed || length < mountedLength) {
+      mountedFeed = feed().key;
       mountedLength = length;
       setMountedFrom(Math.max(0, length - mountedRows));
       return;
@@ -1188,8 +1295,8 @@ export function Timeline(props: { chatId: string }): JSX.Element {
 
   const visibleOrder = createMemo(() => {
     const order = feed().order;
-    // A chat switch renders its own bottom window before the effect below has run.
-    const from = props.chatId === mountedChat ? mountedFrom() : Math.max(0, order.length - mountedRows);
+    // A feed switch renders its own bottom window before the effect above has run.
+    const from = feed().key === mountedFeed ? mountedFrom() : Math.max(0, order.length - mountedRows);
     return order.slice(Math.min(from, order.length));
   });
 
@@ -1229,7 +1336,7 @@ export function Timeline(props: { chatId: string }): JSX.Element {
 
   // A chat restored on screen (app start, pop-out) asks the engine for its history.
   createEffect(() => requestChatHistory(props.chatId));
-  const loading = () => isChatLoading(props.chatId) && !feed().order.length;
+  const loading = () => !subagentOpen() && isChatLoading(props.chatId) && !feed().order.length;
   // The loader waits a beat so a history that arrives at once does not flash it.
   const [showLoader, setShowLoader] = createSignal(false);
   createEffect(() => {
@@ -1240,9 +1347,6 @@ export function Timeline(props: { chatId: string }): JSX.Element {
     const timer = window.setTimeout(() => setShowLoader(true), 150);
     onCleanup(() => window.clearTimeout(timer));
   });
-
-  const openedAgent = () => (openedSubagent() ? viewState.subagents[props.chatId]?.[openedSubagent()] : undefined);
-  const subagentOpen = createMemo(() => !!openedAgent());
 
   // If the open subagent leaves the store (history reloaded, chat changed), fall back to the chat.
   // Only clears once the subagent has been seen, so a feed opened before its data arrives is kept.
@@ -1339,35 +1443,41 @@ export function Timeline(props: { chatId: string }): JSX.Element {
           }
         }}
       >
-        <Show
-          when={openedAgent()}
-          keyed
-          fallback={
-            <div class="feed">
-              <Show when={!feed().order.length && !loading()}>
-                <div class="feed-empty type-caption">Ask about your workspace or request an edit.</div>
-              </Show>
-              <Presence when={showLoader()} from={0.96}>
-                <div class="feed-loading type-caption" role="status">
-                  <Loader id={actionLoader.loading} size={16} />
-                  <span>Loading history</span>
-                </div>
-              </Presence>
-              <For each={visibleOrder()}>
-                {id => (
-                  <FeedRow
-                    chatId={props.chatId}
-                    item={() => feed().byId.get(id)}
-                    userMedia={() => feed().userMedia}
-                    parentMedia={parentMedia}
-                    onOpenSubagent={setOpenedSubagent}
-                  />
-                )}
-              </For>
-            </div>
-          }
-        >
-          {agent => <SubagentFeed agent={agent} />}
+        {/* Keyed by feed, so opening or leaving a subagent mounts a fresh feed, as opening another chat does. */}
+        <Show when={feed().key} keyed>
+          {(_feedKey: string) => {
+            // Fixed for this feed's life: the key changes (and this remounts) whenever the open agent does.
+            const agent = untrack(openedAgent);
+            return (
+              <div class="feed">
+                <Show when={!agent && !feed().order.length && !loading()}>
+                  <div class="feed-empty type-caption">Ask about your workspace or request an edit.</div>
+                </Show>
+                <Presence when={showLoader()} from={0.96}>
+                  <div class="feed-loading type-caption" role="status">
+                    <Loader id={actionLoader.loading} size={16} />
+                    <span>Loading history</span>
+                  </div>
+                </Presence>
+                <For each={visibleOrder()}>
+                  {id => (
+                    <FeedRow
+                      chatId={props.chatId}
+                      item={() => feed().byId.get(id)}
+                      userMedia={() => feed().userMedia}
+                      parentMedia={parentMedia}
+                      onOpenSubagent={setOpenedSubagent}
+                      readOnly={!!agent}
+                      mediaSender={agent?.title}
+                    />
+                  )}
+                </For>
+                <Show when={agent}>
+                  {current => <SubagentStatus agent={current()} />}
+                </Show>
+              </div>
+            );
+          }}
         </Show>
       </div>
     </div>

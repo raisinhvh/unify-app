@@ -271,7 +271,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         if (message.effort) agent.effort = message.effort;
         if (message.speed) agent.speed = message.speed;
         if (message.sentToParent) agent.sentToParent = message.sentToParent;
-        if (message.text || message.media?.length || message.tool?.edit || message.tool?.state) {
+        if (message.text || message.media?.length || message.tool?.edit || message.tool?.state || message.workflow) {
           const id = message.messageId || `message:${agent.messages.length}`;
           const text = message.text || '';
           let entry: (typeof agent.messages)[number] | undefined;
@@ -283,6 +283,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
           }
           if (entry) {
             entry.text += text;
+            if (message.workflow) entry.workflow = message.workflow;
             // Live edit preview: later events for the same call carry the grown diff and the final state.
             if (message.tool) {
               const defined = Object.fromEntries(Object.entries(message.tool).filter(([, value]) => value !== undefined));
@@ -300,6 +301,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
               ...(message.from ? { from: message.from } : {}),
               ...(message.to ? { to: message.to } : {}),
               ...(message.tool ? { tool: message.tool } : {}),
+              ...(message.workflow ? { workflow: message.workflow } : {}),
               ...(message.media?.length ? { media: message.media } : {}),
             });
           }

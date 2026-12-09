@@ -62,6 +62,26 @@ test('edit profiles without file paths run read-only without taking locks', asyn
   }
 });
 
+test('non-edit ACP tools settle with their original title and detail', async () => {
+  const { host, chat, events } = fixture('read-only');
+  host.ensureRuntime = async () => ({ key: 'runtime', runtime: {
+    newSession: async () => 'session', closeSession: async () => {},
+    prompt: async () => {
+      const child = [...host.childRuns][0];
+      child.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'read-1', title: 'Read file' });
+      child.onUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'read-1', status: 'completed', title: 'Done' });
+      child.onUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } });
+    },
+  } });
+  await host.runSubagent(chat, { agent: 'test-agent', task: 'Read' });
+  const rows = events.filter(event => event.messageId === 'tool:read-1');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].tool.state, 'running');
+  assert.equal(rows[1].tool.state, 'complete');
+  assert.equal(rows[1].tool.title, rows[0].tool.title);
+  assert.equal(rows[1].tool.detail, rows[0].tool.detail);
+});
+
 test('explicit files enable editing only for edit profiles and release their locks', async () => {
   for (const mode of ['edit', 'read-only']) {
     const { host, chat, getRun } = fixture(mode);

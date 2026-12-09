@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { CHAT_ICONS, chatTitlePrompt, cleanChatTitle, firstMessageTitle, MAX_TITLE_LENGTH, parseChatName, RAIL_FALLBACK_ICONS, uniqueChatIcon } from '../dist/runtime/naming.mjs';
 
 test('first-message titles collapse whitespace and fall back for image-only prompts', () => {
-  assert.equal(firstMessageTitle('  fix   the\nsidebar  '), 'fix the sidebar');
+  assert.equal(firstMessageTitle('  fix   the\nsidebar  '), 'Fix the sidebar');
+  assert.equal(firstMessageTitle('🔥 fix the sidebar'), 'Fix the sidebar');
   assert.equal(firstMessageTitle('   '), 'Image');
   assert.equal(firstMessageTitle('x'.repeat(80)).length, 48);
 });
@@ -51,5 +52,20 @@ test('reads the rail icon only when it is a listed symbol', () => {
   assert.deepEqual(parseChatName('`palette` | Theme colors'), { title: 'Theme colors', icon: 'palette' });
   assert.deepEqual(parseChatName('not_an_icon | Login bug'), { title: 'Login bug', icon: undefined });
   assert.deepEqual(parseChatName('Rail icons'), { title: 'Rail icons', icon: undefined });
+  assert.deepEqual(parseChatName('🐛 | Login bug'), { title: 'Login bug', icon: undefined });
   assert.equal(new Set(CHAT_ICONS).size, CHAT_ICONS.length);
+});
+
+test('titles share one style: no emoji, sentence case', () => {
+  assert.equal(cleanChatTitle('🐛 Login bug'), 'Login bug');
+  assert.equal(cleanChatTitle('Login bug 🐛✨'), 'Login bug');
+  assert.equal(cleanChatTitle('bug_report | 🎨 Theme colors'), 'Theme colors');
+  assert.equal(cleanChatTitle('Diff Viewer'), 'Diff viewer');
+  assert.equal(cleanChatTitle('Fix Login Bug'), 'Fix login bug');
+  assert.equal(cleanChatTitle('LOGIN BUG'), 'Login bug');
+  assert.equal(cleanChatTitle('rail icons'), 'Rail icons');
+  assert.equal(cleanChatTitle('API Rate Limits'), 'API rate limits');
+  assert.equal(cleanChatTitle('DataViewPro Sync'), 'DataViewPro sync');
+  assert.equal(cleanChatTitle('Roblox farming'), 'Roblox farming');
+  assert.equal(cleanChatTitle('🚀✨'), undefined);
 });

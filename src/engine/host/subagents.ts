@@ -415,12 +415,12 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
   let toolCount = 0;
   // Live edit preview: edit calls whose row exists (posted from streamed input or a running event).
   const liveEdits = new LiveEdits(chat.mirror.cwd);
-  // How each edit row was last shown, so its finished event keeps the same title.
+  // Keep each started row so finish updates retain its title, detail and internal tool identity.
+  const shownRows = new Map<string, ReturnType<typeof displayTool> & { internal?: ReturnType<typeof internalToolOf> }>();
   const editRows = new Map<string, ReturnType<typeof displayTool>>();
   const onTool = (id: string, title: string, detail: string | undefined, state: 'running' | 'complete' | 'error', error?: string): void => {
     if (state !== 'running') {
-      // Only edit rows show a finished state; other subagent tools have none.
-      const shownRow = editRows.get(id);
+      const shownRow = shownRows.get(id);
       // An edit that succeeded changed the files it names, whether or not it was ever asked to approve.
       const edited = state === 'complete' ? liveEdits.targets(id) : [];
       for (const rel of edited) {
@@ -429,8 +429,9 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       }
       this.claimEdits(chat, edited);
       if (!shownRow) return;
+      shownRows.delete(id);
+      const edit = editRows.has(id) ? liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined) : undefined;
       editRows.delete(id);
-      const edit = liveEdits.finish(id, state === 'error' ? error || 'The edit failed.' : undefined);
       post({ messageId: `tool:${id}`, role: 'tool', tool: { ...shownRow, state, ...(edit ? { edit } : {}) } });
       return;
     }
@@ -439,12 +440,12 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     toolLog.push(`- ${title}${detail ? `: ${detail.replace(/\s+/g, ' ').slice(0, 150)}` : ''}`);
     if (toolLog.length > 30) toolLog.shift();
     if (segmentStarted) { replySegment += 1; segmentStarted = false; }
-    const shown = displayTool(title, detail);
+    const shown = { ...displayTool(title, detail), internal: internalToolOf({ tool: title, input: detail }, places) };
     const edit = shown.kind === 'edit' ? liveEdits.current(id) : undefined;
+    shownRows.set(id, shown);
     if (shown.kind === 'edit') editRows.set(id, shown);
     post({ text: `${title}${detail ? `: ${detail.slice(0, 300)}` : ''}`, messageId: `tool:${id}`, role: 'tool', tool: {
-      ...shown, internal: internalToolOf({ tool: title, input: detail }, places),
-      ...(shown.kind === 'edit' ? { state: 'running' as const } : {}), ...(edit ? { edit } : {}),
+      ...shown, state: 'running', ...(edit ? { edit } : {}),
     } });
     this.noteRead(chat.mirror.cwd, readToolPath(title, detail));
   };
@@ -458,6 +459,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       if (segmentStarted) { replySegment += 1; segmentStarted = false; }
     }
     editRows.set(event.id, shown);
+    if (!shownRows.has(event.id)) shownRows.set(event.id, shown);
     post({ messageId: `tool:${event.id}`, role: 'tool', tool: { ...shown, state: 'running', edit } });
   };
   // Fingerprints of the locked paths before the run, for edits no edit row reported (shell commands, auto-approved writes).
@@ -571,7 +573,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
           const failed = update.status === 'failed';
           const contents = Array.isArray(update.content) ? update.content as Record<string, unknown>[] : [];
           const message = contents.map(item => (item.content as Record<string, unknown> | undefined)?.text ?? item.text).filter(text => typeof text === 'string').join('\n').trim();
-          // Only edit rows use this; onTool ignores finished states of other tools.
+          // Settle the existing tool row, including non-edit calls.
           onTool(update.toolCallId, String(update.title || 'Edit'), undefined, failed ? 'error' : 'complete', failed ? message.slice(0, 300) || undefined : undefined);
           const images = this.incomingImages(update.content);
           if (images.length) {

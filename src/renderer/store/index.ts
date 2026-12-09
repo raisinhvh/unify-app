@@ -391,12 +391,24 @@ export function applyHostMessage(message: SidebarHostMessage): void {
           const extras = message as SubagentEventExtras;
           if (extras.effort) agent.effort = extras.effort;
           if (extras.speed) agent.speed = extras.speed;
-          if (message.text || message.media?.length || message.tool?.edit || message.tool?.state) {
+          if (message.text || message.media?.length || message.tool?.edit || message.tool?.state || message.workflow) {
             const id = message.messageId || `message:${agent.messages.length}`;
             const entry = agent.messages.find(item => item.id === id);
             if (entry) {
               entry.text += message.text || '';
-              if (message.media?.length) entry.media = [...(entry.media || []), ...message.media];
+              if (message.media?.length) {
+                // Repeated tool updates can report the same image again; the file URL is the hash (as in the engine).
+                const known = new Set((entry.media || []).map(item => item.file));
+                const fresh = message.media.filter(item => !known.has(item.file));
+                if (fresh.length) entry.media = [...(entry.media || []), ...fresh];
+              }
+              // Every event carries the run's full snapshot; reconcile it (elements keyed by id) so the subagent's
+              // workflow card keeps its element components and animates between values, as in workflowEvent.
+              if (message.workflow) {
+                entry.workflow = entry.workflow
+                  ? reconcile(message.workflow, { key: 'id' })(entry.workflow)
+                  : message.workflow;
+              }
               // Live edit preview: later events for the same call carry the grown diff and the final state.
               // Undefined fields (a media-only update has no detail) keep what the row already shows.
               if (message.tool) {
@@ -411,6 +423,7 @@ export function applyHostMessage(message: SidebarHostMessage): void {
                 ...(message.from ? { from: message.from } : {}),
                 ...(message.to ? { to: message.to } : {}),
                 ...(message.tool ? { tool: message.tool } : {}),
+                ...(message.workflow ? { workflow: message.workflow } : {}),
                 ...(message.media?.length ? { media: message.media } : {}),
               });
             }

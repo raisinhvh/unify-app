@@ -41,9 +41,35 @@ export function uniqueChatIcon(icon: string | undefined, taken: Iterable<string>
   return free[hash % free.length];
 }
 
+/** Emoji, flags, keycaps and the joiners between them. */
+const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}]/gu;
+
+/** Drops emoji and collapses whitespace. */
+function plainText(text: string): string {
+  return text.replace(EMOJI, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Capital first letter, the rest as written; a title written in Title Case or ALL CAPS becomes sentence case. */
+function sentenceCase(title: string): string {
+  const words = title.split(' ');
+  const letters = title.replace(/[^\p{L}]/gu, '');
+  const allCaps = words.length > 1 && letters.length > 3 && letters === letters.toUpperCase();
+  const titleCase = words.length > 1 && words.every(word => !/^\p{L}/u.test(word) || /^\p{Lu}/u.test(word));
+  const cased = words.map((word, index) => {
+    if (index === 0) return allCaps ? word.charAt(0) + word.slice(1).toLowerCase() : word;
+    if (allCaps) return word.toLowerCase();
+    // Plain capitalised words ("Bug") lose the capital; acronyms and names like "API" or "DataViewPro" keep theirs.
+    if (titleCase && /^\p{Lu}[\p{Ll}'’]*$/u.test(word)) return word.toLowerCase();
+    return word;
+  });
+  const result = cased.join(' ');
+  return result.charAt(0).toUpperCase() + result.slice(1);
+}
+
 /** Provisional title shown until (or instead of) a name model reply. */
 export function firstMessageTitle(prompt: string): string {
-  return (prompt.trim().replace(/\s+/g, ' ') || 'Image').slice(0, 48);
+  const text = plainText(prompt).slice(0, 48).trim() || 'Image';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** `taken` lists icons other chats already use; they are left out of the choices while any others remain. */
@@ -52,7 +78,7 @@ export function chatTitlePrompt(request: string, taken: Iterable<string> = []): 
   const free = CHAT_ICONS.filter(icon => !used.has(icon));
   return 'Name a coding chat that starts with the request below. Reply with ONLY one line in the form "icon | Title".\n'
     + 'Title: as short as possible. ONE word is best, two words are fine, three words is the hard maximum. Never write four or more words. '
-    + 'Sentence case, no quotes, no trailing punctuation. Name the concrete subject, for example "Tabs", "Rail icons", "Login bug" or "Diff viewer". '
+    + 'Sentence case (capitalise only the first word, acronyms and names), plain words only: no emoji, no symbols, no quotes, no trailing punctuation. Name the concrete subject, for example "Tabs", "Rail icons", "Login bug" or "Diff viewer". '
     + 'When the request covers several things, name the main one or what they share.\n'
     + `Icon: the one name from this list that best fits the subject: ${(free.length ? free : CHAT_ICONS).join(', ')}.\n`
     + 'Example reply: bug_report | Login bug\n'
@@ -66,12 +92,14 @@ export function cleanChatTitle(reply: string): string | undefined {
 
 /** Extracts the title and rail icon from a model reply. The icon is undefined unless it is one of CHAT_ICONS. */
 export function parseChatName(reply: string): { title: string; icon?: string } | undefined {
-  const line = reply.split(/\r?\n/).map(item => item.trim()).find(Boolean);
+  const line = reply.split(/\r?\n/).map(item => plainText(item)).find(Boolean);
   if (!line) return undefined;
-  const split = line.match(/^[`*_"']*([a-z0-9_]+)[`*_"']*\s*\|\s*(.+)$/i);
-  const icon = split && ICONS.has(split[1].toLowerCase()) ? split[1].toLowerCase() : undefined;
+  // "icon | Title"; the part before the bar is dropped even when it is not a listed icon (an emoji, a made-up name).
+  const split = line.match(/^(.*?)\s*\|\s*(.+)$/);
+  const iconName = split?.[1].trim().replace(/^[`*"']+|[`*"']+$/g, '').toLowerCase();
+  const icon = iconName && ICONS.has(iconName) ? iconName : undefined;
   const raw = split ? split[2] : line;
-  const title = raw
+  const title = sentenceCase(raw
     .replace(/^(?:#+\s*|[-*]\s+)/, '')
     .replace(/^\**\s*title\s*:\s*/i, '')
     .replace(/^[*_`"'“‘]+|[*_`"'”’]+$/g, '')
@@ -79,7 +107,8 @@ export function parseChatName(reply: string): { title: string; icon?: string } |
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ').slice(0, MAX_TITLE_WORDS).join(' ')
-    .replace(/[.!?:;,\-–—|]+$/, '');
-  if (!title) return undefined;
+    .replace(/[.!?:;,\-–—|]+$/, '')
+    .trim());
+  if (!title || !/[\p{L}\p{N}]/u.test(title)) return undefined;
   return { title: title.length > MAX_TITLE_LENGTH ? `${title.slice(0, MAX_TITLE_LENGTH - 1).trimEnd()}…` : title, icon };
 }

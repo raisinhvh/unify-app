@@ -27,7 +27,8 @@
  * through `__unifyMock.emit({...})`. Everything else is logged.
  */
 import { setBridge, type UnifyBridge } from '../bridge';
-import type { SidebarBackgroundProcess, SidebarHostMessage, SidebarSession, SidebarWebviewMessage } from '../protocol';
+import type { WorkflowRun } from '@engine/workflows/types';
+import type { SidebarBackgroundProcess, SidebarHostMessage, SidebarSession, SidebarSubagentTool, SidebarWebviewMessage } from '../protocol';
 
 interface Fixture {
   extends?: string;
@@ -450,6 +451,90 @@ export async function installMockBridge(): Promise<void> {
     emit({ type: 'backgroundProcesses', sessionId: progressSessionId, processes: progressProcesses });
   };
 
+  // ?fixture=chatpane: gives the running subagent "sol" a realistic history (prompt, replies, a run of tool calls
+  // with the last still running, an edit, a compaction note, a workflow card, a send_message), sent through
+  // subagentEvent like the engine does, so its feed can be opened from its row and previewed.
+  const emitSubagentDemo = () => {
+    const sessionId = 's-header';
+    const agentId = 'sol';
+    const now = Date.now();
+    const event = (fields: Partial<Extract<SidebarHostMessage, { type: 'subagentEvent' }>>) => emit({
+      type: 'subagentEvent',
+      sessionId,
+      agentId,
+      ...fields,
+    });
+    const tool = (id: string, kind: SidebarSubagentTool['kind'], title: string, detail: string, state: SidebarSubagentTool['state'] = 'complete') => {
+      event({ messageId: id, role: 'tool', text: '', tool: { kind, title, detail, state } });
+    };
+    event({ title: 'Sol', state: 'running', prompt: 'Wire the pane layout store: persist the preset and splits, and restore them on start.' });
+    event({ messageId: 'sa1', role: 'assistant', text: 'I will start by reading how the pane layout is stored today, then find every place that reads `layoutMode`.' });
+    tool('st1', 'read', 'Read', 'src/ui/pane/layout.ts');
+    tool('st2', 'search', 'Searched', '"layoutMode", 6 hits');
+    tool('st3', 'read', 'Read', 'src/renderer/persist.ts');
+    tool('st4', 'shell', 'Shell', 'git log --oneline -5 -- src/ui/pane');
+    tool('st5', 'read', 'Read', 'src/ui/pane/header.ts');
+    event({ messageId: 'sa2', role: 'assistant', text: 'The layout lives only in memory. `persist.ts` already writes a `layout` key, so the store can read it back on start instead of adding a second key.' });
+    event({
+      messageId: 'se1',
+      role: 'tool',
+      text: '',
+      tool: {
+        kind: 'edit',
+        title: 'Edit',
+        detail: 'src/ui/pane/layout.ts',
+        state: 'complete',
+        edit: {
+          path: 'src/ui/pane/layout.ts',
+          files: 1,
+          additions: 2,
+          deletions: 1,
+          streaming: false,
+          lines: [
+            { kind: 'context', text: 'export function createLayoutStore() {', oldLine: 12, newLine: 12 },
+            { kind: 'removed', text: '  const [layout, setLayout] = createSignal(defaultLayout);', oldLine: 13 },
+            { kind: 'added', text: '  const saved = readPersisted(\'layout\');', newLine: 13 },
+            { kind: 'added', text: '  const [layout, setLayout] = createSignal(saved ?? defaultLayout);', newLine: 14 },
+            { kind: 'context', text: '  return { layout, setLayout };', oldLine: 14, newLine: 15 },
+          ],
+        },
+      },
+    });
+    event({ messageId: 'sn1', role: 'tool', text: 'Context compacted; continuing in a fresh session (part 2)' });
+    event({
+      messageId: 'workflow:sw1',
+      role: 'tool',
+      text: '',
+      workflow: {
+        runId: 'sw1',
+        name: 'run-pane-tests',
+        path: 'C:/Users/User/.unify/global-memory/workflows/run-pane-tests',
+        scope: 'global',
+        state: 'running',
+        startedAt: now - 42000,
+        startedBy: 'Sol',
+        elements: [
+          { id: 'progress', element: { type: 'progress', label: 'Running pane tests', value: 14, max: 22 } },
+        ],
+        log: [{ text: 'ok 14 - restores splits after reload' }],
+        logTotal: 14,
+        logHidden: true,
+        runDir: 'C:/Users/User/Documents/Projects/Programs/Unify/.unify/runs/sw1',
+      } as unknown as WorkflowRun,
+    });
+    event({ messageId: 'sm1', role: 'tool', text: 'The layout store now restores the preset and splits. Tests are running; I will report when they finish.', to: 'Main' });
+    event({ messageId: 'sa3', role: 'assistant', text: 'While the tests run, I will check the header still reads the restored layout.' });
+    tool('st6', 'search', 'Searched', '"useLayout", 4 hits');
+    tool('st7', 'read', 'Read', 'src/ui/pane/PaneHeader.tsx');
+    tool('st8', 'read', 'Read', 'src/ui/pane/splits.ts');
+    tool('st9', 'shell', 'Shell', 'npm test -- pane', 'running');
+    // One more call a moment later, so the batch ticker can be seen sliding the new call in.
+    window.setTimeout(() => {
+      tool('st9', 'shell', 'Shell', 'npm test -- pane', 'complete');
+      tool('st10', 'read', 'Read', 'test/pane/layout.test.ts', 'running');
+    }, 1500);
+  };
+
   for (const message of fixture.messages || []) {
     if (message.type === 'sessionState') {
       sessions.splice(0, sessions.length, ...message.sessions);
@@ -559,6 +644,7 @@ export async function installMockBridge(): Promise<void> {
       case 'ready': {
         for (const item of fixture.messages || []) emit(item);
         if (fixtureName === 'chat-progress') emitProgressDemo();
+        if (fixtureName === 'chatpane') emitSubagentDemo();
         const timedMode = params.get('timed');
         const timed = [...(fixture.timed || [])].sort((first, second) => first.after - second.after);
         if (timedMode === '0') break;

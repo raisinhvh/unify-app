@@ -458,7 +458,11 @@ export interface SidebarSubagentTool {
   media?: SidebarMedia[];
   /** Unify: set on edit calls (see SidebarToolEvent.edit). Later subagentEvents for the same messageId replace it. */
   edit?: SidebarEditPreview;
-  /** Unify: the call's state; only sent for edit calls (other subagent tools have no completion event). */
+  /**
+   * Unify: the call's state. The engine sends 'running' when the call starts and 'complete' / 'error' when the
+   * runtime reports its end (later subagentEvents for the same messageId). Rows saved before this was sent for
+   * every tool have no state; the renderer treats those as complete (or settles them when the agent stops).
+   */
   state?: SidebarToolEvent['state'];
 }
 
@@ -480,8 +484,11 @@ export interface SidebarSubagent {
    * 'user' rows are agent messages sent to this subagent (send_message), shown as incoming bubbles.
    * `from` names the sender when it is not the subagent's own parent.
    * Rows with `to` are messages this subagent sent (send_message), shown as quiet `me → to` rows.
+   * Unify: a 'tool' row with `workflow` is the live card of a workflow this subagent ran (id `workflow:${runId}`);
+   * every subagentEvent with `workflow` replaces it. A 'tool' row with only text (no tool, workflow or media) is a
+   * note from Unify (compaction, account switch) and renders like a timeline `note`.
    */
-  messages: { id: string; role: 'assistant' | 'tool' | 'user'; text: string; from?: string; to?: string; tool?: SidebarSubagentTool; media?: SidebarMedia[] }[];
+  messages: { id: string; role: 'assistant' | 'tool' | 'user'; text: string; from?: string; to?: string; tool?: SidebarSubagentTool; media?: SidebarMedia[]; workflow?: WorkflowRun }[];
   /** Unify: the delegate profile name. 'explorer' renders as an inline "Explored" row (no tab, strip, roster badge or subagent count). */
   profile?: string;
   /** Unify, explorer only: the ranges parsed from its answer, set when it completes. */
@@ -579,7 +586,8 @@ type SidebarHostPayload =
   | { type: 'toolState'; tools: SidebarToolEvent[] }
   /** Unify: the full list of one chat's background processes, posted whenever it changes and on `ready`. */
   | { type: 'backgroundProcesses'; sessionId: string; processes: SidebarBackgroundProcess[] }
-  | { type: 'subagentEvent'; sessionId: string; agentId: string; title?: string; name?: string; model?: string; prompt?: string; files?: string[]; state?: SidebarSubagent['state']; delegated?: boolean; text?: string; messageId?: string; role?: 'assistant' | 'tool' | 'user'; from?: string; to?: string; tool?: SidebarSubagentTool; media?: SidebarMedia[]; sentToParent?: SidebarMedia[]; profile?: string; ranges?: SidebarExplorerRange[]; tokens?: number }
+  /** `workflow` (with messageId `workflow:${runId}`, role 'tool') adds or replaces a subagent's workflow card; see SidebarSubagent.messages. */
+  | { type: 'subagentEvent'; sessionId: string; agentId: string; title?: string; name?: string; model?: string; prompt?: string; files?: string[]; state?: SidebarSubagent['state']; delegated?: boolean; text?: string; messageId?: string; role?: 'assistant' | 'tool' | 'user'; from?: string; to?: string; tool?: SidebarSubagentTool; media?: SidebarMedia[]; workflow?: WorkflowRun; sentToParent?: SidebarMedia[]; profile?: string; ranges?: SidebarExplorerRange[]; tokens?: number }
   | { type: 'diff'; diff: SidebarDiff }
   | { type: 'diffState'; diffs: SidebarDiff[] }
   /** Unify: one chat's edits (applied ones stay until kept or undone), for that chat's changes bar. */

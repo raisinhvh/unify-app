@@ -419,6 +419,18 @@ test('saved timelines restore tools, approvals and subagent output in order', ()
   assert.equal(restored.timeline('chat')[3].status, 'allowed');
 });
 
+test('subagent workflow snapshots replace one card without adding a parent workflow', () => {
+  const sidebar = new UnifySidebarProvider({});
+  const first = { runId: 'run', name: 'build', state: 'running', elements: [] };
+  const last = { ...first, state: 'done', summary: 'Finished' };
+  sidebar.postMessage({ type: 'subagentEvent', sessionId: 'chat', agentId: 'child', messageId: 'workflow:run', role: 'tool', workflow: first });
+  sidebar.postMessage({ type: 'subagentEvent', sessionId: 'chat', agentId: 'child', messageId: 'workflow:run', role: 'tool', workflow: last });
+  assert.deepEqual(sidebar.subagents('chat').child.messages.map(item => item.workflow), [last]);
+  assert.deepEqual(sidebar.timeline('chat').map(item => item.kind), ['subagent']);
+  sidebar.postMessage({ type: 'subagentEvent', sessionId: 'chat', agentId: 'child', messageId: 'tool:unknown', role: 'tool', tool: { title: 'Read', kind: 'read', state: 'complete' } });
+  assert.equal(sidebar.subagents('chat').child.messages[1].tool.title, 'Read');
+});
+
 test('cancelling a turn leaves delegated subagents to the host, which reports how they end', () => {
   const sidebar = new UnifySidebarProvider({});
   sidebar.postMessage({ type: 'subagentEvent', sessionId: 'chat', agentId: 'native', title: 'Explore', state: 'running' });

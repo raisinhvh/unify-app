@@ -66,6 +66,7 @@ export async function runWorkflow(this: ExtensionHost, chat: Chat, actor: Actor,
     if (workflowHash(workflow.path) !== hash) return { text: 'The workflow files changed while waiting for approval. Run it again to review the new version.', isError: true };
   }
   const runId = randomUUID();
+  const child = !userAction && actor.owner !== chat.ownerId ? [...this.childRuns].find(item => item.owner === actor.owner) : undefined;
   const runDir = newRunDir(runId);
   const run: WorkflowRun = { runId, name: workflow.manifest.name, path: workflow.path, scope: workflow.scope, state: 'running', startedAt: Date.now(), startedBy: userAction ? 'You' : actor.label, elements: [], log: [], logTotal: 0, runDir };
   const record = { runId, workflowId: workflow.id, chatId: chat.record.id, startedAt: run.startedAt, startedBy: run.startedBy };
@@ -76,7 +77,9 @@ export async function runWorkflow(this: ExtensionHost, chat: Chat, actor: Actor,
   const process = startWorkflow({ run, manifest: workflow.manifest, inputs: validation.values, cwd: project || runDir, extensionPath: this.context.extensionPath,
     env: claudeAccount ? { CLAUDE_CONFIG_DIR: claudeAccount.directory } : undefined,
     nodePath: (await import('vscode')).workspace.getConfiguration('unify').get<string>('runtime.nodePath') || undefined,
-    onSnapshot: snapshot => this.sidebar.postMessage({ type: 'workflowEvent', sessionId: chat.record.id, run: snapshot }),
+    onSnapshot: snapshot => this.sidebar.postMessage(child
+      ? { type: 'subagentEvent', sessionId: chat.record.id, agentId: child.agentId, messageId: `workflow:${runId}`, role: 'tool', workflow: snapshot }
+      : { type: 'workflowEvent', sessionId: chat.record.id, run: snapshot }),
     resolveMedia: async path => {
       if (!existsSync(path)) return undefined;
       try { return this.mediaItem(await this.media.putFile(path, chat.record.id), path.split(/[\\/]/).pop() || 'file'); } catch { return undefined; }
