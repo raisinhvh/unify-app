@@ -52,6 +52,8 @@ export type {
   TuningOption,
   TuningPanel,
   TuningValue,
+  ProjectInterface,
+  InterfaceIssue,
 } from '@engine/sidebar/view';
 
 /** The plan an account is on; the usage summary weights each account by what its plan costs. */

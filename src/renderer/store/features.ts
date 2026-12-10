@@ -50,6 +50,8 @@ export const featureDefinitions = {
 	'agents.stuckCommandMinutes': { group: 'Agents', label: 'Stop stuck commands after (minutes)', description: 'A command an agent runs that shows no CPU or disk activity for this long is stopped, so the agent never waits on it forever. 0 turns this off.', defaultValue: 5, scope: 'engine' },
 	'agents.noQuestions': { group: 'Agents', label: 'No questions', description: 'Agents may not ask you questions; they use their best judgement and list the assumptions they made. Toggle with /noquestions.', defaultValue: false, scope: 'engine' },
 	'tools.rangeEdits': { group: 'Agents', label: 'Range reads and edits', description: 'Agents can read several line ranges in one call and replace just those lines, with a check that the lines have not changed.', defaultValue: true, scope: 'engine' },
+	'tools.readGuard': { group: 'Agents', label: 'Read guard', description: 'Agents cannot read a huge file whole; they are told its size and read the parts they need.', defaultValue: true, scope: 'engine' },
+	'tools.outputSpill': { group: 'Agents', label: 'Save big command output to a file', description: 'When a command prints a lot, agents see the start and end, and the rest is saved to a file they can search.', defaultValue: true, scope: 'engine' },
 	'chats.showYourWork': { group: 'Agents', label: 'Show your work', description: 'Agents send screenshots, renders and before/after images of what they made. Images you have already seen are never sent twice.', defaultValue: true, scope: 'engine' },
 
 	// Knowledge

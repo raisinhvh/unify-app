@@ -1,6 +1,6 @@
 /**
  * Pane layout model for the workspace: a split tree whose leaves hold pane instances (chat, files, knowledge,
- * terminal). Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
+ * workflows, terminal, image, git, interfaces). Files, knowledge, workflows and interfaces are singletons. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
  * under the `layout` key (persist.ts). Older chat-grid layouts (preset + cells + splits) migrate on load.
  *
  *   leafRects / gutters          geometry for the UI (fractions of the workspace)
@@ -16,7 +16,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { bridge } from '../bridge';
 import { readPersisted, writePersisted } from '../persist';
 
-export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git';
+export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git' | 'interfaces';
 
 export interface PaneInstance {
   id: string;
@@ -25,7 +25,10 @@ export interface PaneInstance {
   chatId?: string;
   /** Only for kind 'image': the image URL (data:, https:, or the app's media protocol). */
   src?: string;
-  /** Only for kind 'terminal': the folder its shell starts in (unset = the project folder). */
+  /**
+   * terminal: the folder its shell starts in. git: the repository shown. interfaces: the project whose interfaces
+   * are shown. Unset = the default folder for that kind.
+   */
   cwd?: string;
   title?: string;
 }
@@ -117,8 +120,10 @@ export const presetNames: Record<PresetId, string> = {
   cols3Stack: 'Columns + stack',
 };
 
-const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git'];
-const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows'];
+const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces'];
+const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'interfaces'];
+/** Kinds that keep a folder of their own (`cwd`). */
+const folderKinds: PaneKind[] = ['terminal', 'git', 'interfaces'];
 
 // ---------------------------------------------------------------------------------------------
 // Keys and builders
@@ -421,7 +426,7 @@ function parsePane(id: string, raw: unknown): PaneInstance | null {
     if (typeof value.src !== 'string' || !value.src || value.src.length > 4096) return null;
     pane.src = value.src;
   }
-  if ((pane.kind === 'terminal' || pane.kind === 'git') && typeof value.cwd === 'string' && value.cwd) pane.cwd = value.cwd;
+  if (folderKinds.includes(pane.kind) && typeof value.cwd === 'string' && value.cwd) pane.cwd = value.cwd;
   if (typeof value.title === 'string') pane.title = value.title;
   return pane;
 }
@@ -618,7 +623,7 @@ export function openChat(chatId: string, options: { beside?: boolean } = {}): vo
   commit(placeInState(state, pane, !!options.beside));
 }
 
-/** Opens a non-chat pane; files and knowledge are singletons and focus the existing instance. Returns its id. */
+/** Opens a non-chat pane; files, knowledge, workflows and interfaces are singletons and focus the existing instance. Returns its id. */
 export function openPane(kind: Exclude<PaneKind, 'chat'>, options: { beside?: boolean; cwd?: string } = {}): string {
   const state = layout();
   if (singletonKinds.includes(kind)) {
@@ -733,11 +738,14 @@ export function setPaneTitle(paneId: string, title: string): void {
   commit({ ...state, panes: { ...state.panes, [paneId]: { ...pane, title } } });
 }
 
-/** Sets a terminal pane's shell folder (the shell restarts there) or the repository a Source Control pane shows. */
+/**
+ * Sets a terminal pane's shell folder (the shell restarts there), the repository a Source Control pane shows or the
+ * project an Interfaces pane shows.
+ */
 export function setPaneCwd(paneId: string, cwd: string): void {
   const state = layout();
   const pane = state.panes[paneId];
-  if (!pane || (pane.kind !== 'terminal' && pane.kind !== 'git') || pane.cwd === cwd) return;
+  if (!pane || !folderKinds.includes(pane.kind) || pane.cwd === cwd) return;
   commit({ ...state, panes: { ...state.panes, [paneId]: { ...pane, cwd } } });
 }
 

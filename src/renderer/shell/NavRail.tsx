@@ -3,6 +3,8 @@
  *
  *   <NavRail items={entries} active={route()} onSelect={go} settingsActive={…} onSettings={…} showMeter={…} />
  *
+ * `onSelect` gets the entry id and its button, so an entry can open a menu anchored to it (the Shell's Panes entry).
+ *
  * Every entry has a `visible` accessor (a feature toggle). A hidden entry fades and shrinks out while the entries
  * below glide up into its place on the Panel spring, so nothing jumps; showing it again reverses the same springs
  * from wherever they are. The selection highlight glides to the active entry's settled place on the Indicator
@@ -32,7 +34,8 @@ export interface NavRailItem {
 export interface NavRailProps {
   items: NavRailItem[];
   active: string;
-  onSelect: (id: string) => void;
+  /** The entry's id and its button (an anchor for a menu the entry opens). */
+  onSelect: (id: string, button: HTMLElement) => void;
   settingsActive?: boolean;
   onSettings: () => void;
   /** The Updates button shows while an update is pending (downloading, ready or installing). */
@@ -169,7 +172,7 @@ export function NavRail(props: NavRailProps): JSX.Element {
                     classList={{ current: entry.item.id === props.active }}
                     aria-current={entry.item.id === props.active ? 'page' : undefined}
                     tooltipPlacement="right-start"
-                    onClick={() => props.onSelect(entry.item.id)}
+                    onClick={event => props.onSelect(entry.item.id, event.currentTarget)}
                   />
                 </div>
               </>

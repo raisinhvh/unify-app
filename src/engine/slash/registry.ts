@@ -9,6 +9,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'job', description: 'Plan a checklist from your spec, then work and review until it passes', usage: '/job <spec>' },
   { name: 'noquestions', description: 'Agents stop asking you questions and state their assumptions instead (toggle)', usage: '/noquestions [on | off]' },
   { name: 'permissions', description: 'Show or change the approval mode for this workspace', usage: '/permissions [ask | auto | most | full]' },
+  { name: 'resetresume', description: "Continue this chat once its account's usage limit resets", usage: '/resetresume [prompt]' },
   { name: 'schedule', description: 'Send a prompt later, at a time or after a delay', usage: SCHEDULE_USAGE },
   { name: 'shutdown', description: 'Shut the PC down once every chat and subagent finishes', usage: '/shutdown' },
   { name: 'summary', description: 'Compact this chat now: the Summary model condenses it and the next message starts a fresh session', usage: '/summary [focus]' },

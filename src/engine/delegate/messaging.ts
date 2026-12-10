@@ -36,6 +36,25 @@ const agentIdByOwner = new Map<string, string>();
  * Unify tool result like bus mail, but work with agents.messaging off and are not bounced to a sender.
  */
 const userInboxes = new Map<string, string[]>();
+/** File-keyed notes replace an older unsent result for the same interface. */
+const unifyNoteInboxes = new Map<string, Map<string, string>>();
+
+export function queueUnifyNote(agentId: string, file: string, text: string): void {
+    const notes = unifyNoteInboxes.get(agentId) ?? new Map<string, string>();
+    notes.set(file, text);
+    unifyNoteInboxes.set(agentId, notes);
+}
+
+export function takeUnifyNotes(agentId: string): string[] {
+    const notes = [...(unifyNoteInboxes.get(agentId)?.values() ?? [])];
+    unifyNoteInboxes.delete(agentId);
+    return notes;
+}
+
+function unifyNotesBlock(agentId: string): string {
+    const notes = takeUnifyNotes(agentId);
+    return notes.length ? `Unify notes:\n${notes.map(text => `- ${text}`).join('\n')}` : '';
+}
 
 export function queueUserMessage(agentId: string, text: string): void {
     const inbox = userInboxes.get(agentId) ?? [];
@@ -156,11 +175,11 @@ export function readAgentInbox(agentId: string): string {
  */
 export function takeInboxBlock(agentId: string): string {
     const user = userMessagesBlock(agentId);
-    if (!messagingEnabled()) return user;
-    const messages = agentBus.takeInbox(agentId);
-    if (!messages.length) return user;
-    const agents = `Messages from other agents:\n${formatAgentMessages(messages)}\n\nReply with send_message { "to": "...", "text": "...", "reply_to": "<message id>" }, or call read_messages later.`;
-    return user ? `${user}\n\n${agents}` : agents;
+    const notes = unifyNotesBlock(agentId);
+    const messages = messagingEnabled() ? agentBus.takeInbox(agentId) : [];
+    const agents = messages.length
+        ? `Messages from other agents:\n${formatAgentMessages(messages)}\n\nReply with send_message { "to": "...", "text": "...", "reply_to": "<message id>" }, or call read_messages later.` : '';
+    return [user, notes, agents].filter(Boolean).join('\n\n');
 }
 
 export function takeOwnerInboxBlock(ownerId: string): string {

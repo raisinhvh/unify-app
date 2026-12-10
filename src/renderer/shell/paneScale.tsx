@@ -7,7 +7,7 @@
  *   scaleFor(width, fullWidth)   the same rule as a number (the Files tree, the terminal's font size)
  *   createElementSize()          [ref, size] from a ResizeObserver
  *
- * Users: shell/PaneContent.tsx (Files / Knowledge tree, Terminal, Source Control), screens/chats/ChatPane.tsx.
+ * Users: shell/PaneContent.tsx (Files / Knowledge tree, Terminal, Source Control, Interfaces), screens/chats/ChatPane.tsx.
  * Styles: paneScale.css.
  */
 import { createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
@@ -22,6 +22,7 @@ export const paneFullWidth = {
   chat: 480,
   sourceControl: 360,
   terminal: 480,
+  interfaces: 360,
 } as const;
 
 /** How much a pane `width` wide shrinks content laid out for `fullWidth` (1 when it fits, paneMinScale at most). */

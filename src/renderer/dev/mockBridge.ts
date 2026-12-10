@@ -15,7 +15,9 @@
  *
  * `?browser=live|loading|dialog|closed|blank|signin` adds a chat with built-in browser cards (a canvas-drawn frame, a
  * fake BrowserState; setBounds only logs) and shows it in a single pane. `?vault=empty|unavailable` changes the
- * in-memory login vault (default: three sample logins, two for the mock page's host).
+ * in-memory login vault (default: three sample logins, two for the mock page's host). The Interfaces pane gets three
+ * sample interfaces per project from mockInterfaces.ts; `?interfaces=empty` shows its empty state, `?interfaces=stale`
+ * makes one of them stale.
  *
  * `?timed=0` skips the timed messages (the first frame), `?timed=end` sends them all straight away (the end
  * state), so screenshots of either are repeatable.
@@ -31,6 +33,7 @@
  * through `__unifyMock.emit({...})`. Everything else is logged.
  */
 import { setBridge, type UnifyBridge } from '../bridge';
+import { createMockInterfaces } from './mockInterfaces';
 import type { WorkflowRun } from '@engine/workflows/types';
 import type { UsageKind, UsageStats, UsageStatsDay, UsageStatsKind, UsageStatsModel } from '@engine/unify/requests/stats';
 import type { BrowserState, UnifyBrowserApi, UnifyVaultApi, VaultEntry } from '@engine/browser/contract';
@@ -832,6 +835,20 @@ export async function installMockBridge(): Promise<void> {
   // `?scheme=dark|light|system` overrides the persisted mode (tools/shot.mjs --scheme).
   const schemeOverride = params.get('scheme');
   if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
+  // `?pane=interfaces` (or files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
+  const paneOverride = params.get('pane');
+  if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces'].includes(paneOverride)) {
+    state = {
+      ...(state as Record<string, unknown>),
+      route: 'chats',
+      panelOpen: false,
+      layout: {
+        root: { type: 'leaf', key: 'k-mock-pane', paneId: 'p-mock-pane' },
+        panes: { 'p-mock-pane': { kind: paneOverride } },
+        focused: 'k-mock-pane',
+      },
+    };
+  }
   // `?browser=<mode>` opens a chat with built-in browser cards in a single pane (see createMockBrowserApi).
   const browserMode = mockBrowserMode(params.get('browser'));
   if (browserMode) {
@@ -1178,7 +1195,14 @@ export async function installMockBridge(): Promise<void> {
     return true;
   };
 
+  const interfacesMode = params.get('interfaces');
+  const handleInterfaces = createMockInterfaces(
+    emit,
+    interfacesMode === 'empty' || interfacesMode === 'stale' ? interfacesMode : undefined,
+  );
+
   const handle = (message: SidebarWebviewMessage) => {
+    if (handleInterfaces(message)) return;
     if (handleStatsRequest(message)) return;
     if (handleChatStatsRequest(message)) return;
     if (handleWorkflowRequest(message)) return;

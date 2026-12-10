@@ -15,6 +15,7 @@ import { OAuthCliRuntime } from '../runtime/oauthCli';
 import { CodexCliRuntime } from '../runtime/codexCli';
 import { MirrorChange, WorkspaceMirror } from '../runtime/shadow';
 import { partsDir } from '../runtime/transcriptParts';
+import { limitResetTime, RESET_RESUME_PROMPT } from '../schedule/limitReset';
 import { handoffSummaryPrompt, KEEP_WITH_TOOL } from '../runtime/handoff';
 import { SidebarNameModel, SidebarProject, SidebarTimelineItem } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
@@ -102,6 +103,7 @@ export function addChat(this: ExtensionHost, record: SessionRecord, mirror: Work
     ownerId, runtime: slot?.runtime, runtimeKey: slot?.key, locks: new Map(), children: new Set(), background: new Map(),
   };
   this.chats.set(record.id, chat);
+  this.watchInterfaces(mirror.cwd);
   // The chat keeps its agent name across restarts while it is free; it is saved with the record on the next save.
   record.agentName = agentBus.register({ id: record.id, name: record.agentName, role: 'main', task: record.name, chatId: record.id, state: 'idle' });
   bindChatAgentOwner(ownerId, record.id);
@@ -124,6 +126,7 @@ export function adoptSave(this: ExtensionHost, document: vscode.TextDocument): v
 export function claimEdits(this: ExtensionHost, chat: Chat, paths: string[]): void {
   if (!chat.mirror.direct || !paths.length) return;
   const cwd = chat.mirror.cwd;
+  for (const path of paths) this.noteInterfaceEdit(cwd, path, chat.record.id, chat.record.id);
   const rels = paths.map(path => relative(cwd, resolve(cwd, path))).filter(rel => rel && !rel.startsWith('..') && !isAbsolute(rel));
   const owned = chat.turnEdits ??= new Set();
   for (const rel of rels) owned.add(rel);
@@ -296,6 +299,31 @@ export async function clearContext(this: ExtensionHost, chatId?: string): Promis
   await this.saveSession(record);
   await this.saveTranscripts([record.id]);
   this.refreshSessions();
+}
+
+/**
+ * `/resetresume [prompt]`: schedules the chat to continue once its account's usage limit resets. Every account the
+ * chat could fail over to (same provider) counts; the earliest one to reopen sets the time. Usage is re-read first
+ * so the reset time is current. The prompt goes through the normal scheduled-prompt list, where it can be cancelled.
+ */
+export async function scheduleResetResume(this: ExtensionHost, chatId?: string, prompt = ''): Promise<void> {
+  const chat = this.chatForMessage(chatId);
+  if (!chat) return;
+  const record = chat.record;
+  const oauth = this.oauthAccounts.get(record.accountId);
+  const ids = oauth ? this.accountPool(oauth).map(account => account.id) : [record.accountId];
+  const targets = this.usageTargets().filter(target => ids.includes(target.id));
+  await Promise.all(targets.map(target => this.usage.refreshOne(target, true).catch(() => undefined)));
+  const usage = this.usage.snapshot();
+  const label = (id: string): string => this.oauthAccounts.get(id)?.label || this.accounts.list().find(account => account.id === id)?.label || 'This account';
+  const result = limitResetTime(ids.map(id => ({ label: label(id), usage: usage[id] })), Date.now());
+  if ('error' in result) {
+    this.sidebar.postMessage({ type: 'error', message: result.error });
+    return;
+  }
+  this.scheduled.add({ prompt: prompt || RESET_RESUME_PROMPT, dueAt: result.dueAt, chatId: record.id });
+  const time = new Date(result.dueAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  this.sidebar.postMessage({ type: 'noteMessage', sessionId: record.id, entryId: `resetresume:${Date.now()}`, icon: 'schedule', text: `Resumes ${time}, when ${result.label} resets` });
 }
 
 /**

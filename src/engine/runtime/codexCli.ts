@@ -11,6 +11,7 @@ import { agentEnv } from './agentShell';
 import { applyAgentPriority } from './priority';
 import { codexNativeAgentArgs } from './nativeAgents';
 import { activeGlobalMemory } from './memory';
+import { contextHookCommand } from './contextGuards';
 
 /** One ChatGPT (Codex) account turn run by the native `codex` CLI. */
 export interface CodexTurn {
@@ -145,6 +146,15 @@ export function codexArgs(turn: CodexTurn): string[] {
   // `exec resume` does not expose --sandbox/-C/--add-dir, so the sandbox is set through a config override
   // that both forms accept. exec never prompts for approvals, hence no approval flag.
   args.push('--json', '--skip-git-repo-check', '-c', `sandbox_mode=${tomlString(codexSandboxMode(turn))}`);
+  const hookCommand = contextHookCommand('codex');
+  if (hookCommand) {
+    // Context guards (contextGuards.ts). Codex has no non-interactive, hook-specific trust grant, so the bypass
+    // applies to all enabled hooks for this invocation; its warning items are dropped in emitItem.
+    args.push('--dangerously-bypass-hook-trust');
+    const handler = `{ type = "command", command = ${tomlString(hookCommand)}, timeout = 15 }`;
+    const group = `[{ matcher = "Bash", hooks = [${handler}] }]`;
+    args.push('-c', `hooks.PreToolUse=${group}`, '-c', `hooks.PostToolUse=${group}`);
+  }
   const vault = activeGlobalMemory();
   if (vault && codexSandboxMode(turn) === 'workspace-write') args.push('-c', `sandbox_workspace_write.writable_roots=${tomlArray([vault])}`);
   if (turn.backend && turn.backend !== 'default') args.push('-m', turn.backend);
@@ -433,6 +443,8 @@ export class CodexCliRuntime {
       };
       const emitItem = (item: Record<string, unknown>, completed: boolean): void => {
         const id = typeof item.id === 'string' ? item.id : '';
+        // Codex reports its hook-trust bypass (set by Unify for its own context hooks) as an error item; it is not one.
+        if (item.type === 'error' && typeof item.message === 'string' && item.message.includes('--dangerously-bypass-hook-trust')) return;
         if (item.type === 'agent_message') {
           const messageId = id || 'message';
           if (!startedMessages.has(messageId)) {

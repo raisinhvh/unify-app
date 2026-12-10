@@ -3,6 +3,9 @@ import { getUnifyFeature, unifyHome } from '../unify/settings';
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { OUTPUT_SPILL, outputSpillEnabled, readGuardEnabled } from './contextGuards';
+import { dshContextGuardSource } from './dshContextGuard';
 import * as vscode from 'vscode';
 import { AgentModel, agentModels } from './models';
 import { cancellationDeadline, terminateProcessTree } from './cancellation';
@@ -64,6 +67,8 @@ export interface AcpPatchOptions {
   dataHome: string;
   builtinSkillsDir?: string;
   piAi?: string;
+  readGuardPlugin?: string;
+  outputSpill?: boolean;
 }
 
 /** Builds the Cordis YAML patch passed to the local agent runtime in ACP mode. */
@@ -87,6 +92,23 @@ export function buildAcpPatch(options: AcpPatchOptions): string {
     '  config:',
     '    waitTimeoutMs: 30000',
     '    maxWaitTimeoutMs: 120000',
+    // DSH's own spill-policy (on in the base profile) does the output spill; spill-local keeps its default
+    // per-process root, which DSH cleans up and lets the agent read.
+    ...(options.outputSpill ? [
+      '- id: spill-policy',
+      '  disabled: false',
+      '  config:',
+      `    maxInlineTokens: ${OUTPUT_SPILL.dshMaxInlineTokens}`,
+    ] : [
+      '- id: spill-policy',
+      '  disabled: true',
+    ]),
+    // A row the base profile does not have must be inserted; an id-only patch for it is skipped with a warning.
+    ...(options.readGuardPlugin ? [
+      '- insert:',
+      '    - id: unify-read-guard',
+      `      name: ${JSON.stringify(options.readGuardPlugin)}`,
+    ] : []),
     '',
   ].join('\n') + (options.piAi ?? '');
 }
@@ -147,7 +169,10 @@ export class AcpRuntime implements vscode.Disposable {
       const runtimeBin = agentRuntimeBinFrom(route.agentRuntimeRoot);
       const piAi = isPiAiProvider(route.provider)
         ? piAiPatch(route.provider, route.envName, route.model, route.provider === SELF_HOSTED ? undefined : await piAiCatalog(route.provider, runtimeBin), route.efforts, route.baseURL) : '';
-      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, builtinSkillsDir: route.builtinSkillsDir, piAi }), 'utf8');
+      const readGuardPlugin = join(route.home, 'unify-read-guard.mjs');
+      if (readGuardEnabled()) await writeFile(readGuardPlugin, dshContextGuardSource, 'utf8');
+      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, builtinSkillsDir: route.builtinSkillsDir, piAi,
+        outputSpill: outputSpillEnabled(), readGuardPlugin: readGuardEnabled() ? pathToFileURL(readGuardPlugin).href : undefined }), 'utf8');
       this.secrets = [route.apiKey, route.webSearchKey].filter((value): value is string => !!value);
       // The runtime package reads `DSH_HOME`; Unify points it inside its own data home.
       env = { ...env, DSH_HOME: join(unifyHome(), 'agent-runtime'), [route.envName]: route.apiKey, ...(route.webSearchKey ? { DEEPSEEK_API_KEY: route.webSearchKey } : {}) };

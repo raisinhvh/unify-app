@@ -1,4 +1,5 @@
 await import('./companion.test.mjs');
+await import('./limit-reset.test.mjs');
 await import('./review-hunks.test.mjs');
 await import('./sidebar-view.test.mjs');
 await import('./sidebar-delta-coalesce.test.mjs');
@@ -94,3 +95,6 @@ await import('./updater.test.mjs');
 await import('./edit-preview.test.mjs');
 await import('./reckless.test.mjs');
 await import('./tuning.test.mjs');
+await import('./interfaces.test.mjs');
+await import('./interfaceSource.test.mjs');
+await import('./context-hook.test.mjs');

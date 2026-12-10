@@ -11,6 +11,7 @@ import { applyAgentPriority } from './priority';
 import { CLAUDE_MULTI_AGENT_TOOLS, CLAUDE_NATIVE_AGENT_TOOLS, nativeAgentsBlocked } from './nativeAgents';
 import { errorText as toolErrorText, isEditTool, parsePartialJson } from './editPreview';
 import { activeGlobalMemory } from './memory';
+import { contextHookCommand, outputSpillEnabled, spillDir } from './contextGuards';
 
 /** Streamed edit input is parsed and reported at most this often per call. */
 const TOOL_INPUT_INTERVAL_MS = 50;
@@ -162,6 +163,18 @@ function disallowedClaudeTools(turn: CliTurn): string[] {
   return [...nativeAgentTools, ...multiAgentTools, ...trimmedTools];
 }
 
+/** Keep native speed and Unify's hooks in the same --settings document. */
+function claudeTurnSettings(speed?: string): string[] {
+  const native = claudeSpeedSettings(speed);
+  const settings = native.length ? JSON.parse(native[1]) as Record<string, unknown> : {};
+  const command = contextHookCommand('claude');
+  if (command) settings.hooks = {
+    PreToolUse: [{ matcher: 'Read|Bash|PowerShell', hooks: [{ type: 'command', command, timeout: 15 }] }],
+    PostToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command, timeout: 15 }] }],
+  };
+  return Object.keys(settings).length ? ['--settings', JSON.stringify(settings)] : [];
+}
+
 /** Command-line arguments for one Claude Code turn. */
 export function claudeArgs(turn: CliTurn): string[] {
   const model = turn.backend === 'default' ? [] : ['--model', turn.backend];
@@ -182,12 +195,13 @@ export function claudeArgs(turn: CliTurn): string[] {
   if (turn.explorer) {
     // Not --safe-mode: it also drops --mcp-config servers, and with them the Unify bridge.
     return [
-      '--print', ...claudeSpeedSettings(turn.speed),
+      '--print', ...claudeTurnSettings(turn.speed),
       '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--permission-prompt-tool', 'stdio',
       '--tools', EXPLORER_CLAUDE_TOOLS.join(','),
       '--strict-mcp-config', ...bridge,
       ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
+      ...(outputSpillEnabled() && contextHookCommand('claude') ? ['--add-dir', spillDir()] : []),
       '--disable-slash-commands',
       '--system-prompt', explorerSystem(turn.cwd, turn.system),
       '--include-partial-messages',
@@ -199,7 +213,7 @@ export function claudeArgs(turn: CliTurn): string[] {
   }
   const disallowedTools = disallowedClaudeTools(turn);
   return [
-    '--print', ...claudeSpeedSettings(turn.speed),
+    '--print', ...claudeTurnSettings(turn.speed),
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--permission-prompt-tool', 'stdio',
     ...(disallowedTools.length ? ['--disallowedTools', disallowedTools.join(',')] : []),
@@ -207,6 +221,7 @@ export function claudeArgs(turn: CliTurn): string[] {
     ...bridge,
     '--include-partial-messages',
     ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
+    ...(outputSpillEnabled() && contextHookCommand('claude') ? ['--add-dir', spillDir()] : []),
     ...(turn.images?.length ? ['--add-dir', dirname(turn.images[0].path)] : []),
     '--permission-mode', 'default',
     ...effort,

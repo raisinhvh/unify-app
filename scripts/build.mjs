@@ -36,7 +36,7 @@ const targets = [
     // its plugin tree) is spawned as a separate Node process. electron-updater
     // is bundled with the app by electron-builder and required at runtime.
     // node-pty is a native module (integrated terminals) and must be loaded from node_modules at runtime.
-    external: ['electron', 'esbuild', '@deepseek-ai/dsh', 'electron-updater', 'node-pty'],
+    external: ['electron', 'esbuild', '@deepseek-ai/dsh', 'electron-updater', 'node-pty', 'typescript'],
   },
   {
     name: 'preload',
@@ -48,6 +48,12 @@ const targets = [
     name: 'toolpack-worker',
     entryPoints: [join(root, 'src', 'engine', 'toolpacks', 'worker.ts')],
     outfile: join(dist, 'toolpack-worker.js'),
+    external: ['electron'],
+  },
+  {
+    name: 'context-hook',
+    entryPoints: [join(root, 'src', 'engine', 'contextHook.ts')],
+    outfile: join(dist, 'context-hook.js'),
     external: ['electron'],
   },
   {

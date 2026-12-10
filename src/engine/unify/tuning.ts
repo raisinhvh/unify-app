@@ -1,14 +1,14 @@
 import type { TuningPanel, TuningValue, TuningControl } from '../sidebar/view';
 
 export const TUNING_TOOLS = [
-  { name: 'add_tuning_panel', description: 'Offer live tuning knobs when the result depends on values the user will want to adjust by feel (sizes, timings, spring stiffness, colours, speeds, drop rates, toggles). Wire the running thing to read the JSON file or pass a toolpack `tool` (e.g. roblox_execute with {{id}} placeholders) so changes apply live. Returns immediately; the final values arrive as a new user message when the user presses Keep.', inputSchema: { type: 'object', properties: {
+  { name: 'add_tuning_panel', description: 'Use temporary live knobs to find values by feel; the panel ends when the user presses Keep. For durable switches (test mode, debug flags), edit a data-only .unify/interfaces/<id>.ts file instead. Value file format follows its extension: .luau writes a return {...} ModuleScript carried into Studio by Script Sync/Rojo for require. Or pass a toolpack tool: {{id}} is a ready literal (strings already double-quoted), so write SetAttribute("Layout", {{layout}}), not SetAttribute("Layout", "{{layout}}"). To fix a broken panel, pass replaces: <panelId>.', inputSchema: { type: 'object', properties: {
     title: { type: 'string' }, description: { type: 'string' }, controls: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', properties: {
       id: { type: 'string' }, label: { type: 'string' }, type: { type: 'string', enum: ['slider', 'number', 'dropdown', 'checkbox', 'color', 'text'] },
       value: { oneOf: [{ type: 'number' }, { type: 'boolean' }, { type: 'string' }] }, min: { type: 'number' }, max: { type: 'number' }, step: { type: 'number' }, unit: { type: 'string' },
       options: { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'object', properties: { value: { type: 'string' }, label: { type: 'string' } }, required: ['value'] }] } },
       description: { type: 'string' }, group: { type: 'string' },
     }, required: ['id', 'label', 'type', 'value'] } }, file: { type: 'string', description: 'Relative to working copy; defaults to chat tuning folder.' },
-    tool: { type: 'string', description: 'Toolpack tool called on every change.' }, arguments: { type: 'object', description: 'Tool arguments with {{id}} placeholders.' },
+    tool: { type: 'string', description: 'Toolpack tool called on creation and every change.' }, arguments: { type: 'object', description: '{{id}} inserts a ready literal; strings are already double-quoted. Never wrap placeholders in quotes.' }, replaces: { type: 'string', description: 'Live panel id this new panel replaces.' },
   }, required: ['title', 'controls'] } },
   { name: 'read_tuning_panel', description: 'Read the current status and values of a tuning panel.', inputSchema: { type: 'object', properties: { panel_id: { type: 'string' } }, required: ['panel_id'] } },
 ] as const;

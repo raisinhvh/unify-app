@@ -94,6 +94,8 @@ Everything else (log lines) goes to the auto Log. `hide_log()` hides it, `show_l
 - Use stable ids for elements; `set` replaces an element with the same id in place.
 - Name output files from inputs, not from the clock, unless a timestamp is the point.
 - Delete or overwrite partial outputs only after the new output is ready.
+- When the work can run on the GPU (rendering, encoding, ML inference, image processing), prefer the GPU
+  over the CPU (e.g. Cycles `GPU`, NVENC, CUDA), and fall back to the CPU only when no GPU is available.
 - Always finish with `result`, even on failure:
 
 ```python

@@ -20,6 +20,7 @@ import { AcpRuntime } from './runtime/acp';
 import { mirrorPathExcluded, WorkspaceMirror } from './runtime/shadow';
 import { FileSummaries } from './summaries/store';
 import { setAgentPriority } from './runtime/priority';
+import { pruneSpills, setContextHookRuntime } from './runtime/contextGuards';
 import type { InternalToolPlaces } from './unify/internalRows';
 import { ProgressHistory, ToolProgressTracker } from './unify/toolProgress';
 import { BackgroundProcessList } from './unify/backgroundProcesses';
@@ -60,6 +61,7 @@ import * as local from './host/local';
 import * as workflows from './host/workflows';
 import * as browser from './host/browser';
 import * as tuning from './host/tuning';
+import * as interfaces from './host/interfaces';
 import type { TuningPanel } from './sidebar/view';
 import type { LatestWinsApplier } from './unify/tuning';
 import { LocalInferenceManager } from './local/manager';
@@ -245,6 +247,7 @@ class ExtensionHost implements vscode.Disposable {
     this.disposables.push(
       this.output, this.sidebar, this.sync,
       { dispose: () => clearInterval(keepAliveTimer) },
+      { dispose: () => interfaces.disposeInterfaceWatchers() },
       { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); } },
       this.toolpacks.onChange(() => this.postToolpacks()),
       vscode.window.registerWebviewViewProvider(UnifySidebarProvider.viewType, this.sidebar, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -289,7 +292,11 @@ class ExtensionHost implements vscode.Disposable {
     void this.oauthAccounts.collapseDuplicates()
       .then(count => { if (count) { this.output.appendLine(`Merged ${count} duplicate sign-in${count === 1 ? '' : 's'}.`); void this.refreshAccounts(false); } })
       .catch(error => this.output.appendLine(`Could not merge duplicate accounts: ${String(error)}`));
-    this.ensureNode().then(async () => { await this.refreshDependencies(); await this.toolpacks.start(); this.sync.start(); void this.offerSync(); }).catch(error => {
+    this.ensureNode().then(async nodePath => {
+      // Claude Code and Codex hooks run the read guard / output spill script with this Node (runtime/contextGuards.ts).
+      setContextHookRuntime({ nodePath, scriptPath: join(this.context.extensionPath, 'dist', 'context-hook.js') });
+      pruneSpills();
+      await this.refreshDependencies(); await this.toolpacks.start(); this.sync.start(); void this.offerSync(); }).catch(error => {
       this.output.appendLine(`Dependency setup failed: ${String(error)}`);
       void vscode.window.showErrorMessage(`Unify setup failed: ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -346,12 +353,12 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces);
 // Keep browser teardown alongside session deletion without changing the session storage module.
 const deleteSessionWithoutBrowser = sessions.deleteSession;
 ExtensionHost.prototype.deleteSession = async function (id: string): Promise<void> {

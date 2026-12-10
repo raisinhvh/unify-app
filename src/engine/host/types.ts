@@ -56,6 +56,8 @@ export interface SessionRecord {
   pingsSent?: number;
   resumeNotice?: 'checkpoint' | 'idle' | 'compact';
   idleHandoff?: boolean;
+  /** User messages from turns stopped before the agent replied. The next turn repeats them, since the agent may never have received them. */
+  stoppedPrompts?: string[];
   shortCache?: boolean;
   nudgedAt?: number;
   runtimeId?: string;

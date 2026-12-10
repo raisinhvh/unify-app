@@ -1,8 +1,8 @@
 /** Live tuning panels, persisted in chat timelines and per-chat JSON files. */
 import type { Host as ExtensionHost } from '../extension';
 import { randomBytes } from 'node:crypto';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { checkValueFileType, writeValueFile } from '../unify/valueFiles';
 import { chatStoragePath } from '../runtime/chatStorage';
 import type { DelegateResult } from '../delegate/host';
 import type { SidebarWebviewMessage, TuningPanel, TuningValue } from '../sidebar/view';
@@ -35,6 +35,7 @@ export function applyTuning(this: ExtensionHost, entry: PanelEntry): void {
   const { panel } = entry;
   if (!panel.apply.tool) return;
   entry.applier ??= new LatestWinsApplier(async values => {
+    if (panel.status !== 'live') return;
     panel.applyState = { state: 'applying' };
     this.postTuning(entry, true);
     try {
@@ -56,10 +57,7 @@ export function applyTuning(this: ExtensionHost, entry: PanelEntry): void {
 }
 
 async function persist(panel: TuningPanel): Promise<void> {
-  await mkdir(dirname(panel.apply.file), { recursive: true });
-  const temporary = `${panel.apply.file}.${randomBytes(6).toString('hex')}.tmp`;
-  await writeFile(temporary, JSON.stringify(panelValues(panel), null, 2) + '\n', 'utf8');
-  await rename(temporary, panel.apply.file);
+  await writeValueFile(panel.apply.file, panel.title, panelValues(panel));
 }
 
 export async function addTuningPanel(this: ExtensionHost, chat: Chat, args: Record<string, unknown>, _child?: ChildRun): Promise<DelegateResult> {
@@ -67,13 +65,27 @@ export async function addTuningPanel(this: ExtensionHost, chat: Chat, args: Reco
     const panelId = `tuning-${randomBytes(3).toString('hex')}`;
     const defaultFile = resolve(chatStoragePath(chat.mirror.cwd, chat.record.id), 'tuning', `${panelId}.json`);
     const file = args.file === undefined ? defaultFile : typeof args.file === 'string' && args.file.trim() ? resolve(chat.mirror.cwd, args.file) : (() => { throw new Error('Invalid file path'); })();
+    checkValueFileType(file);
+    const replaced = args.replaces === undefined ? undefined : typeof args.replaces === 'string' ? this.tuningEntry(args.replaces) : undefined;
+    if (args.replaces !== undefined && (!replaced || replaced.chatId !== chat.record.id || replaced.panel.status !== 'live')) throw new Error('Unknown live tuning panel to replace in this chat.');
     const panel = normalisePanel(args, panelId, file);
     if (panel.apply.tool && !this.toolpacks.owns(panel.apply.tool) && !this.toolpacks.packOf(panel.apply.tool)) throw new Error(`Unknown toolpack tool ${panel.apply.tool}`);
     await persist(panel);
     const entry = { chatId: chat.record.id, panel };
     this.tuningPanels.set(panelId, entry);
+    if (replaced) { replaced.panel.status = 'replaced'; replaced.applier = undefined; this.postTuning(replaced, true); }
     this.postTuning(entry, true);
-    return { text: `Panel ${panelId} is live. Values: ${file} (${JSON.stringify(panelValues(panel))}). Changes are written there${panel.apply.tool ? ` (and sent to ${panel.apply.tool})` : ''}. When the user presses Keep you get the final values as a new message.` };
+    let failure: string | undefined;
+    if (panel.apply.tool) {
+      try {
+        const result = await this.packCall(chat, panel.apply.tool, substituteArguments(panel.apply.arguments ?? {}, panelValues(panel)) as Record<string, unknown>);
+        if (!result || result.isError) throw new Error(result?.text ?? `Unknown toolpack tool ${panel.apply.tool}`);
+        panel.applyState = { state: 'idle', appliedAt: Date.now() };
+      } catch (error) { failure = error instanceof Error ? error.message : String(error); panel.applyState = { state: 'error', error: failure.slice(0, 300) }; }
+      this.postTuning(entry, true);
+    }
+    const text = `Panel ${panelId} is live. Values: ${file} (${JSON.stringify(panelValues(panel))}). Changes are written there${panel.apply.tool ? ` (and sent to ${panel.apply.tool})` : ''}. ${failure ? `The panel exists but its tool call failed: ${failure}. {{id}} inserts a ready literal (strings already quoted); never wrap it in quotes. Pass replaces: ${panelId} when you add the fixed panel.` : `First apply ${panel.apply.tool ? 'succeeded. ' : 'not configured. '}When the user presses Keep you get the final values as a new message.`}`;
+    return { text, ...(failure ? { isError: true } : {}) };
   } catch (error) { return { text: error instanceof Error ? error.message : String(error), isError: true }; }
 }
 

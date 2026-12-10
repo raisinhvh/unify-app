@@ -65,8 +65,11 @@ const noMediaIds: ReadonlySet<string> = new Set();
 const noUserMedia: ReadonlyMap<string, MediaItem[]> = new Map();
 /** Feed rows mounted at the bottom; older rows mount a window at a time as the reader scrolls up. */
 const mountedRows = 40;
-/** Distance (px) from the top of the scroller that mounts the previous window. */
+/** Distance (px) from the top of the scroller that mounts the previous window, at least this many viewports. */
 const mountEarlierDistance = 800;
+const mountEarlierViewports = 2.5;
+/** Quiet time (ms) after the last scroll event of a touch swipe before its momentum counts as settled. */
+const touchSettleDelay = 140;
 
 function isExplorer(chatId: string, agentId: string): boolean {
   return viewState.subagents[chatId]?.[agentId]?.profile === explorerProfile;
@@ -1269,6 +1272,25 @@ export function Timeline(props: { chatId: string }): JSX.Element {
     });
   };
 
+  const nearTop = (element: HTMLDivElement) =>
+    element.scrollTop < Math.max(mountEarlierDistance, element.clientHeight * mountEarlierViewports);
+
+  // Touch scrolling (the phone): iOS ignores scrollTop writes while a swipe's momentum is still coasting, so the
+  // place-keeping write above was dropped and the feed jumped by the mounted rows' height. Mount once the finger is
+  // up and the scroll has gone quiet instead; the wider distance above leaves room to coast before the top.
+  let touching = false;
+  let touchScrolling = false;
+  let touchSettleTimer = 0;
+  const settleTouchScroll = () => {
+    window.clearTimeout(touchSettleTimer);
+    touchSettleTimer = window.setTimeout(() => {
+      if (touching) return;
+      touchScrolling = false;
+      if (scroller && nearTop(scroller)) mountEarlier(scroller);
+    }, touchSettleDelay);
+  };
+  onCleanup(() => window.clearTimeout(touchSettleTimer));
+
   // Keep the Set's identity while the images shown inline do not change, so subagent rows do not rerun per chunk.
   let parentMediaKeys: ReadonlySet<string> = new Set();
   const parentMedia = createMemo(() => {
@@ -1425,9 +1447,23 @@ export function Timeline(props: { chatId: string }): JSX.Element {
         onScroll={event => {
           const element = event.currentTarget;
           stickToBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 60;
-          if (element.scrollTop < mountEarlierDistance) {
+          if (touching) touchScrolling = true;
+          if (touchScrolling) {
+            settleTouchScroll();
+          } else if (nearTop(element)) {
             mountEarlier(element);
           }
+        }}
+        onTouchStart={() => {
+          touching = true;
+        }}
+        onTouchEnd={() => {
+          touching = false;
+          if (touchScrolling) settleTouchScroll();
+        }}
+        onTouchCancel={() => {
+          touching = false;
+          if (touchScrolling) settleTouchScroll();
         }}
       >
         {/* Keyed by feed, so opening or leaving a subagent mounts a fresh feed, as opening another chat does. */}

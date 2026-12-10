@@ -67,6 +67,22 @@ button {
   -webkit-overflow-scrolling: touch;
 }
 
+.companion-shell .timeline {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Safari has no scroll anchoring, so a skipped row (timeline.css content-visibility) that renders at its real height
+   while the reader scrolls up pushes everything below it: the feed jerks. The phone's window is small enough to
+   lay out in full. */
+.companion-shell .feed > .feed-entry.assistant.markdown,
+.companion-shell .feed > .feed-entry.tool-batch,
+.companion-shell .feed > .feed-entry.edit-entry,
+.companion-shell .feed > .feed-entry.feed-note {
+  content-visibility: visible;
+  contain-intrinsic-block-size: none;
+}
+
 .screen {
   display: flex;
   flex-direction: column;

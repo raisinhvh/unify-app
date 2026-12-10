@@ -7,6 +7,7 @@ import { isLineRange, mergeLineRanges, RANGE_CONTEXT_LINES, rangeHash } from './
 import type { LineRange } from './rangeEdit';
 import { activeRustTool } from './rustTools';
 import { isMemoryPath } from './memory';
+import { checkRead } from './contextGuards';
 
 /**
  * Advanced batching: one `batch` call on the Unify bridge runs several tool calls and returns one result.
@@ -493,6 +494,10 @@ async function readFileTool(cwd: string, args: Record<string, unknown>, options:
     if (info.size > MAX_IMAGE_BYTES) return { text: `${display(cwd, file)} is a ${Math.round(info.size / 1024)} KB image; images over ${Math.round(MAX_IMAGE_BYTES / 1024)} KB can't be shown.`, isError: true };
     const data = (await readFile(file)).toString('base64');
     return { text: `${display(cwd, file)} (image, ${Math.round(info.size / 1024)} KB)`, content: [{ type: 'image', data, mimeType }] };
+  }
+  if (args.ranges == null && args.offset == null && args.limit == null) {
+    const verdict = checkRead(file, { ranged: false }, display(cwd, file));
+    if (verdict.block) return { text: verdict.message ?? 'Read guard blocked this read.', isError: true };
   }
   if (info.size > MAX_FILE_BYTES) return { text: `${display(cwd, file)} is ${info.size} bytes; read it with offset and limit through your own tools.`, isError: true };
   const buffer = await readFile(file);

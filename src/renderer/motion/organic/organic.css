@@ -94,6 +94,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Copying a counter yields its value (the .organic-sr text), not every digit strip (0 1 2 … 9 0) of each column. */
+.organic-number > [aria-hidden='true'] {
+  user-select: none;
+}
+
 .organic-number-column {
   position: relative;
   display: inline-block;

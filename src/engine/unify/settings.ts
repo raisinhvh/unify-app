@@ -26,6 +26,8 @@ export const ENGINE_FEATURE_DEFAULTS = {
   'agents.stuckCommandMinutes': 5,
   'agents.noQuestions': false,
   'tools.rangeEdits': true,
+  'tools.readGuard': true,
+  'tools.outputSpill': true,
   'chats.showYourWork': true,
   'chat.friendlyInternalRows': true,
   'knowledge.agentWrites': true,

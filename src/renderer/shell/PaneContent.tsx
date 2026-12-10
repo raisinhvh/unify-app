@@ -1,14 +1,16 @@
 /**
  * What a pane shows, by kind (shell/layout.ts PaneKind). PaneGrid draws the leaf frame and calls these:
  *
- *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git → a generic frame (grip · title · close)
- *   EmptySlot     a leaf without a pane: Files / Knowledge / Terminal / Source Control, or drop something here
+ *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git, interfaces → a generic frame (grip · title · close)
+ *   EmptySlot     a leaf without a pane: the PaneMenu choices (Files / Terminal / Source Control / Interfaces), or a drop
  *
  * Files and Knowledge are the screens' panel and content halves side by side. Under 620px the body shows one half
  * at a time behind a small Tree | Editor (Tree | Document) toggle, which switches to the content half when the
  * selected file or item changes. Wider, a divider between the halves drags the tree's width (persisted per kind,
  * double-click resets); under 280px the tree keeps its full-size layout and scales down so its text still fits.
- * Terminal and Source Control follow the same text-size rule (shell/paneScale.tsx); the terminal through its font size.
+ * Terminal, Source Control and Interfaces follow the same text-size rule (shell/paneScale.tsx); the terminal through its
+ * font size. Source Control and Interfaces show a ProjectSwitch bound to the pane's cwd (Interfaces defaults to the
+ * focused chat's project).
  * Styles: pane-content.css.
  */
 import { createEffect, createSignal, For, on, onCleanup, Match, onMount, Show, Switch, type JSX } from 'solid-js';
@@ -24,10 +26,13 @@ import { selection } from '../screens/knowledge/state';
 import { WorkflowsContent, WorkflowsPanel } from '../screens/workflows/WorkflowsScreen';
 import { workflowSelection } from '../screens/workflows/state';
 import { GitView } from '../screens/git/GitView';
+import { InterfacesView } from '../screens/interfaces/InterfacesPane';
+import { viewState } from '../store';
 import { TerminalView } from '../screens/terminal/TerminalView';
 import { fillSlot, openPane, setPaneCwd, setPaneTitle, type PaneInstance } from './layout';
 import { createElementSize, paneFullWidth, scaleFor, ScaleToWidth } from './paneScale';
 import type { EmptySlotContext, PaneContext } from './PaneGrid';
+import { paneChoices } from './PaneMenu';
 import './pane-content.css';
 
 /** Below this body width the Files / Knowledge halves take turns. */
@@ -83,6 +88,9 @@ export function PaneContent(props: { context: PaneContext }): JSX.Element {
       </Match>
       <Match when={kind() === 'git'}>
         <GitPane context={props.context} />
+      </Match>
+      <Match when={kind() === 'interfaces'}>
+        <InterfacesPane context={props.context} />
       </Match>
       <Match when={kind() === 'image'}>
         <ImagePane context={props.context} />
@@ -341,6 +349,31 @@ function GitPane(props: { context: PaneContext }): JSX.Element {
   );
 }
 
+/** The focused chat's project folder, if it has one. */
+function activeChatProject(): string | undefined {
+  return viewState.sessions.find(session => session.id === viewState.activeSessionId)?.project?.path || undefined;
+}
+
+function InterfacesPane(props: { context: PaneContext }): JSX.Element {
+  const pane = () => props.context.pane();
+  const project = () => pane()?.cwd ?? activeChatProject() ?? projectFolder();
+  return (
+    <div class="chat-pane pane-frame">
+      <PaneHeader context={props.context} title="Interfaces" />
+      <div class="pane-body pane-interfaces">
+        <ScaleToWidth fullWidth={paneFullWidth.interfaces}>
+          <ProjectSwitch
+            class="pane-git-repo"
+            path={project()}
+            onSelect={choice => setPaneCwd(props.context.paneId, choice.path)}
+          />
+          <InterfacesView project={project()} />
+        </ScaleToWidth>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Image: fit, wheel zoom around the pointer (0.25x–8x), drag to pan when zoomed, double-click resets
 // ---------------------------------------------------------------------------------------------
@@ -442,9 +475,8 @@ function ImagePane(props: { context: PaneContext }): JSX.Element {
 // Empty slot
 // ---------------------------------------------------------------------------------------------
 
-/** A leaf with no pane: open a Files, Terminal or Source Control pane here. Chats and images arrive by drop. */
+/** A leaf with no pane: open one of the PaneMenu kinds here. Chats and images arrive by drop. */
 export function EmptySlot(props: { context: EmptySlotContext }): JSX.Element {
-  const fill = (kind: 'files' | 'terminal' | 'git') => fillSlot(props.context.leafKey, kind);
   return (
     <div class="pane-empty">
       <section class="pane-empty-card" classList={{ focused: props.context.focused() }}>
@@ -453,9 +485,13 @@ export function EmptySlot(props: { context: EmptySlotContext }): JSX.Element {
         </button>
         <h3 class="pane-empty-title type-heading">Empty slot</h3>
         <div class="pane-empty-actions">
-          <Button variant="secondary" onClick={() => fill('files')}>Files</Button>
-          <Button variant="secondary" onClick={() => fill('terminal')}>Terminal</Button>
-          <Button variant="secondary" onClick={() => fill('git')}>Source Control</Button>
+          <For each={paneChoices()}>
+            {choice => (
+              <Button variant="secondary" onClick={() => fillSlot(props.context.leafKey, choice.kind)}>
+                {choice.label}
+              </Button>
+            )}
+          </For>
         </div>
         <p class="pane-empty-hint type-caption">or drop a chat, pane or image here</p>
       </section>

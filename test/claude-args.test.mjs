@@ -24,7 +24,7 @@ globalThis.__dshClaudeArgsTestSpawn = (command, args, options) => {
 };
 
 const bundled = await build({
-  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';", resolveDir: 'src/engine', loader: 'ts' },
+  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';", resolveDir: 'src/engine', loader: 'ts' },
   bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'fake-cli', setup(builder) {
     builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'process', namespace: 'fake' }));
@@ -34,7 +34,7 @@ const bundled = await build({
       : 'export const cliCommand = provider => provider; export const cliEnv = () => ({ HOME: "home" });' }));
   } }],
 });
-const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, setActiveGlobalMemory, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, setActiveGlobalMemory, setContextHookRuntime, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 resetUnifySettingsCache();
 after(async () => {
   if (originalUnifyHome === undefined) delete process.env.UNIFY_HOME;
@@ -71,6 +71,23 @@ test('a normal Claude turn keeps the arguments it had before the refactor', () =
   const trimmed = claudeArgs(turn({ trimTools: true }));
   assert.match(trimmed[trimmed.indexOf('--disallowedTools') + 1], /^Agent,Task,Workflow,.*Artifact/);
   assert.ok(!claudeArgs(turn({ lean: true, trimTools: true })).includes('--disallowedTools'));
+});
+
+test('hooks share a settings JSON with speed and attach to explorer but not lean', () => {
+  setContextHookRuntime({ nodePath: 'C:/node.exe', scriptPath: 'C:/context-hook.js' });
+  try {
+    for (const explorer of [false, true]) {
+      const args = claudeArgs(turn({ explorer, speed: 'Fast' }));
+      assert.equal(args.filter(arg => arg === '--settings').length, 1);
+      const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+      assert.equal(settings.fastMode, true);
+      assert.equal(settings.hooks.PreToolUse[0].matcher, 'Read|Bash|PowerShell');
+      assert.equal(settings.hooks.PostToolUse[0].matcher, 'Bash|PowerShell');
+      assert.equal(settings.hooks.PreToolUse[0].hooks[0].timeout, 15);
+      assert.ok(args.includes('--add-dir'));
+    }
+    assert.ok(!claudeArgs(turn({ lean: true })).includes('--settings'));
+  } finally { setContextHookRuntime(undefined); }
 });
 
 test('a lean turn loads no Claude Code prompt, tools, MCP servers or session', () => {

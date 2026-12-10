@@ -86,6 +86,8 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
           // Arms the one-shot shutdown; the controller answers with shutdownArmed and the chat shows its bar.
           setUnifyFeature('power.shutdownWhenIdle', true);
           this.postUnifyFeatures();
+        } else if (slash?.name === 'resetresume') {
+          await this.scheduleResetResume(message.chatId, slash.args);
         } else if (slash?.name === 'summary') {
           await this.summarizeChat(message.chatId, slash.args);
         } else if (slash?.name === 'clearcontext') {
@@ -137,6 +139,9 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'questionResponse': this.settleQuestion(message.id, Array.isArray(message.answers) ? message.answers.map(item => String(item)) : null); break;
       case 'tuningChange': await this.handleTuningChange(message); break;
       case 'tuningAction': await this.handleTuningAction(message); break;
+      case 'interfacesWatch': this.handleInterfacesWatch(message); break;
+      case 'interfaceChange': await this.handleInterfaceChange(message); break;
+      case 'interfaceAction': await this.handleInterfaceAction(message); break;
       case 'pickToolpack': await this.addToolpack(); break;
       case 'setFeature': await this.setFeature(message.key, message.enabled); break;
       case 'setUnifyFeature':

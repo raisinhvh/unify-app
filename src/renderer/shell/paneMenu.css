@@ -1,0 +1,11 @@
+/* The rail's Panes menu (PaneMenu.tsx): the shared Menu, spaced like the layout menu's list (shell.css). */
+.pane-menu {
+  min-width: 188px;
+  padding: 6px;
+}
+
+.pane-menu .menu-item {
+  height: 30px;
+  gap: 10px;
+  font-size: calc(13px * var(--text-scale, 1));
+}

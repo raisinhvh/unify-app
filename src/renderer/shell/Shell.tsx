@@ -12,10 +12,11 @@
  * The workspace stays mounted while another screen is up so chats keep their scroll and drafts.
  * The layout menu (LayoutMenu) sits in the title strip of the content area, on the chats route only.
  *
- * Rail: Chats, then Files, Terminal and Source Control, which are panes (openPane) rather than routes. An entry is
- * highlighted for the focused pane's kind on the chats route. Files hides with editor.enabled (and closes its pane
- * when turned off). A divider, then Knowledge, Toolpacks, Agents and Providers, which are routes with their own
- * screen; Hub with toolpacks.hub (hubEnabled); the rail usage meter with usage.railMeter. A persisted `files` route
+ * Rail: Chats, then Panes, which opens the pane menu (PaneMenu, to the right of the button): Files (with
+ * editor.enabled), Terminal, Source Control and Interfaces. Picking one closes the menu, moves to the chats route and
+ * opens that pane (openPane). Panes is highlighted while the focused pane on the chats route is one of those kinds.
+ * Turning editor.enabled off closes the Files pane. A divider, then Knowledge, Toolpacks, Agents and Providers,
+ * which are routes with their own screen; Hub with toolpacks.hub (hubEnabled); the rail usage meter with usage.railMeter. A persisted `files` route
  * opens the Files pane and moves to chats; Knowledge panes from older layouts are closed (it is a screen now).
  * When the route on screen turns unavailable, the Shell goes back to chats.
  * Pop-outs: chats shown in their own window (bridge onPopoutsChanged) close their pane here and never open as
@@ -43,12 +44,11 @@ import { closePane, focusedChatId, focusedPane, isChatOnScreen, openChats, openP
 import { LayoutMenu } from './LayoutMenu';
 import { NavRail, type NavRailItem } from './NavRail';
 import { PaneContent, EmptySlot } from './PaneContent';
+import { isMenuPaneKind, PaneMenu, type MenuPaneKind } from './PaneMenu';
 import { PaneGrid } from './PaneGrid';
 import './shell.css';
 
 const panelWidth = 280;
-
-type PaneEntry = 'files' | 'terminal' | 'git';
 
 /** Whether a route may show right now (its feature toggle is on). */
 function routeAvailable(id: RouteId): boolean {
@@ -56,18 +56,14 @@ function routeAvailable(id: RouteId): boolean {
   return true;
 }
 
-const isPaneEntry = (id: string): id is PaneEntry => id === 'files' || id === 'terminal' || id === 'git';
+/** Rail id of the entry that opens the pane menu. */
+const panesEntry = 'panes';
 
-const paneEntries: NavRailItem[] = [
-  { id: 'files', icon: 'files', label: 'Files', visible: () => feature('editor.enabled') },
-  { id: 'terminal', icon: 'terminal', label: 'Terminal', visible: () => true },
-  { id: 'git', icon: 'branch', label: 'Source Control', visible: () => true },
-];
 
 const [chatsInfo, ...otherRoutes] = railRoutes;
 const navItems: NavRailItem[] = [
   { ...chatsInfo, visible: () => routeAvailable(chatsInfo.id) },
-  ...paneEntries,
+  { id: panesEntry, icon: 'layout', label: 'Panes', visible: () => true },
   // The divider separates the pane entries above from the full screens below.
   ...otherRoutes.map((info, index) => ({ ...info, visible: () => routeAvailable(info.id), dividerBefore: index === 0 })),
 ];
@@ -136,22 +132,29 @@ export function Shell(): JSX.Element {
     if (!routeAvailable(route())) navigate('chats');
   });
 
-  // The rail entry that is lit: a focused pane's kind on the chats route, else the route itself.
+  // The rail entry that is lit: Panes while a pane from its menu is focused on the chats route, else the route.
   const activeEntry = (): string => {
     if (!onChats()) return route();
-    const kind = focusedPane()?.kind;
-    return kind && isPaneEntry(kind) ? kind : route();
+    return isMenuPaneKind(focusedPane()?.kind) ? panesEntry : route();
   };
 
-  const selectRoute = (id: string) => {
+  const [paneMenuAnchor, setPaneMenuAnchor] = createSignal<HTMLElement>();
+  const [paneMenuOpen, setPaneMenuOpen] = createSignal(false);
+  const openFromMenu = (kind: MenuPaneKind) => {
+    setPaneMenuOpen(false);
+    if (!onChats()) navigate('chats');
+    openPane(kind);
+  };
+
+  const selectRoute = (id: string, button: HTMLElement) => {
+    if (id === panesEntry) {
+      setPaneMenuAnchor(button);
+      setPaneMenuOpen(open => !open);
+      return;
+    }
     if (id === 'chats') {
       if (onChats()) setPanelOpen(!panelOpen());
       else navigate('chats');
-      return;
-    }
-    if (isPaneEntry(id)) {
-      if (!onChats()) navigate('chats');
-      openPane(id);
       return;
     }
     navigate(id as RouteId);
@@ -178,6 +181,12 @@ export function Shell(): JSX.Element {
           onUpdates={() => navigate('updates')}
           showMeter={feature('usage.railMeter')}
           inert={showSetup()}
+        />
+        <PaneMenu
+          anchor={paneMenuAnchor()}
+          open={paneMenuOpen() && !showSetup()}
+          onClose={() => setPaneMenuOpen(false)}
+          onPick={openFromMenu}
         />
         <div class="side-panel-slot shell-chrome" style={{ width: `${slotWidth()}px` }} inert={!showPanel()}>
           <ChatsPanel />

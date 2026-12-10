@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve as resolvePath } from 'node:path';
 import * as vscode from 'vscode';
 import { OAuthCliAccount } from '../accounts/oauthCli';
 import { DelegateResult } from '../delegate/host';
+import { takeUnifyNotes } from '../delegate/messaging';
 import { firstMessageTitle } from '../runtime/naming';
 import { isUsageLimit } from '../runtime/limits';
 import { accountForModel } from '../sync/configSync';
@@ -267,6 +268,9 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
   record.updatedAt = Date.now();
   if (firstTurn && prompt.trim()) void this.autoName(record.id, prompt, chat.mirror.cwd);
   let completed = false;
+  const userEntry = (): ChatMessage => ({ role: 'user', text: historyPrompt + (fileContext.length ? '\nContext files:\n' + fileContext.join('\n') : ''), displayText: shown, ...(attachmentMedia.length ? { media: attachmentMedia } : {}), ...(options.internal ? { internal: true } : {}) });
+  let inHistory = false;
+  let carried: string[] = [];
   try {
     await this.saveSession(record);
     await chat.mirror.beginTurn();
@@ -341,7 +345,8 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       record.checkpoint = undefined;
       await this.saveSession(record);
     }
-    history.push({ role: 'user', text: historyPrompt + (fileContext.length ? '\nContext files:\n' + fileContext.join('\n') : ''), displayText: shown, ...(attachmentMedia.length ? { media: attachmentMedia } : {}), ...(options.internal ? { internal: true } : {}) });
+    history.push(userEntry());
+    inHistory = true;
     chat.turnReply = '';
     const packsOn = this.turnOnPacks(chat, prompt);
     // Claude takes the fixed instructions as system text on every run, so they never enter the conversation. Other
@@ -357,12 +362,20 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     const background = this.takeBackgroundResults(chat);
     // Messages other agents sent this chat's agent; taken once, so retries cannot repeat them.
     const agentMessages = this.takeAgentMessages(record.id);
+    const interfaceNotes = takeUnifyNotes(record.id);
+    // Messages from turns the user stopped before a reply; a stopped turn may never have reached the agent.
+    carried = record.stoppedPrompts || [];
+    record.stoppedPrompts = undefined;
+    const stoppedNote = carried.length
+      ? `Earlier message${carried.length === 1 ? '' : 's'} from the user, sent in a turn that was stopped before you replied (you may not have received ${carried.length === 1 ? 'it' : 'them'}; treat ${carried.length === 1 ? 'it' : 'them'} as part of this conversation):\n\n${carried.map(text => `> ${text.replace(/\n/g, '\n> ')}`).join('\n\n')}`
+      : '';
     const tokens = record.contextTokens;
     const nudge = bridged && !fresh && !options.internal && record.provider === 'claude-cli' && tokens !== undefined && tokens >= hint && (record.nudgedAt === undefined || tokens >= record.nudgedAt + 20000)
       ? `Context is about ${Math.round(tokens / 1000)}k tokens. Do the request below in this turn first. Once it is finished, call checkpoint with a summary as your last step. Never checkpoint instead of doing the work: nothing continues it afterwards.` : '';
     if (nudge) record.nudgedAt = tokens;
     const buildPrompt = (opening: string, withContext: boolean, fullContext = false): string => [
       nudge,
+      interfaceNotes.length ? `Unify notes:\n${interfaceNotes.join('\n')}` : '',
       opening.trim(),
       sendInstructions ? instructions : '',
       withContext ? (fullContext ? context : contextUpdate) : '',
@@ -370,6 +383,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       fileContext.length ? 'Attached context files (read as needed):\n' + fileContext.join('\n') : '',
       background ? `Results from background subagents you started earlier:\n\n${background}` : '',
       agentMessages ? `Messages from other agents (answer with the send_message tool if a reply is needed):\n\n${agentMessages}` : '',
+      stoppedNote,
       `User request:\n${prompt}`,
     ].filter(Boolean).join('\n\n');
     const prefix = record.provider === 'claude-cli' ? promptPrefix(instructions, !!record.cliSessionId, record.sessionInstructions, record.lastInstructions) : undefined;
@@ -512,6 +526,16 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     for (const task of [...chat.background.values()]) if (!task.done && task.afterTurn === 'cancel') { chat.background.delete(task.id); task.run?.cancel(); }
     // Claude's background tasks end with its process, which ends with the turn.
     this.backgroundProcesses.sync(record.id, 'claude', []);
+    // A user message stopped before any reply stays in the conversation and is repeated to the agent next turn.
+    if (chat.cancelRequested && !options.internal && !options.job && !chat.turnReply.trim() && !chat.turnTools.length) {
+      if (!inHistory) {
+        const history = this.transcripts.get(record.id) || [];
+        this.transcripts.set(record.id, history);
+        history.push(userEntry());
+      }
+      record.stoppedPrompts = [...(record.stoppedPrompts || []), ...carried, userEntry().text].slice(-5);
+      await this.saveSession(record).catch(error => this.output.appendLine(`Saving the stopped message failed: ${String(error)}`));
+    }
     if (chat.turnReply.trim() || chat.turnTools.length) this.transcripts.get(record.id)?.push({ role: 'assistant', text: chat.turnReply.trim(), ...(chat.turnTools.length ? { tools: chat.turnTools } : {}) });
     chat.turnTools = [];
     // A checkpoint Unify asked for mid-turn continues the task right away instead of waiting for the user's next message.

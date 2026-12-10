@@ -101,6 +101,12 @@ export const icons = {
     path('M3.33333 2H12.6667C13.403 2 14 2.59695 14 3.33333V12.6667C14 13.403 13.403 14 12.6667 14H3.33333C2.59695 14 2 13.403 2 12.6667V3.33333C2 2.59695 2.59695 2 3.33333 2Z') +
     path('M4.66667 6L6.66667 8L4.66667 10') +
     path('M8.66667 10.6667H11.3333'),
+  /** Not in Figma yet: two slider tracks with knobs (project Interfaces), drawn in the same stroke style. */
+  sliders:
+    path('M2 4.66667H7.33333M10 4.66667H14') +
+    path('M10 4.66667C10 5.40305 9.40305 6 8.66667 6C7.93029 6 7.33333 5.40305 7.33333 4.66667C7.33333 3.93029 7.93029 3.33333 8.66667 3.33333C9.40305 3.33333 10 3.93029 10 4.66667Z') +
+    path('M2 11.3333H4M6.66667 11.3333H14') +
+    path('M6.66667 11.3333C6.66667 12.0697 6.06971 12.6667 5.33333 12.6667C4.59695 12.6667 4 12.0697 4 11.3333C4 10.597 4.59695 10 5.33333 10C6.06971 10 6.66667 10.597 6.66667 11.3333Z'),
   /** Not in Figma yet: stop square for cancelling a run. */
   stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/>',
   /** Not in Figma yet: reply-quote (a quote bar beside two text lines), drawn in the same stroke style. */

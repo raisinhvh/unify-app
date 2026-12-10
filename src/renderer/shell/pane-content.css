@@ -176,12 +176,14 @@
 
 /* ---------------------------------------------------------------- source control */
 
-.pane-git {
+.pane-git,
+.pane-interfaces {
   flex-direction: column;
   background: var(--surface);
 }
 
-.pane-git > * {
+.pane-git > *,
+.pane-interfaces > * {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;

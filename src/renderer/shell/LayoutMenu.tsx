@@ -1,11 +1,13 @@
 /**
- * Title-bar control for the workspace layout: a grid of preset tiles, then equalize, add a files /
- * terminal pane, a source control pane, and close everything. Built on the shared Popover (anchored, closes on outside click / Escape).
+ * Title-bar control for the workspace layout: a grid of preset tiles, then equalize, add a pane of each type
+ * (PaneMenu.paneChoices: Files, Terminal, Source Control, Interfaces), and close everything. Built on the shared
+ * Popover (anchored, closes on outside click / Escape).
  */
 import { createSignal, For, type JSX } from 'solid-js';
 import { IconButton, Popover } from '../components';
 import { applyPreset, equalize, openPane, presetNames, presetOrder, resetLayout } from './layout';
 import { PresetThumb } from './LayoutPicker';
+import { paneChoices } from './PaneMenu';
 
 export function LayoutMenu(): JSX.Element {
   const [anchor, setAnchor] = createSignal<HTMLElement>();
@@ -41,15 +43,13 @@ export function LayoutMenu(): JSX.Element {
           <button type="button" class="layout-menu-row" onClick={() => run(() => equalize())}>
             Equalize sizes
           </button>
-          <button type="button" class="layout-menu-row" onClick={() => run(() => openPane('files'))}>
-            Add Files
-          </button>
-          <button type="button" class="layout-menu-row" onClick={() => run(() => openPane('terminal'))}>
-            Add Terminal
-          </button>
-          <button type="button" class="layout-menu-row" onClick={() => run(() => openPane('git'))}>
-            Add Source Control
-          </button>
+          <For each={paneChoices()}>
+            {choice => (
+              <button type="button" class="layout-menu-row" onClick={() => run(() => openPane(choice.kind))}>
+                Add {choice.label}
+              </button>
+            )}
+          </For>
           <div class="layout-menu-separator" role="separator" />
           <button type="button" class="layout-menu-row" onClick={() => run(() => resetLayout())}>
             Close all panes

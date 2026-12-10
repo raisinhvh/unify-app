@@ -8,6 +8,20 @@ import { chatHistoryReply, formatMessages, handoffSummaryPrompt, toolLine } from
 import { buildPartsHandoff, parsePartsReply, partsPrompt, partWindows } from '../dist/runtime/transcriptParts.mjs';
 import { SUMMARY_TOOL } from '../dist/summaries/store.mjs';
 
+test('read_file refuses an oversized whole read but accepts an explicit window', async () => {
+  const root = await mkdtemp(join(process.cwd(), 'test', '.tmp', 'read-guard-'));
+  const file = join(root, 'large.txt');
+  try {
+    await writeFile(file, 'one line\n'.repeat(1100));
+    const blocked = await runBatchFileTool(root, 'read_file', { path: file });
+    assert.equal(blocked.isError, true);
+    assert.match(blocked.text, /Read guard:.*too big to read whole/);
+    const ranged = await runBatchFileTool(root, 'read_file', { path: file, offset: 10, limit: 3 });
+    assert.equal(ranged.isError, undefined);
+    assert.match(ranged.text, /lines 10-12/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('batch calls are validated, unqualified and may not nest', () => {
   assert.deepEqual(parseBatchCalls({ calls: [{ tool: 'mcp__dsh-delegate__read_file', args: { path: 'a' } }, { tool: 'list_subagents' }] }),
     [{ tool: 'read_file', args: { path: 'a' } }, { tool: 'list_subagents', args: {} }]);

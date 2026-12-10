@@ -16,6 +16,7 @@ import { requestPaths } from '../unify/requests/state';
 import type { Chat } from './types';
 import { WAIT_WORKFLOWS } from '../workflows/types';
 import { TUNING_TOOLS } from '../unify/tuning';
+import { INTERFACE_TOOLS } from '../unify/interfaces';
 
 /**
  * Tools every agent's bridge offers, subagents included: file summaries, media, image generation when a ChatGPT (Codex) account
@@ -23,7 +24,7 @@ import { TUNING_TOOLS } from '../unify/tuning';
  */
 export function bridgeTools(this: ExtensionHost, owner?: string): DelegateToolInfo[] {
   const tools: DelegateToolInfo[] = this.summariesOn() ? [SUMMARY_TOOL, SEND_MEDIA_TOOL, BROWSER_TOOL_INFO] : [SEND_MEDIA_TOOL, BROWSER_TOOL_INFO];
-  tools.push(...TUNING_TOOLS as unknown as DelegateToolInfo[]);
+  tools.push(...TUNING_TOOLS as unknown as DelegateToolInfo[], ...INTERFACE_TOOLS as unknown as DelegateToolInfo[]);
   tools.push({ name: 'run_workflow', description: 'Run an existing workflow folder. Provide path and optional inputs; background returns a run id immediately and delivers the finished result later.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Absolute workflow folder or path relative to the project.' }, inputs: { type: 'object', description: 'Workflow input values.' }, background: { type: 'boolean', description: 'Return immediately while the workflow runs.' } }, required: ['path'] } });
   tools.push({ name: 'cancel_workflow', description: 'Cancel a running workflow by runId, killing its process tree.', inputSchema: { type: 'object', properties: { runId: { type: 'string', description: 'ID returned by run_workflow.' } }, required: ['runId'] } });
   tools.push({ name: WAIT_WORKFLOWS, description: 'Wait for background workflow runs and return their results. A run that already finished returns at once.', inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Run ids from run_workflow. Default: every unfinished background run you started.' }, any: { type: 'boolean', description: 'Return when the first finishes.' }, timeout_seconds: { type: 'integer', minimum: 0, maximum: 3000, description: 'Default 1800; 0 only checks status.' } } } });

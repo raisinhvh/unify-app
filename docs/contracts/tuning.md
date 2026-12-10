@@ -25,11 +25,22 @@ Types live in `src/engine/sidebar/view.ts` (`TuningValue`, `TuningOption`, `Tuni
     description?: string;
     group?: string;
   }>;
-  file?: string;                        // where the JSON values go; relative to the working copy. Default below.
+  file?: string;                        // where the values go; relative to the working copy. Default below.
+                                        // Format follows the extension (.json, .luau/.lua, .js/.mjs/.ts, .cjs):
+                                        // see "Value file formats" in docs/contracts/interfaces.md.
   tool?: string;                        // toolpack tool to call on every change, e.g. "roblox_execute"
   arguments?: Record<string, unknown>;  // its arguments with {{id}} / {{values}} placeholders
+  replaces?: string;                    // panel id in this chat that this panel supersedes
 }
 ```
+
+`replaces`: the old panel (same chat, status `live`) becomes status `replaced`: read-only, values untouched, its
+applier stops, no prompt is sent. Unknown or other-chat id → isError, nothing created.
+
+When `tool` is set, the engine applies once with the initial values before returning and reports the outcome in the
+result. If that apply fails the panel still exists, but the result is `isError: true` with the tool's error and the
+reminder that `{{id}}` inserts a ready literal (strings already quoted, never wrap them in quotes), and that a fixed
+panel should pass `replaces`.
 Validation errors return `isError` with a message naming the bad control. Colours are normalised to lowercase
 `#rrggbb`; numbers are clamped to min/max and snapped to step.
 
@@ -42,7 +53,9 @@ Returns `{ status, values }` as JSON text. Unknown id → isError.
 
 ## Engine behaviour
 - Default file: `<chat folder>/tuning/<panelId>.json` (the chat's working-files folder, same place screenshots go).
-  The file is written (temp file + rename) when the panel is created and on every change, as `{ [id]: value }`.
+  The file is written (temp file + rename) when the panel is created and on every change, in the format its
+  extension selects (`src/engine/unify/valueFiles.ts`).
+- Status `replaced` (set through `replaces`) is an end state like kept/discarded: changes and actions are ignored.
 - `tool` must be a toolpack tool the agent could call itself (same `packCall` permission path). Placeholders are
   substituted in every string of `arguments`, recursively:
   - `{{id}}` → the control's literal: numbers as written (`12.5`), booleans `true`/`false`, strings and colours
@@ -71,6 +84,6 @@ Returns `{ status, values }` as JSON text. Unknown id → isError.
 - `Timeline` dispatches `kind: 'tuning'` to `screens/chats/TuningPanelCard.tsx`.
 - While dragging, the card updates locally at once and posts `tuningChange` at most every ~60 ms, plus one final
   post on release. Incoming `tuningEvent` values do not overwrite a control the user is currently dragging/typing in.
-- Buttons: Keep (primary), Reset, Discard. Kept/discarded panels show read-only with their final values and a
-  short status line. `applyState.error` shows inline under the title.
+- Buttons: Keep (primary), Reset, Discard. Kept/discarded/replaced panels show read-only with their final values
+  and a short status line (replaced: "Replaced by a newer panel."). `applyState.error` shows inline under the title.
 - Companion: `tuningEvent` is a per-chat cached type; `tuningChange` and `tuningAction` are allowed phone posts.

@@ -136,6 +136,12 @@ type SidebarWebviewPayload =
   | { type: 'tuningChange'; sessionId: string; panelId: string; values: Record<string, TuningValue> }
   /** keep: send final values to the chat's agent. reset: back to initial values, panel stays live. discard: reset and close. */
   | { type: 'tuningAction'; sessionId: string; panelId: string; action: 'keep' | 'reset' | 'discard' }
+  /** Unify: send the project's interfaces (an `interfacesEvent`). docs/contracts/interfaces.md */
+  | { type: 'interfacesWatch'; project: string }
+  /** Unify: interface edits; `values` may hold only the controls that changed. */
+  | { type: 'interfaceChange'; project: string; interfaceId: string; values: Record<string, TuningValue> }
+  /** reset: every control back to its default. delete: remove the definition (the value file stays). */
+  | { type: 'interfaceAction'; project: string; interfaceId: string; action: 'reset' | 'delete' }
   | { type: 'pickToolpack' }
   | { type: 'toolpackAction'; id: string; action: 'enable' | 'disable' | 'reload' | 'remove' }
   | { type: 'cancel' }
@@ -328,11 +334,55 @@ export interface TuningPanel {
   description?: string;
   controls: TuningControl[];
   apply: TuningApply;
-  /** live: user can tune. kept: values sent back to the agent. discarded: initial values restored. Both end states are read-only. */
-  status: 'live' | 'kept' | 'discarded';
+  /**
+   * live: user can tune. kept: values sent back to the agent. discarded: initial values restored. replaced: a newer
+   * panel (add_tuning_panel `replaces`) took over, values untouched. The end states are read-only.
+   */
+  status: 'live' | 'kept' | 'discarded' | 'replaced';
   /** Last apply through `tool`; absent when the panel has no tool. */
   applyState?: { state: 'idle' | 'applying' | 'error'; error?: string; appliedAt?: number };
   createdAt: number;
+}
+
+/** One problem found in an interface's definition file. Lines are 1-based. */
+export interface InterfaceIssue {
+  severity: 'error' | 'warning';
+  line: number;
+  message: string;
+  /** Set when the issue belongs to one control; the rest of the interface keeps working. */
+  controlId?: string;
+}
+
+/**
+ * A durable, project-owned panel of controls, defined by the data-only TS file
+ * `<project>/.unify/interfaces/<interfaceId>.ts` (docs/contracts/interfaces.md). Controls follow TuningControl:
+ * `value` is the current value written in the file, `initial` the file's `default` (or `value` when it has none).
+ */
+export interface ProjectInterface {
+  /** The definition file's base name; /^[a-z0-9][a-z0-9-]{0,63}$/. */
+  interfaceId: string;
+  /** Absolute project folder the interface belongs to. */
+  project: string;
+  /** Absolute path of the definition file. */
+  definitionFile: string;
+  title: string;
+  description?: string;
+  /** Usable controls, in file order. Controls whose definition is broken are left out (see issues). */
+  controls: TuningControl[];
+  /** file: absolute path of the value file. tool/arguments: optional live apply, same rules as tuning. */
+  apply: TuningApply;
+  applyState?: { state: 'idle' | 'applying' | 'error'; error?: string; appliedAt?: number };
+  /** Errors and warnings from the definition file, sorted by line. */
+  issues: InterfaceIssue[];
+  /**
+   * True when the file can't be used as a whole right now (no default-export object, no title or value file):
+   * the card shows the last good version read-only, and the value file is left untouched.
+   */
+  stale?: boolean;
+  /** Set when there is no usable version at all (never parsed, or the value file can't be written). */
+  problem?: string;
+  /** Definition file mtime (ms). */
+  updatedAt: number;
 }
 
 export interface SidebarSession {
@@ -651,6 +701,8 @@ type SidebarHostPayload =
   | { type: 'workflowEvent'; sessionId: string; run: WorkflowRun }
   /** Unify: a tuning panel's full snapshot. Adds the `tuning:${panelId}` timeline entry, or replaces its panel. */
   | { type: 'tuningEvent'; sessionId: string; panel: TuningPanel }
+  /** Unify: every interface of one project (docs/contracts/interfaces.md), sorted by title. */
+  | { type: 'interfacesEvent'; project: string; interfaces: ProjectInterface[] }
   | { type: 'runState'; sessionId: string; state: 'idle' | 'thinking' | 'tool' | 'cancelling'; label?: string }
   | { type: 'toolEvent'; event: SidebarToolEvent; sessionId?: string; entryId?: string }
   | { type: 'toolState'; tools: SidebarToolEvent[] }

@@ -35,7 +35,7 @@ globalThis.__dshCodexCliTestSpawn = (command, args, options) => {
 
 const bundled = await build({
   stdin: {
-    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';",
+    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts';",
     resolveDir: 'src/engine', loader: 'ts',
   },
   bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
@@ -48,7 +48,7 @@ const bundled = await build({
   } }],
 });
 const {
-  CodexCliRuntime, codexArgs, codexChangePatch, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory,
+  CodexCliRuntime, codexArgs, codexChangePatch, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory, setContextHookRuntime,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 after(async () => {
@@ -96,6 +96,30 @@ test('new Codex turns get JSON exec arguments, sandbox, bridge, images and stdin
     images: [{ path: 'C:\\images\\one.png', mimeType: 'image/png' }, { path: 'C:\\docs\\notes.pdf', mimeType: 'application/pdf' }],
   })), 'Say hi\n\nAttached files (read these files):\nC:\\docs\\notes.pdf');
   assert.equal(codexPrompt(turn()), 'Say hi');
+});
+
+test('Codex turns install scoped Bash hooks only while a context guard is enabled', () => {
+  const runtime = { nodePath: 'C:\\Program Files\\node.exe', scriptPath: 'C:\\Unify\\context-hook.js' };
+  assert.ok(!codexArgs(turn()).some(arg => arg.startsWith('hooks.') || arg === '--dangerously-bypass-hook-trust'));
+  setContextHookRuntime(runtime);
+  try {
+    for (const extras of [{}, { sessionId: 'thread-1' }]) {
+      const args = codexArgs(turn(extras));
+      assert.ok(args.includes('--dangerously-bypass-hook-trust'));
+      const hookOverrides = args.filter(arg => arg.startsWith('hooks.'));
+      // Codex runs Windows hook commands through PowerShell, which needs the call operator before a quoted path.
+      const call = process.platform === 'win32' ? '& ' : '';
+      assert.deepEqual(hookOverrides, ['PreToolUse', 'PostToolUse'].map(event =>
+        `hooks.${event}=[{ matcher = "Bash", hooks = [{ type = "command", command = "${call}\\"C:/Program Files/node.exe\\" \\"C:/Unify/context-hook.js\\" codex", timeout = 15 }] }]`));
+    }
+    setUnifyFeature('tools.readGuard', false);
+    setUnifyFeature('tools.outputSpill', false);
+    assert.ok(!codexArgs(turn()).some(arg => arg.startsWith('hooks.') || arg === '--dangerously-bypass-hook-trust'));
+  } finally {
+    setUnifyFeature('tools.readGuard', true);
+    setUnifyFeature('tools.outputSpill', true);
+    setContextHookRuntime(undefined);
+  }
 });
 
 test('workspace-write grants vault access in new and resumed Codex turns', () => {

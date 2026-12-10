@@ -14,6 +14,7 @@ import { SUMMARY_INSTRUCTIONS } from '../summaries/store';
 import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
 import { globalMemoryFolder, memoryInstructions, migrateGlobalMemory, setActiveGlobalMemory } from '../runtime/memory';
 import { chatStorageInstructions } from '../runtime/chatStorage';
+import { interfaceInstructions } from './interfaces';
 import { BATCH_INSTRUCTIONS } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
 import { getUnifyFeature, unifyHome } from '../unify/settings';
@@ -117,6 +118,7 @@ export function agentInstructions(this: ExtensionHost, chat: Chat, bridged: bool
     shellInstructions(),
     memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global),
     chatStorageInstructions(chat.mirror.cwd, chat.record.id),
+    interfaceInstructions(chat.mirror.cwd),
     delegationInstructions(bridged, { explorer: this.delegationProfiles().some(profile => profile.name === 'explorer') }),
     bridged && this.feature('batching') ? BATCH_INSTRUCTIONS : '',
     bridged && this.summariesOn() ? SUMMARY_INSTRUCTIONS : '',

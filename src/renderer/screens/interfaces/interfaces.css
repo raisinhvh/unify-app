@@ -1,0 +1,238 @@
+/* Interfaces pane body (InterfacesPane.tsx). Control rows come from tuning-panel.css. The pane can be narrow:
+   every row has min-width: 0, long titles and paths wrap or ellipsize instead of pushing the card wider. */
+
+.interfaces-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+
+.interfaces-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 8px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.interfaces-note {
+  margin: 0;
+  padding: 8px 4px;
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+/* Spacing between cards is padding on the Collapse wrapper (Collapse measures offsetHeight, not margins). */
+.interfaces-item {
+  padding-bottom: 8px;
+}
+
+.interface-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 12px 10px 14px;
+  background: var(--fill-box);
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+}
+
+.interface-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interface-card-head .tuning-head {
+  flex: 1 1 auto;
+}
+
+.interface-card-title {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.interface-card-more {
+  flex: none;
+  margin: -4px -4px 0 0;
+}
+
+.interface-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interface-card-foot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Padding, not margin: Collapse measures offsetHeight. */
+.interface-confirm-space {
+  padding-bottom: 10px;
+}
+
+.interface-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  background: var(--fill-hover);
+  border-radius: var(--radius-row);
+}
+
+.interface-confirm-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.interface-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.interface-delete {
+  color: var(--del);
+}
+
+/* Stale notice, controls and the card's issue list: one flex child of the card. */
+.interface-card-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Padding, not margin: Collapse measures offsetHeight. */
+.interface-stale-space {
+  padding-bottom: 12px;
+}
+
+.interface-stale {
+  padding: 5px 10px;
+  color: var(--text2);
+  background: var(--fill-hover);
+  border-radius: var(--radius-row);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interface-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.interface-control {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* A control's own issues sit under its input column (same grid as .tuning-control). */
+.interface-control-issues {
+  display: grid;
+  grid-template-columns: minmax(96px, 38%) minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.interface-control-issues > .interface-issues {
+  grid-column: 2;
+}
+
+.interface-card-issues.spaced {
+  padding-top: 12px;
+}
+
+.interface-issues {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.interface-issue {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 2px 6px;
+  color: var(--text2);
+  background: none;
+  border: none;
+  border-radius: var(--radius-row);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.interface-issue:hover {
+  background: var(--fill-hover);
+}
+
+.interface-issue:focus-visible {
+  outline: 1px solid var(--text3);
+  outline-offset: -1px;
+}
+
+.interface-issue.error {
+  color: var(--del);
+}
+
+.interface-issue.warning {
+  color: var(--warn);
+}
+
+/* definition file → value file. Each path ellipsizes at its start (rtl box, the text isolated ltr inside), so
+   the file names stay readable; the browser drops whole glyphs, never half of one. */
+.interface-files {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: -4px;
+  color: var(--text3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  white-space: nowrap;
+}
+
+.interface-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.interface-path-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.interface-files-arrow {
+  flex: none;
+}

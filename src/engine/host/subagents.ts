@@ -27,6 +27,7 @@ import { CHAT_HISTORY_TOOL, chatHistoryReply } from '../runtime/handoff';
 import { memoryInstructions } from '../runtime/memory';
 import { diffSnapshots, snapshotFiles } from '../runtime/changeSnapshot';
 import { chatStorageInstructions } from '../runtime/chatStorage';
+import { interfaceInstructions } from './interfaces';
 import { isBatchTool } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
 import { SidebarExplorerRange, SidebarMedia, SidebarSubagentTool } from '../sidebar/view';
@@ -100,6 +101,7 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
     if (tool === SEND_MEDIA) return this.sendMedia(child.parent, args, child);
     if (tool === 'add_tuning_panel') return this.addTuningPanel(child.parent, args, child);
     if (tool === 'read_tuning_panel') return this.readTuningPanel(child.parent, args);
+    if (tool === 'read_interfaces') return this.readInterfaces(child.parent, args);
     if (tool === BROWSER_TOOL) return this.runBrowser(child.parent, args, child);
     if (tool === GENERATE_IMAGE) return this.generateImage(child.parent, args, child);
     if (tool === 'edit_range') return this.editRange(child.parent, owner, args);
@@ -147,6 +149,7 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
   if (tool === 'ask_questions') return this.askQuestions(chat, args);
   if (tool === 'add_tuning_panel') return this.addTuningPanel(chat, args);
   if (tool === 'read_tuning_panel') return this.readTuningPanel(chat, args);
+  if (tool === 'read_interfaces') return this.readInterfaces(chat, args);
   if (tool === SUMMARY_TOOL.name) return this.readSummaries(chat, args);
   if (tool === SEND_MEDIA) return this.sendMedia(chat, args);
   if (tool === BROWSER_TOOL) return this.runBrowser(chat, args);
@@ -186,7 +189,11 @@ export async function editRange(this: ExtensionHost, chat: Chat, owner: string, 
   if (chat.cancelRequested) return fail('Cancelled.');
   const pathArg = typeof args.path === 'string' ? args.path.trim() : '';
   if (!pathArg) return fail('path is required.');
-  if (isAbsolute(pathArg)) return fail(`${pathArg} must be relative to the working copy.`);
+  if (isAbsolute(pathArg)) {
+    const inside = relative(chat.mirror.cwd, pathArg);
+    if (inside && !inside.startsWith('..') && !isAbsolute(inside)) return fail(`${pathArg} must be relative to the working copy: use ${inside.split(sep).join('/')}.`);
+    return fail(`${pathArg} is outside the working copy, so edit_range cannot change it. Use your own file edit tool for files outside the working copy (for example memory notes).`);
+  }
   if (args.replacement !== undefined && typeof args.replacement !== 'string') return fail('replacement must be text.');
   const target = resolvePath(chat.mirror.cwd, pathArg);
   const rawRel = relative(chat.mirror.cwd, target);
@@ -238,6 +245,7 @@ export async function editRange(this: ExtensionHost, chat: Chat, owner: string, 
   const result = outcome;
   run?.changed.add(rel);
   this.claimEdits(chat, [rel]);
+  if (run) this.noteInterfaceEdit(chat.mirror.cwd, rel, run.id, chat.record.id);
   // The mirror scan feeds the review pane, exactly as an edit made by the agent's own tool does.
   await chat.mirror.scan();
   return { text: `Edited ${rel} lines ${result.startLine}-${result.endLine}.` };
@@ -392,7 +400,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
   const summaries = profile.tools !== false && this.summariesOn() ? `${SUMMARY_INSTRUCTIONS}\n\n` : '';
   const memory = memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global);
   // Tied to the parent chat, so a subagent's scratch files go in the same folder and are deleted with it.
-  const storage = `${chatStorageInstructions(chat.mirror.cwd, chat.record.id)}${readOnly ? ' This folder is the one exception to the no-files rule above.' : ''}`;
+  const storage = `${chatStorageInstructions(chat.mirror.cwd, chat.record.id)}${readOnly ? ' This folder is the one exception to the no-files rule above.' : ''}\n${interfaceInstructions(chat.mirror.cwd)}`;
   const explorerNote = explorer ? explorerPromptNote() : '';
   const shell = [BACKGROUND_CLEANUP, shellInstructions()].filter(Boolean).join('\n');
   const intro = `You are a subagent working in a shared working copy on behalf of another agent. ${instructions}\n\n${shell}`;
@@ -436,6 +444,7 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         if (!run.files.some(file => pathCovers(file, rel))) run.outOfScope.add(rel);
       }
       this.claimEdits(chat, edited);
+      for (const rel of edited) this.noteInterfaceEdit(chat.mirror.cwd, rel, run.id, chat.record.id);
       // An edit whose input came whole settles once its replay has typed out, as a streamed one would.
       editReplay.after(id, () => {
         const shownRow = shownRows.get(id);
