@@ -1,6 +1,6 @@
 /**
  * Title-bar control for the workspace layout: a grid of preset tiles, then equalize, add a pane of each type
- * (PaneMenu.paneChoices: Files, Terminal, Source Control, Interfaces), and close everything. Built on the shared
+ * (PaneMenu.paneChoices: Files, Terminal, Source Control, Interfaces, To-do), and close everything. Built on the shared
  * Popover (anchored, closes on outside click / Escape).
  */
 import { createSignal, For, type JSX } from 'solid-js';

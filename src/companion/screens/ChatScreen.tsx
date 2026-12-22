@@ -8,7 +8,8 @@
  *   status     what the agent is doing right now
  *   changes    files this chat edited (read-only: reviewing diffs stays on the PC)
  *   schedule   ScheduleBar
- *   composer   Composer with the slash menu, model / effort pickers, Stop next to Send while running.
+ *   composer   Composer with the slash menu, model / effort pickers, Stop next to Send while running; Send
+ *              then opens the same Send now / Queue menu as the desktop.
  *              Attach opens the photo library or camera (`accept="image/*"`).
  */
 import { createEffect, createSignal, For, onMount, Show, type JSX } from 'solid-js';
@@ -21,9 +22,13 @@ import { JobBar } from '../../renderer/screens/chats/JobBar';
 import { ScheduleBar } from '../../renderer/screens/chats/ScheduleBar';
 import { Timeline } from '../../renderer/screens/chats/Timeline';
 import '../../renderer/screens/chats/chat-pane.css';
-import { isOnline } from '../bridge/connection';
+import { endSavedLoad, isOnline, status } from '../bridge/connection';
+import { opChatId } from '../bridge/offlineCore';
+import { hasSavedChat } from '../bridge/offlineStore';
+import { ops } from '../bridge/outbox';
 import { closeChat, setActionChatId } from '../nav';
 import { ConnectionBanner } from '../ui/ConnectionBanner';
+import { WaitingMessages } from '../ui/WaitingMessages';
 
 function StatusLine(props: { chatId: string }): JSX.Element {
   const run = () => viewState.runStates[props.chatId];
@@ -94,6 +99,11 @@ export function ChatScreen(props: { chatId: string }): JSX.Element {
     void viewState.runStates[props.chatId]?.state;
     markRead(props.chatId);
   });
+  // With the PC off no history is on its way, so the saved copy is shown as complete.
+  createEffect(() => {
+    const waitingNew = ops().some(op => op.message.type === 'newSession' && opChatId(op) === props.chatId);
+    if (status() === 'offline' || (status() !== 'online' && (waitingNew || hasSavedChat(props.chatId)))) endSavedLoad(props.chatId);
+  });
 
   onMount(() => {
     // The desktop composer accepts any file; on the phone attach means photos (library or camera on iOS).
@@ -121,6 +131,7 @@ export function ChatScreen(props: { chatId: string }): JSX.Element {
       <div class="chat-body chat-pane">
         <JobBar chatId={props.chatId} />
         <Timeline chatId={props.chatId} />
+        <WaitingMessages chatId={props.chatId} screen={() => element} />
         <div class="chat-pane-bottom">
           <StatusLine chatId={props.chatId} />
           <ChangedFiles chatId={props.chatId} />

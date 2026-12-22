@@ -27,6 +27,7 @@ import { BackgroundProcessList } from './unify/backgroundProcesses';
 import { UnifySidebarProvider, SidebarHostMessage } from './sidebar/provider';
 import { Dictation } from './voice/dictation';
 import { WhisperEngine } from './voice/whisperInstall';
+import { WhisperServer } from './voice/whisperServer';
 import { ApprovalMode, CursorAccountState } from './sidebar/view';
 import { onUnifyFeatureChange, unifyHome } from './unify/settings';
 import { agentBus } from './unify/agentBusImpl';
@@ -62,6 +63,8 @@ import * as workflows from './host/workflows';
 import * as browser from './host/browser';
 import * as tuning from './host/tuning';
 import * as interfaces from './host/interfaces';
+import * as todo from './host/todo';
+import * as checks from './host/checks';
 import type { TuningPanel } from './sidebar/view';
 import type { LatestWinsApplier } from './unify/tuning';
 import { LocalInferenceManager } from './local/manager';
@@ -90,8 +93,9 @@ class ExtensionHost implements vscode.Disposable {
   readonly localPrompts = new Map<string, number>();
   dictation?: Dictation;
   whisperInstall?: Promise<WhisperEngine>;
-  /** Bumped by every voice start and stop, so a start that finishes downloading late knows it was cancelled. */
-  voiceSession = 0;
+  whisperServer?: WhisperServer;
+  /** The dictation session recording now (one across all windows), also while Whisper still downloads. */
+  voiceSession?: string;
   readonly chats = new Map<string, Chat>();
   readonly tuningPanels = new Map<string, { chatId: string; panel: TuningPanel; applier?: LatestWinsApplier<Record<string, string | number | boolean>>; timer?: ReturnType<typeof setTimeout> }>();
   readonly chatLoads = new Map<string, Promise<Chat>>();
@@ -248,7 +252,8 @@ class ExtensionHost implements vscode.Disposable {
       this.output, this.sidebar, this.sync,
       { dispose: () => clearInterval(keepAliveTimer) },
       { dispose: () => interfaces.disposeInterfaceWatchers() },
-      { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); } },
+      { dispose: () => this.stopChecks() },
+      { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); this.whisperServer?.dispose(); } },
       this.toolpacks.onChange(() => this.postToolpacks()),
       vscode.window.registerWebviewViewProvider(UnifySidebarProvider.viewType, this.sidebar, { webviewOptions: { retainContextWhenHidden: true } }),
       vscode.workspace.onDidChangeConfiguration(event => {
@@ -257,8 +262,8 @@ class ExtensionHost implements vscode.Disposable {
         if (event.affectsConfiguration('unify.memory')) this.refreshMemory();
         if (event.affectsConfiguration('unify.runtime.processPriority')) setAgentPriority(vscode.workspace.getConfiguration('unify').get('runtime.processPriority'));
         if (event.affectsConfiguration('unify.runtime.powershellSpeedups') || event.affectsConfiguration('unify.runtime.rustTools')) this.applyShellSettings();
-        if (['unify.features', 'unify.experimental', 'unify.runtime', 'unify.nameModel', 'unify.reviewModel', 'unify.summaryModel', 'unify.deciderModel', 'unify.explorerModel', 'unify.smartAutoRanks', 'unify.updates.check', 'unify.accessibility'].some(key => event.affectsConfiguration(key))) this.refreshCustomize();
-        if (['unify.models', 'unify.features.smartAuto', 'unify.deciderModel', 'unify.smartAutoRanks'].some(key => event.affectsConfiguration(key))) void this.guarded(() => this.dropSmartAuto());
+        if (['unify.features', 'unify.experimental', 'unify.runtime', 'unify.nameModel', 'unify.reviewModel', 'unify.summaryModel', 'unify.explorerModel', 'unify.smartAutoRanks', 'unify.updates.check', 'unify.accessibility'].some(key => event.affectsConfiguration(key))) this.refreshCustomize();
+        if (['unify.models', 'unify.features.smartAuto', 'unify.smartAutoRanks'].some(key => event.affectsConfiguration(key))) void this.guarded(() => this.dropSmartAuto());
         if (SYNCED_SETTINGS.some(key => event.affectsConfiguration(`unify.${key}`))) this.sync.schedule();
       }),
       vscode.window.onDidChangeWindowState(state => { this.windowFocused = state.focused; if (state.focused) this.sync.check(true); }),
@@ -353,12 +358,12 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces & typeof todo & typeof checks;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces, todo, checks);
 // Keep browser teardown alongside session deletion without changing the session storage module.
 const deleteSessionWithoutBrowser = sessions.deleteSession;
 ExtensionHost.prototype.deleteSession = async function (id: string): Promise<void> {

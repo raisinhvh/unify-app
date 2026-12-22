@@ -1,0 +1,440 @@
+/* To-do pane body (TodoPane.tsx) and its rows (TodoRows.tsx, also on the phone, which only adjusts the custom
+   properties below). Spacing between rows is padding: Collapse measures offsetHeight, not margins. */
+
+.todo-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(12.5px * var(--text-scale, 1));
+}
+
+.todo-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 8px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Wide panes keep a readable line length. */
+.todo-column {
+  max-width: 720px;
+  min-width: 0;
+}
+
+.todo-note {
+  margin: 0;
+  padding: 10px 8px;
+  color: var(--text2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- add */
+
+.todo-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 9px;
+  border-radius: var(--radius-row);
+  color: var(--text3);
+  transition: background-color 120ms ease-out;
+}
+
+.todo-add:hover,
+.todo-add:focus-within {
+  background: var(--fill-hover);
+}
+
+.todo-add > svg,
+.todo-add > .icon {
+  flex: none;
+}
+
+.todo-add-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.todo-add-input::placeholder {
+  color: var(--text3);
+}
+
+/* ---------------------------------------------------------------- sections */
+
+.todo-section {
+  padding-top: 10px;
+}
+
+.todo-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 4px 0 8px;
+}
+
+.todo-section-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: var(--weight-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-section-link {
+  max-width: 100%;
+  padding: 2px 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+
+.todo-section-link:hover {
+  color: var(--text);
+}
+
+.todo-section-link:focus-visible {
+  color: var(--text);
+  outline: var(--stroke-focus) solid var(--text3);
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+.todo-section-remove,
+.todo-remove,
+.todo-report-button {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.todo-section-remove {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.todo-section-head:hover .todo-section-remove,
+.todo-section-remove:focus-within,
+.todo-section-remove.confirming,
+.todo-row:hover .todo-remove,
+.todo-row:hover .todo-report-button,
+.todo-report-button:focus-visible,
+.todo-remove:focus-within {
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- not working */
+
+.todo-report-button {
+  position: absolute;
+  top: 0;
+  right: 30px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: var(--todo-row-height, 28px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text3);
+}
+
+.todo-row:has(.todo-report-button) .todo-tick {
+  padding-right: 56px;
+}
+
+.todo-report-button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.todo-report-button:hover,
+.todo-report-button:focus-visible {
+  color: var(--text);
+}
+
+.todo-reported {
+  margin: 0;
+  padding: 0 8px 4px var(--todo-indent, 24px);
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+}
+
+.todo-report {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 10px var(--todo-indent, 24px);
+}
+
+.todo-report-note {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.todo-report-note:focus {
+  border-color: var(--text3);
+  outline: none;
+}
+
+.todo-report-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.todo-report-photo {
+  position: relative;
+}
+
+.todo-report-thumb {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: none;
+}
+
+.todo-report-thumb img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+}
+
+.todo-report-drop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: 28px;
+  height: 28px;
+  padding: 3px;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+
+.todo-report-drop span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--raised);
+}
+
+.todo-report-problem {
+  margin: 0;
+  color: var(--text2);
+}
+
+.todo-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.todo-report-attach {
+  margin-right: auto;
+}
+
+/* ---------------------------------------------------------------- rows */
+
+.todo-list {
+  min-width: 0;
+}
+
+.todo-children {
+  padding-left: var(--todo-indent, 24px);
+}
+
+.todo-row {
+  position: relative;
+  border-radius: var(--radius-row);
+  transition: background-color 120ms ease-out;
+}
+
+.todo-row:hover {
+  background: var(--fill-hover);
+}
+
+.todo-tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--todo-row-height, 28px);
+  padding: var(--todo-row-pad, 5px) 30px var(--todo-row-pad, 5px) 8px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.todo-tick:focus-visible {
+  outline: var(--stroke-focus) solid var(--text3);
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+.todo-tick:disabled {
+  cursor: default;
+}
+
+.todo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: color 200ms ease-out;
+}
+
+.todo-row.done .todo-text {
+  color: var(--text3);
+}
+
+.todo-strong {
+  font-weight: 600;
+}
+
+.todo-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--fill-hover);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.todo-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+}
+
+.todo-check {
+  flex: none;
+  margin-top: 1px;
+  overflow: visible;
+}
+
+.todo-check-box {
+  fill: var(--text);
+  stroke: var(--text3);
+  stroke-width: 1.25;
+  transition: stroke 160ms ease-out;
+}
+
+.todo-tick:not(:disabled):hover .todo-check-box {
+  stroke: var(--text2);
+}
+
+.todo-check-mark {
+  fill: none;
+  stroke: var(--text2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------------------------------------------------------------- done */
+
+.todo-done {
+  padding-top: 14px;
+}
+
+.todo-done-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.todo-done-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: none;
+  color: var(--text2);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale, 1));
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+
+.todo-done-toggle:hover {
+  color: var(--text);
+}
+
+.todo-done-toggle:focus-visible {
+  outline: var(--stroke-focus) solid var(--text3);
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
+.todo-done-chevron {
+  display: flex;
+}
+
+.todo-done-count {
+  color: var(--text3);
+}
+
+@media (hover: none) {
+  .todo-section-remove,
+  .todo-remove {
+    opacity: 1;
+  }
+
+  .todo-row:hover {
+    background: none;
+  }
+}

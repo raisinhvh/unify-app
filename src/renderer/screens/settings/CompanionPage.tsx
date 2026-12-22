@@ -230,6 +230,7 @@ function DisconnectCloudflareButton(props: { onDisconnect: () => void }): JSX.El
  *   connecting     the panel stays open with the current step and a small spinner; inputs are disabled
  *   error          the panel stays open with the error as a warn caption, ready for another token
  *   connected      account name + relay URL, and a two-click Disconnect; a failed publish shows as a warn caption
+ *   outdated       connected, plus a notice and Connect Cloudflare to deploy the current relay again
  *
  * The token is cleared from the field (and this component) as soon as it is sent.
  */
@@ -246,7 +247,8 @@ function CloudflareSection(props: {
   const [token, setToken] = createSignal('');
   let tokenInput: HTMLInputElement | undefined;
 
-  const panelOpen = () => !connected() && (expanded() || connecting() || failed());
+  const outdated = () => connected() && !!cloudflare().outdated;
+  const panelOpen = () => (!connected() || outdated()) && (expanded() || connecting() || failed());
 
   // Connected (from any path) closes the panel, so a later disconnect starts collapsed again.
   createEffect(on(connected, isConnected => {
@@ -303,12 +305,18 @@ function CloudflareSection(props: {
             <span class="companion-cf-connected">
               <span>Connected to <span class="settings-strong">{lastConnected()?.accountName ?? 'Cloudflare'}</span></span>
               <span class="companion-cf-relay type-mono" title={lastConnected()?.relayUrl}>{lastConnected()?.relayUrl}</span>
+              <Show when={lastConnected()?.outdated}>
+                <span class="companion-cf-warn">Connect Cloudflare once more so your phone can send changes while this PC is off.</span>
+              </Show>
               <Show when={lastConnected()?.error}>
                 {error => <span class="companion-cf-warn">{error()}</span>}
               </Show>
             </span>
           }
         >
+          <Show when={outdated() && !panelOpen()}>
+            <Button variant="primary" icon="cloud" onClick={openPanel}>Connect Cloudflare</Button>
+          </Show>
           <DisconnectCloudflareButton onDisconnect={disconnect} />
         </InfoRow>
       </Show>

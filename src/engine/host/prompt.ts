@@ -260,13 +260,19 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     this.sidebar.postMessage({ type: 'subagentEvent', sessionId: record.id, agentId: `${turnEntryId}:${event.id}`, ...event, ...(tool ? { tool } : {}), model: event.model === 'default' ? record.modelName : event.model || record.modelName });
   };
   chat.running = true;
+  this.beginCheckTurn(chat, options);
   started();
   this.postRun(record.id, 'thinking', 'Thinking…');
   const firstTurn = record.name === 'New chat' && !record.renamed;
   if (firstTurn) record.name = firstMessageTitle(prompt);
   if (firstTurn) agentBus.update(record.id, { task: record.name });
   record.updatedAt = Date.now();
-  if (firstTurn && prompt.trim()) void this.autoName(record.id, prompt, chat.mirror.cwd);
+  // After a context clear the chat is about something new: the first message the user sends names it again. The old
+  // name stays until the new title arrives.
+  const renameNow = !!record.renameNext && !options.internal && !!prompt.trim();
+  if (renameNow) record.renameNext = undefined;
+  if (renameNow && this.feature('autoName')) record.renamed = undefined;
+  if ((firstTurn || renameNow) && prompt.trim()) void this.autoName(record.id, prompt, chat.mirror.cwd);
   let completed = false;
   const userEntry = (): ChatMessage => ({ role: 'user', text: historyPrompt + (fileContext.length ? '\nContext files:\n' + fileContext.join('\n') : ''), displayText: shown, ...(attachmentMedia.length ? { media: attachmentMedia } : {}), ...(options.internal ? { internal: true } : {}) });
   let inHistory = false;
@@ -565,15 +571,18 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     if (memorySyncNeeded(this.memorySettings().global, chat.mirror.cwd)) await this.syncMemory(chat, true);
     clearTimeout(scanLabel);
     if (Date.now() - scanStarted > 5_000) this.output.appendLine(`End-of-turn change scan took ${((Date.now() - scanStarted) / 1000).toFixed(1)} s.`);
+    // The chat stays busy while automatic checks run, so nothing reads the turn as finished yet.
+    const checkFix = await this.finishCheckTurn(chat, { completed, continueTask, job: options.job });
     chat.running = false;
     this.postRun(record.id, 'idle', 'Ready');
     options.onFinish?.(reply, cancelled);
-    if (!options.internal && !options.job) this.notifyDesktop(record.name, cancelled ? 'Turn cancelled.' : reply.trim() ? reply.trim().slice(0, 300) : 'Turn finished.');
+    if ((!options.internal || options.checkFix) && !options.job && !checkFix) this.notifyDesktop(record.name, cancelled ? 'Turn cancelled.' : reply.trim() ? reply.trim().slice(0, 300) : 'Turn finished.');
     const next = chat.jobActive ? undefined : chat.queue.shift();
     if (next) this.postQueue(chat);
     // A queued message carries the checkpoint handoff itself; background results join the continued turn.
     if (next && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id));
     else if (!next && continueTask && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(CONTINUE_AFTER_CHECKPOINT, undefined, [], record.id, 'queue', { internal: true }));
+    else if (!next && checkFix && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(checkFix, undefined, [], record.id, 'queue', { internal: true, checkFix: true }));
     else if (!next) this.backgroundSettled(chat);
   }
 }
@@ -944,7 +953,6 @@ export function cancel(this: ExtensionHost, clearQueue = true, chatId?: string):
   if (chat.running) {
     chat.cancelRequested = true;
     this.postRun(chat.record.id, 'cancelling', 'Cancelling…');
-    chat.stopDecider?.();
     for (const child of [...chat.children]) if (!child.background) child.cancel();
     if (isCodexCliChat(chat.record)) chat.codexCli.cancel();
     else if (isCliProvider(chat.record.provider)) chat.cli.cancel();

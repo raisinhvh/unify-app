@@ -13,6 +13,8 @@
  *   reconnect   backoff 1s, 2s, 4s, 8s, then every 15s; online after three failed tries shows as offline
  *   relay       before welcome, a failed tunnel tries the relay for a new URL, then reconnects immediately
  *   state       getState / setState live in localStorage
+ *   offline     posts that may wait go to the outbox (and the relay mailbox) while not online, and are sent after the
+ *               next welcome, before subscribe; the last known state and recent chats replay on a cold start
  *   browser     `browser` (UnifyBrowserApi, remote flavour): states are cached from `browserState`; watches and the
  *               expanded page's viewport are remembered and re-sent after every welcome; setBounds becomes a
  *               debounced `browserViewport`; `input` sends taps, scrolls and typing (see protocol.ts "Browser")
@@ -35,36 +37,48 @@ import type { UnifyBridge } from '../../renderer/bridge';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../renderer/protocol';
 import { updateStoredUrl } from '../pairing';
 import { lookupRelay } from '../relay';
+import {
+  applyWelcome, forgetEverything, outboxFrames, queuePost, recordGlobal, resetSession, restore, restoreMedia,
+  scheduleMailbox, setEmitter, settleRunning, toRenderer, watchMedia,
+} from './offline';
+import { noteOnline, saveChat, startChatCopies, watchChat } from './offlineStore';
+import { ackOps } from './outbox';
+import { uuid } from './uuid';
 
 /** Mirrors COMPANION_ALLOWED_POSTS (protocol.ts is type-only on the phone). */
-const allowedPosts: ReadonlySet<string> = new Set<CompanionAllowedPost>([
-  'sendPrompt',
-  'cancel',
-  'approvalResponse',
-  'questionResponse',
-  'tuningChange',
-  'tuningAction',
-  'unqueue',
-  'editMessage',
-  'forkChat',
-  'refreshUsage',
-  'newSession',
-  'renameSession',
-  'deleteSession',
-  'cancelScheduledPrompt',
-  'sendScheduledPromptNow',
-  'stopBackgroundProcess',
-  'setApproval',
-  'selectModel',
-  'selectEffort',
-  'selectSpeed',
-  'setUnifyFeature',
-  'cancelShutdown',
-]);
+const allowedPosts: Record<CompanionAllowedPost, true> = {
+  sendPrompt: true,
+  cancel: true,
+  approvalResponse: true,
+  questionResponse: true,
+  tuningChange: true,
+  tuningAction: true,
+  todoTick: true,
+  todoAdd: true,
+  todoRemove: true,
+  todoClearDone: true,
+  todoReport: true,
+  unqueue: true,
+  editMessage: true,
+  forkChat: true,
+  refreshUsage: true,
+  newSession: true,
+  renameSession: true,
+  deleteSession: true,
+  cancelScheduledPrompt: true,
+  sendScheduledPromptNow: true,
+  stopBackgroundProcess: true,
+  setApproval: true,
+  selectModel: true,
+  selectEffort: true,
+  selectSpeed: true,
+  setUnifyFeature: true,
+  cancelShutdown: true,
+};
 
 /** The desktop accepts `setUnifyFeature` only for the one-shot shutdown switch (cache.ts allowedPost). */
 function postAllowed(message: SidebarWebviewMessage): boolean {
-  if (!allowedPosts.has(message.type)) return false;
+  if (!Object.hasOwn(allowedPosts, message.type)) return false;
   if (message.type === 'setUnifyFeature') return message.id === 'power.shutdownWhenIdle' && typeof message.value === 'boolean';
   return true;
 }
@@ -112,6 +126,8 @@ let failures = 0;
 let generation = 0;
 let relayLookupInFlight = false;
 let lastRelayLookupAt = 0;
+let welcomedPair = false;
+let restoring = false;
 let retryTimer: number | undefined;
 let pingTimer: number | undefined;
 let pongTimer: number | undefined;
@@ -127,7 +143,7 @@ export function showNotice(text: string): void {
   noticeTimer = window.setTimeout(() => setNotice(undefined), 2600);
 }
 
-function dispatch(message: SidebarHostMessage): void {
+function emit(message: SidebarHostMessage): void {
   const rewritten = rewriteMedia(message);
   for (const listener of [...listeners]) listener(rewritten);
 }
@@ -222,10 +238,23 @@ function handleEnvelope(envelope: CompanionServerEnvelope): void {
       setDeniedReason(undefined);
       setStatus('online');
       setLastOnlineAt(Date.now());
-      for (const message of envelope.snapshot) dispatch(message);
+      welcomedPair = true;
+      applyWelcome(envelope.snapshot, envelope.mediaBase);
+      for (const message of envelope.snapshot) toRenderer(message);
+      restoreMedia();
+      // Waiting changes go first, so the subscribed chat's timeline already has them.
+      for (const frame of outboxFrames()) send({ type: 'outbox', ops: frame });
       // Always sent (even with no chat open) so the desktop learns whether the app is in front.
       sendSubscribe();
       resendBrowser();
+      startChatCopies(chatIds => send({ type: 'offlineChats', chatIds }));
+      scheduleMailbox();
+      break;
+    case 'outboxAck':
+      ackOps(envelope.ids);
+      break;
+    case 'offlineChat':
+      saveChat(envelope.chatId, envelope.messages);
       break;
     case 'browserState':
       browserStates.set(envelope.state.chatId, envelope.state);
@@ -239,12 +268,15 @@ function handleEnvelope(envelope: CompanionServerEnvelope): void {
       break;
     case 'host':
       setLastOnlineAt(Date.now());
-      dispatch(envelope.message);
+      noteOnline(Date.now());
+      recordGlobal(envelope.message);
+      toRenderer(envelope.message);
       break;
     case 'pong':
       window.clearTimeout(pongTimer);
       pongTimer = undefined;
       setLastOnlineAt(Date.now());
+      noteOnline(Date.now());
       break;
     case 'denied':
       setDeniedReason(envelope.reason);
@@ -264,7 +296,7 @@ function open(): void {
     socket.onclose = null;
     socket.close();
   }
-  setStatus(failures === 0 && !lastOnlineAt() ? 'connecting' : failures >= offlineAfter ? 'offline' : 'reconnecting');
+  setStatus(failures === 0 && !welcomedPair ? 'connecting' : failures >= offlineAfter ? 'offline' : 'reconnecting');
   let next: CompanionTransport;
   try {
     next = transportFactory(pair.u);
@@ -307,6 +339,7 @@ function open(): void {
     if (status() === 'denied') return;
     failures += 1;
     setStatus(failures >= offlineAfter ? 'offline' : 'reconnecting');
+    if (status() === 'offline') settleRunning();
     scheduleRetry();
     if (!welcomed) tryRelay();
   };
@@ -324,16 +357,31 @@ function stop(): void {
 /** Starts (or restarts) the connection to the paired PC. */
 export function connect(payload: PairPayload): void {
   generation += 1;
+  const current = generation;
+  stop();
   pair = payload;
   failures = 0;
+  welcomedPair = false;
+  restoring = true;
   setLastOnlineAt(undefined);
   setDeniedReason(undefined);
-  open();
+  setStatus('connecting');
+  resetSession();
+  void restore(payload, () => generation === current, (time, base) => {
+    mediaBase = base;
+    setLastOnlineAt(time);
+  }, () => status() !== 'online')
+    .catch(error => console.warn('[companion] could not restore the offline copy', error))
+    .finally(() => {
+      if (generation !== current) return;
+      restoring = false;
+      open();
+    });
 }
 
 /** Try again now (Retry button, the app coming back to the foreground, the network returning). */
 export function reconnectNow(): void {
-  if (!pair) return;
+  if (!pair || restoring) return;
   if (status() === 'online' && socket?.readyState === 1) return;
   if (status() === 'denied') {
     failures = 0;
@@ -348,8 +396,11 @@ export function disconnect(): void {
   stop();
   pair = undefined;
   subscribedChat = null;
+  restoring = false;
   setStatus('unpaired');
   setHostInfo(undefined);
+  setLastOnlineAt(undefined);
+  forgetEverything();
 }
 
 export function pairedHostName(): string | undefined {
@@ -364,12 +415,14 @@ export function setTransportFactory(factory: TransportFactory): void {
 export function subscribe(chatId: string | null): void {
   if (subscribedChat === chatId) return;
   subscribedChat = chatId;
+  if (chatId) watchChat(chatId);
   sendSubscribe();
 }
 
 /** Re-asks for the subscribed chat's timeline (e.g. reopening the same chat). */
 export function resubscribe(chatId: string): void {
   subscribedChat = chatId;
+  watchChat(chatId);
   sendSubscribe();
 }
 
@@ -383,24 +436,20 @@ export function sendPushSubscription(subscription: Extract<CompanionClientEnvelo
   return send({ type: 'push', subscription });
 }
 
+/** Sent now, or kept for later when it may wait. False (with a notice) when neither is possible. */
+function deliver(message: SidebarWebviewMessage): boolean {
+  if (send({ type: 'post', message })) return true;
+  if (pair && status() !== 'denied' && queuePost(message)) return true;
+  showNotice('Not connected to your PC');
+  return false;
+}
+
 /** A post the phone makes itself (outside the renderer components). */
 export function sendPost(message: SidebarWebviewMessage): boolean {
-  if (!postAllowed(message)) return false;
-  const sent = send({ type: 'post', message });
-  if (!sent) showNotice('Not connected to your PC');
-  return sent;
+  return postAllowed(message) && deliver(message);
 }
 
-function uuid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/** Starts a chat on the PC without moving the desktop's selection; resolves to its id (undefined when offline). */
+/** Starts a chat on the PC without moving the desktop's selection; resolves to its id. Works offline too. */
 export function createChat(project: { name: string; path: string } | undefined): string | undefined {
   const id = uuid();
   const message: SidebarWebviewMessage = project
@@ -514,6 +563,14 @@ function detectPlatform(): UnifyBridge['platform'] {
   return 'win32';
 }
 
+setEmitter(emit);
+watchMedia(() => status() !== 'online');
+
+/** A chat opened with the PC off has nothing more coming, so its history is as loaded as it will get. */
+export function endSavedLoad(chatId: string): void {
+  emit({ type: 'chatLoaded', sessionId: chatId });
+}
+
 export const companionBridge: UnifyBridge = {
   post(message) {
     if (message.type === 'loadChat') {
@@ -521,8 +578,7 @@ export const companionBridge: UnifyBridge = {
       // would load the chat twice.
       return;
     }
-    if (!postAllowed(message)) return;
-    if (!send({ type: 'post', message })) showNotice('Not connected to your PC');
+    if (postAllowed(message)) deliver(message);
   },
   onMessage(listener) {
     listeners.add(listener);

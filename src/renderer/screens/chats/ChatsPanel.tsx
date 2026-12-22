@@ -4,7 +4,8 @@
  *   header      "Chats" + new chat
  *   search      filters every group by name; Ctrl K focuses it
  *   Active      chats that run, need you, or finished unread — DSH's activity rail ordering (store/activity.ts)
- *   projects    one folder per project, newest first; 5 chats, then "Show N more"
+ *   projects    one folder per project, newest first; 5 chats, then "Show N more". A closed folder still lists its
+ *               running and waiting chats
  *
  * Click opens the chat in the focused pane; Ctrl/⌘-click or middle-click opens it beside the others. Dragging a row
  * onto the workspace opens it at that snap zone, or moves it there when it is already open (shell/chatDrag.ts).
@@ -405,18 +406,33 @@ export function ChatsPanel(): JSX.Element {
             // The menu deletes the whole folder, not just the chats the search shows.
             const fullGroup = () => projectGroups().find(item => item.key === group().key) || group();
             const folderMenu = useFolderMenu(fullGroup);
+            const open = () => !closedFolders().includes(group().key);
+            const ongoing = createMemo(() =>
+              group().sessions.filter(session => {
+                const status = activityStatus(session.id);
+                return status === 'running' || status === 'blocked';
+              }),
+            );
+            // `peek`: closed, but showing its ongoing chats. With none, a closed folder keeps the rows it had, so
+            // they leave with the folder's collapse instead of changing under it.
+            const shown = createMemo<{ rows: SidebarSession[]; peek: boolean }>(previous => {
+              if (open()) return { rows: visible(), peek: false };
+              if (ongoing().length) return { rows: ongoing(), peek: true };
+              return previous ?? { rows: visible(), peek: false };
+            });
             return (
               <>
                 <TreeFolder
                   icon="folder"
                   label={group().project ? group().project!.name : 'No folder'}
                   trailing={group().project ? shortPath(group().project!.path) : ''}
-                  open={!closedFolders().includes(group().key)}
+                  open={open()}
+                  contentOpen={open() || ongoing().length > 0}
                   onToggle={open => setFolderOpen(group().key, open)}
                   rowRef={folderMenu.setRow}
                   onContextMenu={folderMenu.onContextMenu}
                 >
-                  <AnimatedList each={visible()} key={session => session.id}>
+                  <AnimatedList each={shown().rows} key={session => session.id}>
                     {session => {
                       const trailing = () => rowTrailing(session());
                       return (
@@ -429,7 +445,7 @@ export function ChatsPanel(): JSX.Element {
                       );
                     }}
                   </AnimatedList>
-                  <Collapse open={showToggle()}>
+                  <Collapse open={showToggle() && !shown().peek}>
                     <TreeItem
                       class="chats-more"
                       tone="muted"

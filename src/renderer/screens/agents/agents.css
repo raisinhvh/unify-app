@@ -182,3 +182,27 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+/* ---------------------------------------------------------------- Smart Auto ranges */
+
+.ag-rank-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ag-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 200px;
+}
+
+.ag-range-readout {
+  /* Fixed width so the track ends at the same x for every value. */
+  width: 4ch;
+  color: var(--text2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

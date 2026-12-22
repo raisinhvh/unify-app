@@ -21,9 +21,10 @@
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack, type Accessor, type JSX } from 'solid-js';
 import { Button, Icon, Loader, actionLabel, actionLoader, toolAction, tooltip, type AgentAction, type IconName } from '../../components';
 import { isImage, mediaKey, openMediaViewer, thumbSource, uniqueMedia, type MediaItem } from '../../components/media';
+import { chatProject } from '../../shell/fileLinks';
 import { imageDragProps } from '../../shell/imageDrag';
 import { Collapse, Presence, createSpring, driveSpring, useSpring } from '../../motion';
-import { post } from '../../bridge';
+import { popoutChatId, post } from '../../bridge';
 import type {
   SidebarEditPreview,
   SidebarInternalTool,
@@ -36,6 +37,7 @@ import type {
 } from '../../protocol';
 import { agentName, isChatLoading, isRunning, requestChatHistory, userImages, viewState } from '../../store';
 import { feature } from '../../store/features';
+import { openTodoBoard } from '../todo/state';
 import { AgentMessageRow } from './AgentMessageRow';
 import { explorerProfile, openedSubagent as openedSubagentOf, openSubagent } from './subagentView';
 import { promptSentEvent } from './Composer';
@@ -678,8 +680,30 @@ function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?
   );
 }
 
-function NoteEntry(props: { item: Extract<FeedItem, { kind: 'note' }> }): JSX.Element {
-  return <div class="feed-entry feed-note type-caption">{props.item.text}</div>;
+/**
+ * A quiet line in the feed. One about the To-do board (`todo:` id) opens that pane on the chat's project, except
+ * in a pop-out window, which has no panes.
+ */
+function NoteEntry(props: { chatId: string; item: Extract<FeedItem, { kind: 'note' }> }): JSX.Element {
+  const opensTodo = () => props.item.id.startsWith('todo:') && !popoutChatId();
+  return (
+    <Show
+      when={opensTodo()}
+      fallback={<div class="feed-entry feed-note type-caption">{props.item.text}</div>}
+    >
+      <div class="feed-entry feed-note type-caption">
+        <button
+          type="button"
+          class="feed-note-link"
+          title="Open the To-do list"
+          onClick={() => openTodoBoard(chatProject(props.chatId)?.path)}
+        >
+          <Icon name="checklist" size={12} />
+          <span>{props.item.text}</span>
+        </button>
+      </div>
+    </Show>
+  );
 }
 
 function subagentDetail(agent: SidebarSubagent): string {
@@ -1052,7 +1076,7 @@ function FeedRow(props: {
             )}
           </Match>
           <Match when={item().kind === 'note' && (item() as Extract<FeedItem, { kind: 'note' }>)}>
-            {note => <NoteEntry item={note()} />}
+            {note => <NoteEntry chatId={props.chatId} item={note()} />}
           </Match>
           <Match when={item().kind === 'workflow' && (item() as Extract<FeedItem, { kind: 'workflow' }>)}>
             {workflow => <WorkflowCard chatId={props.chatId} run={workflow().run} />}
@@ -1161,6 +1185,7 @@ export function Timeline(props: { chatId: string }): JSX.Element {
   }
   let scroller: HTMLDivElement | undefined;
   let stickToBottom = true;
+  let lastScrollTop = 0;
 
   const openedAgent = () => (openedSubagent() ? viewState.subagents[props.chatId]?.[openedSubagent()] : undefined);
   const subagentOpen = createMemo(() => !!openedAgent());
@@ -1446,7 +1471,10 @@ export function Timeline(props: { chatId: string }): JSX.Element {
         ref={scroller}
         onScroll={event => {
           const element = event.currentTarget;
-          stickToBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 60;
+          // Content that grew since the last frame also leaves a gap below; only scrolling up lets go of the bottom.
+          if (element.scrollHeight - element.scrollTop - element.clientHeight < 60) stickToBottom = true;
+          else if (element.scrollTop < lastScrollTop) stickToBottom = false;
+          lastScrollTop = element.scrollTop;
           if (touching) touchScrolling = true;
           if (touchScrolling) {
             settleTouchScroll();

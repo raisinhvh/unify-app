@@ -6,6 +6,7 @@ import { defaultVoiceCommands, VoiceCommand, VoicePart } from '../voice/dictatio
 import type { AgentInfo, AgentMessage } from '../unify/agentBus';
 import type { LocalHostMessage, LocalRequest } from '../local/types';
 import type { WorkflowRequest, WorkflowRun } from '../workflows/types';
+import type { CheckRequest } from '../checks/types';
 
 export interface SidebarImage { name: string; mimeType: string; data: string }
 
@@ -97,8 +98,10 @@ export const normalizeProcessPriority = (value: unknown): SidebarProcessPriority
   PROCESS_PRIORITIES.includes(value as SidebarProcessPriority) ? value as SidebarProcessPriority : 'normal';
 /** Model that writes chat titles; an empty model keeps the first-message title. */
 export interface SidebarNameModel { model?: string; effort?: string; speed?: string }
-/** One entry of the Smart Auto ranking; the list runs from smartest to least smart. */
-export interface SidebarSmartAutoRank { model: string; effort?: string; note?: string }
+/** One Smart Auto range: messages whose complexity (0-1) is at most `upTo` use this model. The list runs simplest first. */
+export interface SidebarSmartAutoRank { model: string; effort?: string; upTo: number }
+/** The trained Smart Auto complexity model. `error`/`baselineError`: 5-fold cross-validated mean error of the model and of always guessing the average. */
+export interface SidebarSmartAutoModel { samples: number; trainedAt: string; error?: number; baselineError?: number }
 /** A slash command offered in the composer menu. */
 export interface SidebarSlashCommand { name: string; description: string; usage: string; aliases?: string[] }
 /**
@@ -142,6 +145,15 @@ type SidebarWebviewPayload =
   | { type: 'interfaceChange'; project: string; interfaceId: string; values: Record<string, TuningValue> }
   /** reset: every control back to its default. delete: remove the definition (the value file stays). */
   | { type: 'interfaceAction'; project: string; interfaceId: string; action: 'reset' | 'delete' }
+  /** Unify: To-do board edits; each is answered with a fresh `todoState`. Ticking an item ticks everything under it. */
+  | { type: 'todoTick'; project: string; sectionId: string; itemId: string; done: boolean }
+  /** Adds an item to the user's own section (id 'user'). `itemId` (a UUID) names it, so a phone can go on editing an item it added offline. */
+  | { type: 'todoAdd'; project: string; text: string; itemId?: string }
+  /** Removes one item, or the whole section without `itemId`. */
+  | { type: 'todoRemove'; project: string; sectionId: string; itemId?: string }
+  | { type: 'todoClearDone'; project: string }
+  /** The item does not work: unticks it and tells the chat that made it (`sectionId`), whose agent starts fixing it. Not for the user's own section. */
+  | { type: 'todoReport'; project: string; sectionId: string; itemId: string; note: string; images?: SidebarImage[] }
   | { type: 'pickToolpack' }
   | { type: 'toolpackAction'; id: string; action: 'enable' | 'disable' | 'reload' | 'remove' }
   | { type: 'cancel' }
@@ -170,9 +182,10 @@ type SidebarWebviewPayload =
   | { type: 'saveNameModel'; nameModel: SidebarNameModel }
   | { type: 'saveReviewModel'; reviewModel: SidebarNameModel }
   | { type: 'saveSummaryModel'; summaryModel: SidebarNameModel }
-  | { type: 'saveDeciderModel'; deciderModel: SidebarNameModel }
   | { type: 'saveExplorerModel'; explorerModel: SidebarNameModel }
   | { type: 'saveSmartAutoRanks'; ranks: SidebarSmartAutoRank[] }
+  /** Retrains the Smart Auto complexity model on every saved chat; a new customizeState follows. */
+  | { type: 'trainSmartAuto' }
   | { type: 'saveAutoCompactTokens'; tokens: number }
   | { type: 'saveProcessPriority'; priority: SidebarProcessPriority }
   | { type: 'setMemory'; enabled: boolean }
@@ -218,8 +231,12 @@ type SidebarWebviewPayload =
   | { type: 'rejectAll' }
   | { type: 'reviewAll' }
   | { type: 'openTerminal' }
-  | { type: 'voiceStart' }
-  | { type: 'voiceStop' }
+  /** Dictation. The window that records picks `session`; phrases belong to target 0 until voiceCut names another. */
+  | { type: 'voiceStart'; session: string }
+  /** Base64 of 16-bit little-endian samples, 16 kHz mono. */
+  | { type: 'voiceAudio'; session: string; data: string }
+  | { type: 'voiceCut'; session: string; target: number }
+  | { type: 'voiceStop'; session: string }
   | { type: 'saveVoiceCommands'; commands: VoiceCommand[] }
   /** Unify pop-out: re-send one chat's timeline, run state, queue and job without selecting it. */
   | { type: 'loadChat'; sessionId: string }
@@ -235,7 +252,9 @@ type SidebarWebviewPayload =
   /** Unify `@` mentions: fuzzy-search project files and folders; answered with `workspaceFileResults`. */
   | { type: 'searchWorkspaceFiles'; requestId: string; query: string; limit?: number }
   /** Workflows: Run button and run-card actions (see docs/contracts/workflows.md). */
-  | Extract<WorkflowRequest, { type: 'askAgentToRunWorkflow' | 'cancelWorkflowRun' | 'rerunWorkflow' | 'openWorkflowRunFolder' }>;
+  | Extract<WorkflowRequest, { type: 'askAgentToRunWorkflow' | 'cancelWorkflowRun' | 'rerunWorkflow' | 'openWorkflowRunFolder' }>
+  /** Automatic checks screen (engine/checks/types.ts), answered with CheckReply messages. */
+  | CheckRequest;
 
 /**
  * UI → engine messages. `chatId` names the chat a message concerns; omitted means the active chat.
@@ -351,6 +370,31 @@ export interface InterfaceIssue {
   message: string;
   /** Set when the issue belongs to one control; the rest of the interface keeps working. */
   controlId?: string;
+}
+
+/** One thing the user has to check or do. An item with children is done exactly when all of them are. */
+export interface TodoItem {
+  id: string;
+  /** Plain text; may hold inline markdown (code, bold). */
+  text: string;
+  done: boolean;
+  children: TodoItem[];
+}
+
+/** One chat's part of the To-do board. */
+export interface TodoSection {
+  /** The chat's session id, or 'user' for items the user added themselves. */
+  id: string;
+  title: string;
+  updatedAt: number;
+  items: TodoItem[];
+}
+
+export interface TodoBoard {
+  /** Absolute project folder. */
+  project: string;
+  /** Newest first. */
+  sections: TodoSection[];
 }
 
 /**
@@ -679,12 +723,13 @@ type SidebarHostPayload =
   | { type: 'subagentProfilesState'; profiles: SidebarSubagentProfile[] }
   | { type: 'subagentSaved' }
   | { type: 'memoryState'; memory: SidebarMemory }
-  | { type: 'customizeState'; features: SidebarFeatures; nameModel: SidebarNameModel; reviewModel: SidebarNameModel; summaryModel: SidebarNameModel; deciderModel: SidebarNameModel; explorerModel: SidebarNameModel; smartAutoRanks: SidebarSmartAutoRank[]; accessibility: SidebarAccessibility; autoCompactTokens: number; voiceCommands: VoiceCommand[]; voiceAvailable: boolean; processPriority: SidebarProcessPriority; /** Unify feature values; omitted pushes leave them unchanged. */ unifyFeatures?: Record<string, boolean | number | string> }
-  /** Dictation started or stopped; `error` explains a stop the user did not ask for. */
-  | { type: 'voiceState'; listening: boolean; error?: string }
-  /** Words heard so far in the current phrase; replaced by the next hypothesis or result. */
-  | { type: 'voiceHypothesis'; text: string }
-  | { type: 'voiceResult'; parts: VoicePart[] }
+  | { type: 'customizeState'; features: SidebarFeatures; nameModel: SidebarNameModel; reviewModel: SidebarNameModel; summaryModel: SidebarNameModel; explorerModel: SidebarNameModel; smartAutoRanks: SidebarSmartAutoRank[]; smartAutoModel?: SidebarSmartAutoModel; accessibility: SidebarAccessibility; autoCompactTokens: number; voiceCommands: VoiceCommand[]; voiceAvailable: boolean; processPriority: SidebarProcessPriority; /** Unify feature values; omitted pushes leave them unchanged. */ unifyFeatures?: Record<string, boolean | number | string> }
+  /** A dictation session changed. 'off' comes last, after everything already said was delivered. */
+  | { type: 'voiceState'; session: string; state: 'downloading' | 'listening' | 'off'; error?: string }
+  /** The phrase so far, while it is spoken. Replaces the earlier text of the same utterance. */
+  | { type: 'voiceText'; session: string; target: number; utterance: number; text: string }
+  /** The finished phrase; replaces its live text. Empty `parts` removes it. */
+  | { type: 'voiceResult'; session: string; target: number; utterance: number; parts: VoicePart[] }
   | { type: 'jobState'; sessionId: string; job: SidebarJob | null }
   | { type: 'syncState'; sync: SidebarSync }
   | { type: 'instructionsState'; items: SidebarInstruction[] }
@@ -703,6 +748,8 @@ type SidebarHostPayload =
   | { type: 'tuningEvent'; sessionId: string; panel: TuningPanel }
   /** Unify: every interface of one project (docs/contracts/interfaces.md), sorted by title. */
   | { type: 'interfacesEvent'; project: string; interfaces: ProjectInterface[] }
+  /** Unify: every project's To-do board, posted on `ready` and whenever one changes. Projects with nothing on theirs are left out. */
+  | { type: 'todoState'; boards: TodoBoard[] }
   | { type: 'runState'; sessionId: string; state: 'idle' | 'thinking' | 'tool' | 'cancelling'; label?: string }
   | { type: 'toolEvent'; event: SidebarToolEvent; sessionId?: string; entryId?: string }
   | { type: 'toolState'; tools: SidebarToolEvent[] }
@@ -792,12 +839,13 @@ export interface SidebarViewState {
   nameModel: SidebarNameModel;
   reviewModel: SidebarNameModel;
   summaryModel: SidebarNameModel;
-  deciderModel: SidebarNameModel;
   explorerModel: SidebarNameModel;
   smartAutoRanks: SidebarSmartAutoRank[];
+  /** Undefined until the complexity model is trained. */
+  smartAutoModel?: SidebarSmartAutoModel;
   autoCompactTokens: number;
   voiceCommands: VoiceCommand[];
-  /** Voice input needs Windows speech recognition. */
+  /** Voice input runs a Windows build of Whisper. */
   voiceAvailable: boolean;
   processPriority: SidebarProcessPriority;
   slashCommands: SidebarSlashCommand[];
@@ -824,7 +872,7 @@ export function normalizeCompactTokens(value: unknown): number {
 }
 
 export const initialSidebarState = (): SidebarViewState => ({
-  page: 'chat', approvalMode: 'ask', subagentProfiles: [], instructions: [], toolpacks: [], features: defaultFeatures(), unifyFeatures: {}, nameModel: {}, reviewModel: {}, summaryModel: {}, deciderModel: {}, explorerModel: {}, smartAutoRanks: [], autoCompactTokens: DEFAULT_COMPACT_TOKENS, voiceCommands: defaultVoiceCommands(), voiceAvailable: process.platform === 'win32', processPriority: 'normal', slashCommands: SLASH_COMMANDS.map(command => ({ ...command })), jobs: {}, accessibility: defaultAccessibility(), sync: { connected: false, auto: true }, railIcons: [...RAIL_FALLBACK_ICONS], sessions: [], models: [], providerLabel: 'No provider', accountLabel: 'No account connected',
+  page: 'chat', approvalMode: 'ask', subagentProfiles: [], instructions: [], toolpacks: [], features: defaultFeatures(), unifyFeatures: {}, nameModel: {}, reviewModel: {}, summaryModel: {}, explorerModel: {}, smartAutoRanks: [], autoCompactTokens: DEFAULT_COMPACT_TOKENS, voiceCommands: defaultVoiceCommands(), voiceAvailable: process.platform === 'win32', processPriority: 'normal', slashCommands: SLASH_COMMANDS.map(command => ({ ...command })), jobs: {}, accessibility: defaultAccessibility(), sync: { connected: false, auto: true }, railIcons: [...RAIL_FALLBACK_ICONS], sessions: [], models: [], providerLabel: 'No provider', accountLabel: 'No account connected',
   accountConnected: false, accounts: [], usage: {}, dependencies: [], cursor: { connected: false, label: 'Not connected' },
   timeline: {}, tools: [], subagents: {}, diffs: [], runStates: {}, queues: {},
 });

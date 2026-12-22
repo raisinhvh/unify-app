@@ -765,6 +765,35 @@
   color: var(--text3);
 }
 
+/* A note that opens something (the To-do pane): the same quiet line, lit on hover. The focus outline is inset,
+   because feed entries clip what they paint (content-visibility). */
+.feed-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: color 120ms ease-out;
+}
+
+.feed-note-link:hover,
+.feed-note-link:focus-visible {
+  color: var(--text);
+}
+
+.feed-note-link:focus-visible {
+  outline: var(--stroke-focus) solid var(--text3);
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+
 .subagent-row {
   display: flex;
   align-items: center;

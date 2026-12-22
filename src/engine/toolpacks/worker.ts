@@ -57,7 +57,7 @@ async function handle(message: HostToWorker): Promise<void> {
         } else if (message.type === 'call') {
             const tool = pack?.tools.find(item => item.name === message.tool);
             if (!pack || !context || !tool) { send({ type: 'result', id: message.id, text: `Unknown tool "${message.tool}".`, isError: true }); return; }
-            try { send({ type: 'result', id: message.id, ...normalizeToolpackResult(await tool.run(message.args, context)) }); }
+            try { send({ type: 'result', id: message.id, ...normalizeToolpackResult(await tool.run(message.args, { ...context, caller: message.caller })) }); }
             catch (error) { send({ type: 'result', id: message.id, text: error instanceof Error ? error.message : String(error), isError: true }); }
         } else if (message.type === 'stop') {
             try { await pack?.teardown?.(); } finally { process.exit(0); }

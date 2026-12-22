@@ -12,7 +12,7 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   if (import.meta.env.DEV && params.has('mock')) {
     const { createMockTransportFactory } = await import('./bridge/mock');
-    setTransportFactory(createMockTransportFactory({ state: params.get('state') || undefined }));
+    setTransportFactory(await createMockTransportFactory({ state: params.get('state') || undefined }));
     if (params.get('state') !== 'unpaired') savePair({ u: 'wss://mock.trycloudflare.com/ws', t: 'mock-token', n: 'Studio PC', v: 1 });
     else localStorage.removeItem('unify-companion:pair');
   }

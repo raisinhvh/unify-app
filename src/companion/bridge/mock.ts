@@ -4,19 +4,23 @@
  *
  *   ?mock                    paired with "Studio PC", online
  *   ?mock&state=<s>          unpaired | reconnecting | offline | restarted (bad token) | replaced
+ *                            offline: a cold start with the PC off (saved copy and a few waiting changes)
  *   ?mock&tab=<t>            chats | inbox | usage | settings
  *   #chat=<id>               opens a chat (s-header: approval + question, s-agents: subagents, s-acp: streaming)
  *   one idle chat finishes a run right after connect, so it shows as unread ("Finished" in the Inbox)
  *   s-acp has a live browser card: a fake docs page drawn into a canvas (sharp 2x frames once the expanded card
  *   sets a viewport); taps leave red dots, drags scroll, the search box takes typing (tap answers browserFocus)
  *
- * It answers hello, subscribe, ping and the allowed posts (sendPrompt streams a short reply, approvals resolve,
+ * It answers hello, subscribe, ping, outbox, offlineChats and the allowed posts (sendPrompt streams a short reply, approvals resolve,
  * rename / delete / new chat update the list).
  */
 import type { BrowserState, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
-import type { CompanionClientEnvelope, CompanionServerEnvelope } from '../../main/companion/protocol';
+import type { CompanionClientEnvelope, CompanionOutboxOp, CompanionServerEnvelope } from '../../main/companion/protocol';
+import { createMockTodo, type MockTodo } from '../../renderer/dev/mockTodo';
 import type { SidebarHostMessage, SidebarSession, SidebarTimelineItem, SidebarSubagent } from '../../renderer/protocol';
 import type { CompanionTransport } from './connection';
+import { idbDelete, idbKeys, idbSet } from './idb';
+import { mailboxKeys } from './offlineCore';
 
 interface Fixture {
   extends?: string;
@@ -80,8 +84,29 @@ class MockEngine {
   finishingChatId: string | undefined;
   /** Chats with a (fake) built-in browser. */
   browsers = new Map<string, MockBrowser>();
+  todo: MockTodo;
+  todoState: Extract<SidebarHostMessage, { type: 'todoState' }> = { type: 'todoState', boards: [] };
+  /** Where the to-do board's changes go: the live socket. */
+  publish: (message: SidebarHostMessage) => void = () => undefined;
+  /** The phone names its own to-do items; the desktop mock does not, so its ids are swapped on the way out. */
+  private itemIds = new Map<string, string>();
+  private addedText = new Map<string, string>();
 
   constructor() {
+    this.todo = createMockTodo(message => {
+      if (message.type !== 'todoState') return;
+      for (const item of message.boards.flatMap(board => board.sections).flatMap(section => section.items)) {
+        const wanted = this.addedText.get(item.text);
+        if (wanted) {
+          this.itemIds.set(item.id, wanted);
+          this.addedText.delete(item.text);
+        }
+        item.id = this.itemIds.get(item.id) ?? item.id;
+      }
+      this.todoState = message;
+      this.publish(message);
+    }, undefined);
+    this.todo.send();
     const now = Date.now();
     this.base = messagesOf('base');
     const header = messagesOf('chatpane');
@@ -144,6 +169,14 @@ class MockEngine {
     void now;
   }
 
+  handleTodo(message: { type: string; itemId?: string; text?: string }): void {
+    if (message.type === 'todoAdd' && message.itemId) this.addedText.set(message.text!, message.itemId);
+    const originalId = [...this.itemIds].find(([, given]) => given === message.itemId)?.[0] ?? message.itemId;
+    this.todo.handle(message.type === 'todoReport'
+      ? { ...message, type: 'todoTick', itemId: originalId, done: false } as never
+      : { ...message, itemId: originalId } as never);
+  }
+
   snapshot(): SidebarHostMessage[] {
     const keep = (type: SidebarHostMessage['type']) => this.base.filter(message => message.type === type);
     return [
@@ -157,14 +190,15 @@ class MockEngine {
       ...this.runStates.values(),
       ...this.approvals.map(approval => ({ type: 'approvalRequest' as const, ...approval })),
       ...this.questions,
+      this.todoState,
     ];
   }
 }
 
 export interface MockOptions {
   /**
-   * reconnecting | offline: the first socket loads the chats then drops, and later sockets never open (the PC went away
-   * mid-session). restarted | replaced: the bridge denies the hello.
+   * reconnecting: the first socket loads the chats then drops, and later sockets never open (the PC went away
+   * mid-session). offline: no socket ever opens. restarted | replaced: the bridge denies the hello.
    */
   state?: string;
 }
@@ -314,9 +348,55 @@ class MockBrowser {
   }
 }
 
+/** What the phone would have kept from an earlier visit, plus a few changes still waiting for the PC. */
+async function seedOffline(engine: MockEngine): Promise<void> {
+  const owner = (await mailboxKeys('mock-token')).id;
+  for (const key of await idbKeys()) await idbDelete(key);
+  // The to-do mock answers after a moment.
+  await new Promise<void>(resolve => {
+    engine.publish = () => resolve();
+    engine.todo.send();
+  });
+  const now = Date.now();
+  const scheduled: SidebarHostMessage = {
+    type: 'scheduledPromptsState',
+    prompts: [{ id: 'sched-1', chatId: 's-acp', prompt: 'Run the cold start test again', dueAt: now + 180 * minute, createdAt: now - 90 * minute }],
+  };
+  const globals = [...engine.snapshot(), scheduled].filter(message => message.type !== 'approvalRequest' && message.type !== 'questionRequest');
+  await idbSet('saved', {
+    owner,
+    globals: Object.fromEntries(globals.map(message => [message.type === 'runState' ? `run:${message.sessionId}` : message.type, message])),
+    mediaBase: 'https://mock.trycloudflare.com/media',
+    lastOnlineAt: now - 42 * minute,
+  });
+  for (const [chatId, chat] of engine.chats) {
+    await idbSet(`chat:${chatId}`, {
+      chatId,
+      updatedAt: engine.sessions.find(session => session.id === chatId)?.updatedAt ?? 0,
+      messages: [{ type: 'timelineState', sessionId: chatId, timeline: chat.timeline, subagents: chat.subagents }],
+      owner,
+    });
+  }
+  const board = engine.todoState.boards[0];
+  const section = board.sections[0];
+  const newChat = 's-offline-new';
+  const project = engine.sessions.find(session => session.project?.name === 'Unify')?.project;
+  const posts: Record<string, unknown>[] = [
+    { type: 'sendPrompt', chatId: 's-acp', prompt: 'Also log how long the runtime download takes.' },
+    { type: 'newSession', project, id: newChat, background: true },
+    { type: 'sendPrompt', chatId: newChat, prompt: 'Sketch a settings page for notification sounds' },
+    { type: 'todoTick', project: board.project, sectionId: section.id, itemId: section.items[1].id, done: true },
+  ];
+  await idbSet('outbox', {
+    owner,
+    ops: posts.map((message, index) => ({ id: `mock-op-${index}`, at: now - (posts.length - index) * minute, message })),
+  });
+}
+
 /** A fake WebSocket talking to one shared MockEngine. */
-export function createMockTransportFactory(options: MockOptions): (url: string) => CompanionTransport {
+export async function createMockTransportFactory(options: MockOptions): Promise<(url: string) => CompanionTransport> {
   const engine = new MockEngine();
+  if (options.state === 'offline') await seedOffline(engine);
   let socketCount = 0;
   return () => {
     socketCount += 1;
@@ -334,8 +414,8 @@ class MockSocket implements CompanionTransport {
   private timers: number[] = [];
 
   constructor(private engine: MockEngine, private options: MockOptions, firstSocket: boolean) {
-    const goesAway = options.state === 'reconnecting' || options.state === 'offline';
-    const unreachable = goesAway && !firstSocket;
+    const goesAway = options.state === 'reconnecting';
+    const unreachable = options.state === 'offline' || (goesAway && !firstSocket);
     if (goesAway && firstSocket) {
       window.setTimeout(() => {
         this.readyState = 3;
@@ -404,7 +484,21 @@ class MockSocket implements CompanionTransport {
           mediaBase: 'https://mock.trycloudflare.com/media',
           vapidPublicKey: 'BMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMock',
         });
+        engine.publish = message => this.host(message);
         this.finishRunSoon();
+        return;
+      case 'outbox':
+        this.applyOutbox(envelope.ops);
+        return;
+      case 'offlineChats':
+        for (const chatId of envelope.chatIds) {
+          const chat = engine.chats.get(chatId) ?? { timeline: [], subagents: {} };
+          this.reply({
+            type: 'offlineChat',
+            chatId,
+            messages: [{ type: 'timelineState', sessionId: chatId, timeline: chat.timeline, subagents: chat.subagents }],
+          });
+        }
         return;
       case 'ping':
         this.reply({ type: 'pong' });
@@ -458,6 +552,11 @@ class MockSocket implements CompanionTransport {
     }
   }
 
+  private applyOutbox(ops: CompanionOutboxOp[]): void {
+    for (const op of ops) this.handlePost(op.message);
+    this.reply({ type: 'outboxAck', ids: ops.map(op => op.id) });
+  }
+
   private watching = new Set<string>();
   private frameTimers = new Map<string, number>();
 
@@ -509,6 +608,10 @@ class MockSocket implements CompanionTransport {
 
   private handlePost(message: Extract<CompanionClientEnvelope, { type: 'post' }>['message']): void {
     const engine = this.engine;
+    if (message.type.startsWith('todo')) {
+      engine.handleTodo(message);
+      return;
+    }
     switch (message.type) {
       case 'sendPrompt': {
         const chatId = (message as { chatId?: string }).chatId;

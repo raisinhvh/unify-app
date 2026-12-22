@@ -18,6 +18,7 @@ const snapshotTypes = [
 	'syncState',
 	'unifyFeaturesState',
 	'githubState',
+	'todoState',
 ] as const;
 const globalTypes = new Set<string>([
 	...snapshotTypes,
@@ -59,11 +60,13 @@ export function shouldForward(message: SidebarHostMessage, chatId: string | null
 	if (globalTypes.has(message.type)) {
 		return true;
 	}
-	if (!chatId || !chatTypes.has(message.type)) {
-		return false;
-	}
+	return !!chatId && isChatMessage(message, chatId);
+}
+
+/** Part of one chat's own stream. */
+export function isChatMessage(message: SidebarHostMessage, chatId: string): boolean {
 	const routed = message as SidebarHostMessage & { sessionId?: string; chatId?: string };
-	return (routed.sessionId ?? routed.chatId) === chatId;
+	return chatTypes.has(message.type) && (routed.sessionId ?? routed.chatId) === chatId;
 }
 
 /** Reject unknown phone actions and actions that could navigate the desktop. */

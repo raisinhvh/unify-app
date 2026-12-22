@@ -1,23 +1,32 @@
 /**
  * Inbox tab (C09): everything waiting on you across chats, grouped by chat. Approvals and questions are the
  * desktop chat's own rows (Allow / Always allow / Deny, the question form), so they behave the same here.
+ * Then "To check": what is open on the To-do boards, one card per chat, ticked off here as in the desktop pane (ToCheck.tsx).
  * Then chats whose run finished while you were away (unread), and prompts scheduled with /schedule, with Send now
- * and Cancel. While the PC is offline the waiting items stay listed but dimmed and cannot be answered.
+ * and Cancel. While the PC is offline, approvals and Send now are dimmed; ticking and Cancel are kept for later.
  */
-import { createMemo, For, Show, type JSX } from 'solid-js';
+import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { Button, Icon } from '../../renderer/components';
 import type { SidebarSession } from '../../renderer/protocol';
 import { scheduledPrompts, unread, viewState } from '../../renderer/store';
 import { relativeAge } from '../../renderer/screens/chats/projects';
 import { QuestionRow } from '../../renderer/screens/chats/QuestionRow';
 import '../../renderer/screens/chats/timeline.css';
+import { setTodoOpener } from '../../renderer/screens/todo/state';
 import { isOnline, sendPost } from '../bridge/connection';
-import { openChat, pendingItems, setActionChatId, type PendingEntry } from '../nav';
+import { closeChat, openChat, pendingItems, setActionChatId, setTab, type PendingEntry } from '../nav';
 import { ApprovalRow } from '../ui/ApprovalRow';
 import { ConnectionBanner } from '../ui/ConnectionBanner';
 import { rowPress } from '../ui/press';
+import { AddTodoSheet, hasTodo, ToCheckSection } from './ToCheck';
 
 const chatName = (chatId: string | undefined) => viewState.sessions.find(item => item.id === chatId)?.name || 'New chat';
+
+// A chat's "things for you to check" note opens the desktop's To-do pane; here that list is this tab.
+setTodoOpener(() => {
+  closeChat();
+  setTab('inbox');
+});
 
 function dueLabel(dueAt: number): string {
   const minutes = Math.round((dueAt - Date.now()) / 60000);
@@ -75,15 +84,20 @@ export function InboxScreen(): JSX.Element {
       .sort((left, right) => finishedAt[right.id] - finishedAt[left.id]);
   });
 
+  const [adding, setAdding] = createSignal(false);
+
   return (
     <div class="screen inbox-screen">
       <header class="screen-header">
         <h1 class="screen-title">Inbox</h1>
+        <Button variant="secondary" icon="plus" class="new-chat-button" onClick={() => setAdding(true)}>
+          To-do
+        </Button>
       </header>
       <ConnectionBanner />
 
       <Show
-        when={byChat().length > 0 || finished().length > 0 || scheduledPrompts().length > 0}
+        when={byChat().length > 0 || hasTodo() || finished().length > 0 || scheduledPrompts().length > 0}
         fallback={
           <div class="empty-state">
             <Icon name="check" size={24} />
@@ -114,6 +128,10 @@ export function InboxScreen(): JSX.Element {
           )}
         </For>
 
+        <Show when={hasTodo()}>
+          <ToCheckSection />
+        </Show>
+
         <Show when={finished().length > 0}>
           <section class="list-section">
             <div class="section-head">
@@ -141,7 +159,7 @@ export function InboxScreen(): JSX.Element {
                       </span>
                     </div>
                     <div class="scheduled-actions">
-                      <Button variant="text" disabled={!isOnline()} onClick={() => sendPost({ type: 'cancelScheduledPrompt', id: prompt.id })}>
+                      <Button variant="text" onClick={() => sendPost({ type: 'cancelScheduledPrompt', id: prompt.id })}>
                         Cancel
                       </Button>
                       <Button variant="secondary" disabled={!isOnline()} onClick={() => sendPost({ type: 'sendScheduledPromptNow', id: prompt.id })}>
@@ -155,6 +173,8 @@ export function InboxScreen(): JSX.Element {
           </section>
         </Show>
       </Show>
+
+      <AddTodoSheet open={adding()} onClose={() => setAdding(false)} />
     </div>
   );
 }

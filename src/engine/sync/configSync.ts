@@ -5,7 +5,7 @@ import { conflictName } from '../runtime/memory';
 
 /** `unify.*` settings that travel with the config, read from and written to user settings only. */
 export const SYNCED_SETTINGS = [
-  'models', 'subagents', 'nameModel', 'reviewModel', 'summaryModel', 'deciderModel', 'explorerModel', 'smartAutoRanks', 'mcpServers', 'accessibility',
+  'models', 'subagents', 'nameModel', 'reviewModel', 'summaryModel', 'explorerModel', 'smartAutoRanks', 'mcpServers', 'accessibility',
   'checkpointHint', 'keepAliveMax', 'experimental.autoCompact', 'experimental.autoCompactTokens', 'experimental.batching', 'experimental.trimTools',
   'features.activityRail', 'features.autoName', 'features.shareRules', 'features.editorContext', 'features.reduceMotion', 'features.reviewAgent', 'features.fileSummaries',
   'features.smartAuto', 'features.voice', 'voice.commands',

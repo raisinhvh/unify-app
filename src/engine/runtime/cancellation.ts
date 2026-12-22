@@ -1,6 +1,6 @@
-import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 
-const terminated = new WeakSet<ChildProcessWithoutNullStreams>();
+const terminated = new WeakSet<ChildProcess>();
 
 /** Bound the wait for a backend to finish cancelling. */
 export function cancellationDeadline(force: () => void, graceMs = 2000): () => void {
@@ -9,7 +9,7 @@ export function cancellationDeadline(force: () => void, graceMs = 2000): () => v
 }
 
 /** Descendants can hold stdio open after the CLI exits. */
-export function terminateProcessTree(child: ChildProcessWithoutNullStreams): void {
+export function terminateProcessTree(child: ChildProcess): void {
   if (terminated.has(child)) return;
   terminated.add(child);
   if (child.pid && child.exitCode === null) {
@@ -23,7 +23,7 @@ export function terminateProcessTree(child: ChildProcessWithoutNullStreams): voi
       catch { child.kill('SIGKILL'); }
     }
   }
-  child.stdin.destroy();
-  child.stdout.destroy();
-  child.stderr.destroy();
+  child.stdin?.destroy();
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }

@@ -1,9 +1,22 @@
+/** The agent making a call. */
+export interface ToolpackCaller {
+    id: string;
+    /** Its name in agent messaging, e.g. "Kernel"; other agents can message it by this name. */
+    name: string;
+    /** The chat it works for: its own id for a chat's main agent, the parent's for a subagent. */
+    chatId: string;
+    /** Ids of every agent in the middle of a turn now, so a pack can let go of what a finished agent held. */
+    busy: string[];
+}
+
 export interface ToolpackContext {
     log(message: string): void;
     /** One short line shown on the pack's card in the Custom Tool Calls tab. */
     status(text: string): void;
     /** Directory this pack may use to persist files between runs. */
     dataDir: string;
+    /** Set in a tool's `run` when an agent made the call; missing for the user's own controls and in `setup`. */
+    caller?: ToolpackCaller;
 }
 
 export type ToolpackContent =
@@ -64,7 +77,7 @@ export const TOOLPACK_SYNC_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.json$/;
 export type HostToWorker =
     | { type: 'load'; file: string; dataDir: string }
     | { type: 'start' }
-    | { type: 'call'; id: number; tool: string; args: Record<string, unknown> }
+    | { type: 'call'; id: number; tool: string; args: Record<string, unknown>; caller?: ToolpackCaller }
     | { type: 'stop' };
 
 export type WorkerToHost =

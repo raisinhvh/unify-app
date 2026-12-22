@@ -10,9 +10,10 @@ import { setAppReducedMotion } from './motion';
 import { Shell } from './shell';
 import { post } from './bridge';
 import { openChats, poppedOutChats, pruneChats } from './shell/layout';
-import { connectStore, viewState } from './store';
+import { clearUnreadFromLastRun, connectStore, viewState } from './store';
 import { startNotifySound } from './store/notifySound';
 import { installTheme } from './theme';
+import { VoiceHost } from './voice';
 
 function App(): JSX.Element {
   // The engine's "Reduce motion" feature joins the OS setting.
@@ -44,12 +45,15 @@ function App(): JSX.Element {
       <Shell />
       <TooltipHost />
       <ImageContextMenuHost />
+      <VoiceHost />
     </>
   );
 }
 
 export function startApp(root: HTMLElement): void {
   installTheme();
+  // Screenshot fixtures seed finished chats, which a fresh dev page must keep.
+  if (!(import.meta.env.DEV && new URLSearchParams(window.location.search).has('fixture'))) clearUnreadFromLastRun();
   const disconnect = render(() => <App />, root);
   const stopListening = connectStore();
   const stopNotifySound = startNotifySound();

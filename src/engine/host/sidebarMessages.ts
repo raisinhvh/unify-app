@@ -58,10 +58,15 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'checkDependencies': await this.refreshDependencies(); break;
       case 'installProvider': await this.installProvider(message.provider); break;
       case 'pageChanged': this.sidebar.setPage(message.page); if (message.page === 'accounts') this.refreshUsage(); if (message.page === 'instructions') await this.refreshInstructions(); break;
-      case 'ready': this.sidebar.setShutdown(this.shutdown.getStatus()); this.sidebar.postMessage({ type: 'usageState', usage: this.usage.snapshot() }); this.refreshUsage(); if (this.active) { this.restoreJob(this.active); this.postJob(this.active); } for (const id of this.chats.keys()) { this.postChatDiffs(id); this.sidebar.postMessage({ type: 'backgroundProcesses', sessionId: id, processes: this.backgroundProcesses.list(id) }); } await this.refreshInstructions(); this.postToolpacks(); this.sidebar.postMessage({ type: 'approvalState', mode: this.approvalMode }); this.sidebar.postMessage({ type: 'slashCommandsState', commands: SLASH_COMMANDS }); this.scheduled.refresh(); this.postScheduledPrompts(); this.refreshCustomize(); this.postUnifyFeatures(); if (this.agentRoster.size) this.sidebar.postMessage({ type: 'agentRoster', agents: [...this.agentRoster.values()] }); this.refreshMemory(); this.sync.post(); this.refreshSubagents(); this.refreshModels(); this.refreshSessions(); await this.refreshAccount(); await this.refreshAccounts(); break;
+      case 'ready': this.sidebar.setShutdown(this.shutdown.getStatus()); this.sidebar.postMessage({ type: 'usageState', usage: this.usage.snapshot() }); this.refreshUsage(); if (this.active) { this.restoreJob(this.active); this.postJob(this.active); } for (const id of this.chats.keys()) { this.postChatDiffs(id); this.sidebar.postMessage({ type: 'backgroundProcesses', sessionId: id, processes: this.backgroundProcesses.list(id) }); } await this.refreshInstructions(); this.postToolpacks(); this.postTodos(); this.sidebar.postMessage({ type: 'approvalState', mode: this.approvalMode }); this.sidebar.postMessage({ type: 'slashCommandsState', commands: SLASH_COMMANDS }); this.scheduled.refresh(); this.postScheduledPrompts(); this.refreshCustomize(); this.postUnifyFeatures(); if (this.agentRoster.size) this.sidebar.postMessage({ type: 'agentRoster', agents: [...this.agentRoster.values()] }); this.refreshMemory(); this.sync.post(); this.refreshSubagents(); this.refreshModels(); this.refreshSessions(); await this.refreshAccount(); await this.refreshAccounts(); break;
       case 'sendPrompt': {
         if (message.subagentId) {
           this.messageSubagent(message.chatId, message.subagentId, message.prompt, message.images);
+          break;
+        }
+        // A prompt kept on a phone can arrive after its chat was deleted; it must not end up anywhere else.
+        if (message.chatId && !this.sessions().some(item => item.id === message.chatId)) {
+          this.sidebar.postMessage({ type: 'error', message: 'That chat was deleted, so the message was not sent.' });
           break;
         }
         const slash = parseSlash(message.prompt);
@@ -142,6 +147,10 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'interfacesWatch': this.handleInterfacesWatch(message); break;
       case 'interfaceChange': await this.handleInterfaceChange(message); break;
       case 'interfaceAction': await this.handleInterfaceAction(message); break;
+      case 'todoTick': case 'todoAdd': case 'todoRemove': case 'todoClearDone': case 'todoReport': await this.handleTodo(message); break;
+      case 'checkList': case 'checkRuns': case 'saveCheck': case 'removeCheck': case 'setCheckEnabled': case 'approveCheck':
+      case 'resumeCheck': case 'unskipCheck': case 'runCheck': case 'cancelCheck':
+        await this.handleCheckRequest(message); break;
       case 'pickToolpack': await this.addToolpack(); break;
       case 'setFeature': await this.setFeature(message.key, message.enabled); break;
       case 'setUnifyFeature':
@@ -153,9 +162,9 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'saveReviewModel': await this.saveModelSetting('reviewModel', message.reviewModel); break;
       case 'saveNameModel': await this.saveModelSetting('nameModel', message.nameModel); break;
       case 'saveSummaryModel': await this.saveModelSetting('summaryModel', message.summaryModel); break;
-      case 'saveDeciderModel': await this.saveModelSetting('deciderModel', message.deciderModel); break;
       case 'saveExplorerModel': await this.saveModelSetting('explorerModel', message.explorerModel); break;
       case 'saveSmartAutoRanks': await this.saveSmartAutoRanks(message.ranks); break;
+      case 'trainSmartAuto': await this.retrainSmartAuto(); break;
       case 'setMemory': await this.setMemory(message.enabled === true); break;
       case 'openMemoryFolder': {
         const folder = globalMemoryFolder(this.instructionRoots().unifyHome);
@@ -172,8 +181,10 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         this.refreshCustomize();
         break;
       case 'saveAccessibility': await this.saveAccessibility(message.accessibility); break;
-      case 'voiceStart': void this.startVoice(); break;
-      case 'voiceStop': this.stopVoice(); break;
+      case 'voiceStart': void this.startVoice(message.session); break;
+      case 'voiceAudio': this.voiceAudio(message.session, message.data); break;
+      case 'voiceCut': this.cutVoice(message.session, message.target); break;
+      case 'voiceStop': this.stopVoice(message.session); break;
       case 'saveVoiceCommands':
         await vscode.workspace.getConfiguration('unify').update('voice.commands', normalizeVoiceCommands(message.commands), vscode.ConfigurationTarget.Global);
         this.refreshCustomize();
@@ -216,7 +227,7 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         const record = this.chats.get(message.sessionId)?.record ?? this.sessions().find(item => item.id === message.sessionId);
         if (record) {
           const name = message.name.trim() || await vscode.window.showInputBox({ prompt: 'Session name', value: record.name });
-          if (name?.trim()) { record.name = name.trim().slice(0, 100); record.renamed = true; await this.saveSession(record, false); agentBus.update(record.id, { task: record.name }); }
+          if (name?.trim()) { record.name = name.trim().slice(0, 100); record.renamed = true; record.renameNext = undefined; await this.saveSession(record, false); agentBus.update(record.id, { task: record.name }); }
         }
         break;
       }

@@ -15,6 +15,8 @@ import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
 import { globalMemoryFolder, memoryInstructions, migrateGlobalMemory, setActiveGlobalMemory } from '../runtime/memory';
 import { chatStorageInstructions } from '../runtime/chatStorage';
 import { interfaceInstructions } from './interfaces';
+import { TODO_INSTRUCTIONS } from '../unify/todo';
+import { CHECK_INSTRUCTIONS } from '../checks/tool';
 import { BATCH_INSTRUCTIONS } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
 import { getUnifyFeature, unifyHome } from '../unify/settings';
@@ -122,6 +124,8 @@ export function agentInstructions(this: ExtensionHost, chat: Chat, bridged: bool
     delegationInstructions(bridged, { explorer: this.delegationProfiles().some(profile => profile.name === 'explorer') }),
     bridged && this.feature('batching') ? BATCH_INSTRUCTIONS : '',
     bridged && this.summariesOn() ? SUMMARY_INSTRUCTIONS : '',
+    bridged && !chat.record.noFolder ? TODO_INSTRUCTIONS : '',
+    bridged && !chat.record.noFolder ? CHECK_INSTRUCTIONS : '',
     bridged ? MEDIA_INSTRUCTIONS : '',
     bridged && getUnifyFeature('chats.showYourWork') ? SHOW_YOUR_WORK_INSTRUCTIONS : '',
     bridged && this.oauthAccounts.list('codex-cli').length ? IMAGE_INSTRUCTIONS : '',

@@ -1,6 +1,6 @@
 /**
  * Pane layout model for the workspace: a split tree whose leaves hold pane instances (chat, files, knowledge,
- * workflows, terminal, image, git, interfaces). Files, knowledge, workflows and interfaces are singletons. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
+ * workflows, terminal, image, git, interfaces, todo). Files, knowledge, workflows, interfaces and todo are singletons. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
  * under the `layout` key (persist.ts). Older chat-grid layouts (preset + cells + splits) migrate on load.
  *
  *   leafRects / gutters          geometry for the UI (fractions of the workspace)
@@ -16,7 +16,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { bridge } from '../bridge';
 import { readPersisted, writePersisted } from '../persist';
 
-export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git' | 'interfaces';
+export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git' | 'interfaces' | 'todo';
 
 export interface PaneInstance {
   id: string;
@@ -26,8 +26,8 @@ export interface PaneInstance {
   /** Only for kind 'image': the image URL (data:, https:, or the app's media protocol). */
   src?: string;
   /**
-   * terminal: the folder its shell starts in. git: the repository shown. interfaces: the project whose interfaces
-   * are shown. Unset = the default folder for that kind.
+   * terminal: the folder its shell starts in. git: the repository shown. interfaces and todo: the project whose
+   * interfaces or to-do list are shown. Unset = the default folder for that kind.
    */
   cwd?: string;
   title?: string;
@@ -120,10 +120,10 @@ export const presetNames: Record<PresetId, string> = {
   cols3Stack: 'Columns + stack',
 };
 
-const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces'];
-const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'interfaces'];
+const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces', 'todo'];
+const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'interfaces', 'todo'];
 /** Kinds that keep a folder of their own (`cwd`). */
-const folderKinds: PaneKind[] = ['terminal', 'git', 'interfaces'];
+const folderKinds: PaneKind[] = ['terminal', 'git', 'interfaces', 'todo'];
 
 // ---------------------------------------------------------------------------------------------
 // Keys and builders
@@ -623,18 +623,22 @@ export function openChat(chatId: string, options: { beside?: boolean } = {}): vo
   commit(placeInState(state, pane, !!options.beside));
 }
 
-/** Opens a non-chat pane; files, knowledge, workflows and interfaces are singletons and focus the existing instance. Returns its id. */
+/**
+ * Opens a non-chat pane; files, knowledge, workflows, interfaces and todo are singletons and focus the existing
+ * instance (switched to `cwd` when one is given). Returns its id.
+ */
 export function openPane(kind: Exclude<PaneKind, 'chat'>, options: { beside?: boolean; cwd?: string } = {}): string {
   const state = layout();
   if (singletonKinds.includes(kind)) {
     const existing = panes().find(pane => pane.kind === kind);
     if (existing) {
+      if (options.cwd) setPaneCwd(existing.id, options.cwd);
       focusLeaf(leafOfPane(existing.id) ?? '');
       return existing.id;
     }
   }
   const pane: PaneInstance = { id: newPaneId(state.panes), kind };
-  if (kind === 'terminal' && options.cwd) pane.cwd = options.cwd;
+  if (folderKinds.includes(kind) && options.cwd) pane.cwd = options.cwd;
   commit(placeInState(state, pane, options.beside ?? true));
   return pane.id;
 }
@@ -740,7 +744,7 @@ export function setPaneTitle(paneId: string, title: string): void {
 
 /**
  * Sets a terminal pane's shell folder (the shell restarts there), the repository a Source Control pane shows or the
- * project an Interfaces pane shows.
+ * project an Interfaces or To-do pane shows.
  */
 export function setPaneCwd(paneId: string, cwd: string): void {
   const state = layout();

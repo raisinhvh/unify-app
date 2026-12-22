@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ChildProcess, fork } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
-import { HostToWorker, ToolDescriptor, ToolpackManifest, ToolpackSync, WorkerToHost, ToolpackResult } from './types';
+import { HostToWorker, ToolDescriptor, ToolpackCaller, ToolpackManifest, ToolpackSync, WorkerToHost, ToolpackResult } from './types';
 import { truncateToolpackResult } from './result';
 import { clearInstallError, readPackMeta } from './sync-state';
 
@@ -151,7 +151,7 @@ export class ToolpackRegistry {
         await this.launch(id);
     }
 
-    public async call(tool: string, args: Record<string, unknown>): Promise<ToolpackResult> {
+    public async call(tool: string, args: Record<string, unknown>, caller?: ToolpackCaller): Promise<ToolpackResult> {
         const found = this.find(tool);
         if (!found) return { text: `Unknown tool "${tool}".`, isError: true };
         const { entry, name } = found;
@@ -161,7 +161,7 @@ export class ToolpackRegistry {
         const result = await new Promise<ToolpackResult>(resolve => {
             const timer = setTimeout(() => { entry.pending.delete(id); resolve({ text: `Tool "${tool}" timed out after ${Math.round(timeout / 1000)}s.`, isError: true }); }, timeout);
             entry.pending.set(id, { resolve, timer });
-            this.post(entry.child!, { type: 'call', id, tool: name, args });
+            this.post(entry.child!, { type: 'call', id, tool: name, args, caller });
         });
         // The call may have changed settings that Config Sync carries; listeners re-check them.
         if (entry.sync) this.emit();

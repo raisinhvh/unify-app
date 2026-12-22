@@ -182,11 +182,10 @@ async function boot(): Promise<void> {
   store.applyHostMessage({
     type: 'customizeState',
     features: { ...store.viewState.features, smartAuto: scenario.smartAuto },
-    deciderModel: { model: firstModel },
-    smartAutoRanks: [{ model: firstModel }],
+    smartAutoRanks: [{ model: firstModel, upTo: 1 }],
   } as unknown as SidebarHostMessage);
 
-  const [deciderModel, setDeciderModel] = createSignal<string | undefined>(scenario.models[1]?.id);
+  const [demoModel, setDemoModel] = createSignal<string | undefined>(scenario.models[1]?.id);
   const [defaultModel, setDefaultModel] = createSignal<string>('');
 
   const root = document.getElementById('root');
@@ -212,11 +211,11 @@ async function boot(): Promise<void> {
             </div>
             <div class="o5-caption type-caption">Settings row, no Smart Auto, no effort or speed</div>
             <div class="o5-setting-row">
-              <span class="o5-setting-label">Decider model</span>
+              <span class="o5-setting-label">Review model</span>
               <picker.ModelPicker
                 variant="regular"
-                value={deciderModel()}
-                onChange={setDeciderModel}
+                value={demoModel()}
+                onChange={setDemoModel}
                 smartAuto={false}
                 placeholder="Choose a model"
                 placement="bottom-end"

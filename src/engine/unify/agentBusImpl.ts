@@ -157,6 +157,15 @@ export const agentBus: AgentBus = {
     return roster.get(agentId)?.name;
   },
 
+  infoOf(agentId: string): AgentInfo | undefined {
+    const agent = roster.get(agentId);
+    return agent && { ...agent };
+  },
+
+  busy(): string[] {
+    return [...roster.values()].filter(agent => agent.state !== 'idle').map(agent => agent.id);
+  },
+
   listVisible(fromAgentId: string): AgentInfo[] {
     assertMessagingEnabled();
     const from = requireAgent(fromAgentId);

@@ -16,6 +16,8 @@ import type { SidebarSession } from '../../renderer/protocol';
 import { unread, viewState } from '../../renderer/store';
 import { chatTime, projectGroups, relativeAge, shortPath } from '../../renderer/screens/chats/projects';
 import { isOnline } from '../bridge/connection';
+import { opChatId } from '../bridge/offlineCore';
+import { ops } from '../bridge/outbox';
 import { openChat, pendingItems, pendingSummary, setActionChatId, setNewChatOpen, type PendingEntry } from '../nav';
 import { rowPress } from '../ui/press';
 import { ConnectionBanner } from '../ui/ConnectionBanner';
@@ -23,6 +25,9 @@ import { HostHeader } from '../ui/HostHeader';
 
 /** The quiet second line of a chat row. */
 function chatSubtitle(session: SidebarSession): string {
+  if (ops().some(op => (op.message.type === 'newSession' || op.message.type === 'sendPrompt') && opChatId(op) === session.id)) {
+    return 'Waiting for your PC';
+  }
   const run = viewState.runStates[session.id];
   if (run && run.state !== 'idle') return run.label || 'Working';
   if (session.id in unread()) return 'Finished while you were away';
@@ -175,7 +180,7 @@ export function ChatsScreen(): JSX.Element {
     <div class="screen chats-screen">
       <HostHeader
         action={
-          <Button variant="primary" icon="plus" class="new-chat-button" disabled={!isOnline()} onClick={() => setNewChatOpen(true)}>
+          <Button variant="primary" icon="plus" class="new-chat-button" onClick={() => setNewChatOpen(true)}>
             New
           </Button>
         }

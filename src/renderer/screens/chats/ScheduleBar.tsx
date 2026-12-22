@@ -52,12 +52,14 @@ export function formatCountdown(dueAt: number, now: number): string {
   if (remaining < minuteMs) return `in ${Math.ceil(remaining / 1000)}s`;
   if (remaining < hourMs) return `in ${Math.ceil(remaining / minuteMs)}m`;
   if (remaining < dayMs) {
-    const hours = Math.floor(remaining / hourMs);
-    const minutes = Math.round((remaining - hours * hourMs) / minuteMs);
+    const total = Math.round(remaining / minuteMs);
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
     return minutes ? `in ${hours}h ${minutes}m` : `in ${hours}h`;
   }
-  const days = Math.floor(remaining / dayMs);
-  const hours = Math.round((remaining - days * dayMs) / hourMs);
+  const total = Math.round(remaining / hourMs);
+  const days = Math.floor(total / 24);
+  const hours = total % 24;
   return hours ? `in ${days}d ${hours}h` : `in ${days}d`;
 }
 

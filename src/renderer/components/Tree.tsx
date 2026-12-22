@@ -21,6 +21,8 @@ export interface TreeFolderProps {
   trailing?: JSX.Element;
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** Whether the children show, when a closed folder still has some to show. Defaults to `open`. */
+  contentOpen?: boolean;
   children: JSX.Element;
   class?: string;
   /** Extra classes on the folder's own row (not its children). */
@@ -60,7 +62,7 @@ export function TreeFolder(props: TreeFolderProps): JSX.Element {
           <span class="tree-trailing">{props.trailing}</span>
         </Show>
       </button>
-      <Collapse open={props.open} class="tree-children">
+      <Collapse open={props.contentOpen ?? props.open} class="tree-children">
         {props.children}
       </Collapse>
     </div>

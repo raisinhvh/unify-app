@@ -3,7 +3,7 @@
  * screenshotted in every state without Electron.
  *
  *   ?companionMock=off | downloading | starting | online | error
- *   &cloudflareMock=disconnected | connecting | connected | error | publishError   (default disconnected)
+ *   &cloudflareMock=disconnected | connecting | connected | error | publishError | outdated   (default disconnected)
  *
  * The mock also plays the real sequence when toggled: Downloading 0–100%, Starting, Online. Reset pairing drops
  * every device and draws a new code. The QR code is a stand-in pattern, not a scannable code.
@@ -13,10 +13,10 @@ import type { CompanionCloudflareStatus, CompanionPreloadApi, CompanionStatus } 
 
 type MockState = CompanionStatus['state'];
 /** `publishError` is connected with a failed tunnel-URL publish (the warn caption while connected). */
-type CloudflareMockState = CompanionCloudflareStatus['state'] | 'publishError';
+type CloudflareMockState = CompanionCloudflareStatus['state'] | 'publishError' | 'outdated';
 
 const mockStates: MockState[] = ['off', 'downloading', 'starting', 'online', 'error'];
-const cloudflareMockStates: CloudflareMockState[] = ['disconnected', 'connecting', 'connected', 'error', 'publishError'];
+const cloudflareMockStates: CloudflareMockState[] = ['disconnected', 'connecting', 'connected', 'error', 'publishError', 'outdated'];
 
 /** The steps the real connect reports, in order. */
 const cloudflareSteps = ['Checking token', 'Setting up workers.dev', 'Creating storage', 'Deploying relay'];
@@ -53,6 +53,8 @@ function cloudflareFor(state: CloudflareMockState): CompanionCloudflareStatus {
       return connectedCloudflare();
     case 'error':
       return { state: 'error', error: 'Cloudflare rejected the token. Check that it was copied in full and has not expired.' };
+    case 'outdated':
+      return { ...connectedCloudflare(), outdated: true };
     case 'publishError':
       return { ...connectedCloudflare(), error: 'Could not reach the relay to publish the new link. Retrying in a minute.' };
   }

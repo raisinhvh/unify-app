@@ -86,6 +86,11 @@ export const COMPANION_ALLOWED_POSTS = [
   'questionResponse',
   'tuningChange',
   'tuningAction',
+  'todoTick',
+  'todoAdd',
+  'todoRemove',
+  'todoClearDone',
+  'todoReport',
   'unqueue',
   'editMessage',
   'forkChat',
@@ -105,8 +110,77 @@ export const COMPANION_ALLOWED_POSTS = [
 ] as const;
 export type CompanionAllowedPost = (typeof COMPANION_ALLOWED_POSTS)[number];
 
+/**
+ * Outbox: what the phone does while the PC is unreachable. Each op is an ordinary allowed post, kept on the phone
+ * until the PC acks its id.
+ * - Direct: after `welcome` and before `subscribe`, the phone sends every kept op as one `outbox`, oldest first.
+ * - Relay: meanwhile a copy waits in the phone's mailbox (see Mailbox), so the PC can apply it with the phone closed.
+ * - The PC runs ops in order through the same checks as `post`, remembers applied ids across restarts (capped) and
+ *   acks repeats without running them, so an op that arrives both ways runs once. An op it refuses is acked too.
+ * - After an `outboxAck` the phone drops those ops and rewrites or deletes its mailbox.
+ */
+export interface CompanionOutboxOp {
+  /** UUID. */
+  id: string;
+  /** When the user did it (ms). */
+  at: number;
+  message: SidebarWebviewMessage;
+}
+
+/** Posts the phone may keep for later. `newSession` still needs `background: true` and an `id`. */
+export const COMPANION_OFFLINE_POSTS = [
+  'todoTick',
+  'todoAdd',
+  'todoRemove',
+  'todoClearDone',
+  'todoReport',
+  'sendPrompt',
+  'newSession',
+  'renameSession',
+  'deleteSession',
+  'cancelScheduledPrompt',
+] as const satisfies readonly CompanionAllowedPost[];
+
+/**
+ * Mailbox: the relay Worker also keeps one encrypted box per phone, so ops reach the PC once it is back.
+ *
+ *   auth           base64url(SHA-256(utf8(COMPANION_MAILBOX_AUTH_PREFIX + token)))
+ *   id             base64url(SHA-256(utf8(COMPANION_MAILBOX_ID_PREFIX + auth)))
+ *   key            SHA-256(utf8(COMPANION_MAILBOX_KEY_PREFIX + token)), raw 32 bytes, AES-256-GCM
+ *   body           base64url(iv (12 random bytes) + ciphertext + tag (16)) of the JSON CompanionMailboxBox
+ *   Every call sends `Authorization: Bearer <auth>`; the Worker answers 403 unless it hashes to {id}. It never sees
+ *   the token, so it can neither read a box nor act as the phone.
+ *
+ *   PUT    {r}/v1/mail/{id}/{device}   text body -> 204, 413 over COMPANION_MAILBOX_LIMIT characters. 30-day TTL
+ *   DELETE {r}/v1/mail/{id}/{device}   204
+ *   GET    {r}/v1/mail/{id}            200 { boxes: { device: string; body: string }[] }
+ *   GET    {r}/v1/version              200 { version: number }. 404 on a Worker deployed before the mailbox.
+ *   {device} is a UUID the phone keeps. CORS additionally allows DELETE and the authorization header.
+ *
+ * Workers KV on the free plan allows about 1,000 writes and 1,000 lists a day and can be up to 60 s behind. So the
+ * phone writes (debounced) only while the PC is unreachable, and the PC lists only at start, when the tunnel comes
+ * up, after sleep and every 5 minutes. The PC deletes a box only when its body is still the one it applied.
+ */
+export const COMPANION_MAILBOX_AUTH_PREFIX = 'unify-mailbox-auth:';
+export const COMPANION_MAILBOX_ID_PREFIX = 'unify-mailbox:';
+export const COMPANION_MAILBOX_KEY_PREFIX = 'unify-mailbox-key:';
+export const COMPANION_MAILBOX_LIMIT = 10_000_000;
+/** What `/v1/version` answers; raise it whenever the Worker changes. */
+export const COMPANION_RELAY_VERSION = 2;
+
+export interface CompanionMailboxBox {
+  v: 1;
+  ops: CompanionOutboxOp[];
+}
+
 /** Phone -> desktop. */
 export type CompanionClientEnvelope =
+  | { type: 'outbox'; ops: CompanionOutboxOp[] }
+  /**
+   * Chats to keep readable offline (at most 20 ids; the phone asks only for those changed since its copy). Answered
+   * by one `offlineChat` each, prepared one at a time in the background.
+   */
+  | { type: 'offlineChats'; chatIds: string[] }
   | { type: 'hello'; token: string; device: string; protocol: number }
   /** Chat whose full stream the phone wants; null for none (chat list only). The bridge answers with that chat's timeline. */
   | { type: 'subscribe'; chatId: string | null; visible?: boolean }
@@ -146,6 +220,10 @@ export type CompanionServerEnvelope =
   /** Sent after a valid hello. `snapshot` replays the latest global state (see below) in order. */
   | { type: 'welcome'; host: { name: string; version: string }; snapshot: SidebarHostMessage[]; mediaBase: string; vapidPublicKey: string }
   | { type: 'host'; message: SidebarHostMessage }
+  /** These ops are done (or refused); the phone forgets them. */
+  | { type: 'outboxAck'; ids: string[] }
+  /** One chat's messages in order, ending with `chatLoaded`; replaying them shows the chat as it was. */
+  | { type: 'offlineChat'; chatId: string; messages: SidebarHostMessage[] }
   /** Sent just before the bridge closes the socket. */
   | { type: 'denied'; reason: 'bad-token' | 'protocol' | 'timeout' | 'disabled' | 'replaced' }
   | { type: 'pong' }
@@ -171,7 +249,7 @@ export type CompanionServerEnvelope =
  * What the bridge forwards (`host` envelopes):
  * - Always (every chat): sessionState, sessionDeleted, runState, queueState, approvalRequest, approvalResolved,
  *   questionRequest, questionResolved, usageState, agentRoster, approvalState, modelState, scheduledPromptsState,
- *   error.
+ *   todoState, error.
  * - Only for the subscribed chat (matched by sessionId / chatId): timelineState, chatLoaded, userMessage,
  *   assistantDelta, assistantMessage, toolEvent (with sessionId), subagentEvent, mediaMessage, noteMessage,
  *   workflowEvent, jobState, backgroundProcesses, chatDiffState (read-only on the phone), agentMessage.
@@ -218,6 +296,8 @@ export interface CompanionCloudflareStatus {
   accountName?: string;
   /** Relay base URL, once connected (same value as PairPayload.r). */
   relayUrl?: string;
+  /** The deployed Worker is older than COMPANION_RELAY_VERSION: phone changes wait on the phone until it is connected again. */
+  outdated?: boolean;
   /** Last connect error, or the last failed publish of the tunnel URL while connected. Plain sentence for the UI. */
   error?: string;
 }

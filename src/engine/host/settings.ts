@@ -12,7 +12,7 @@ export function feature(this: ExtensionHost, key: SidebarFeatureKey): boolean {
 export function refreshCustomize(this: ExtensionHost): void {
   const features = Object.fromEntries((Object.keys(FEATURE_SETTINGS) as SidebarFeatureKey[]).map(key => [key, this.feature(key)])) as SidebarFeatures;
   this.sidebar.postMessage({ type: 'customizeState', features, nameModel: this.modelSetting('nameModel'), reviewModel: this.modelSetting('reviewModel'), summaryModel: this.modelSetting('summaryModel'),
-    deciderModel: this.modelSetting('deciderModel'), explorerModel: this.modelSetting('explorerModel'), smartAutoRanks: this.smartAutoRanks(),
+    explorerModel: this.modelSetting('explorerModel'), smartAutoRanks: this.smartAutoRanks(), smartAutoModel: this.smartAutoModelInfo(),
     accessibility: normalizeAccessibility(vscode.workspace.getConfiguration('unify').get<unknown>('accessibility')),
     autoCompactTokens: normalizeCompactTokens(vscode.workspace.getConfiguration('unify').get<unknown>('experimental.autoCompactTokens')),
     voiceCommands: this.voiceCommands(), voiceAvailable: process.platform === 'win32',

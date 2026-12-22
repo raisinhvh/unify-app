@@ -108,3 +108,18 @@ test('maps chat answers onto Claude AskUserQuestion input', () => {
   assert.equal(parsed.questions[0].multiSelect, true);
   assert.deepEqual(answersByQuestion(input, ['HTTP, WebSocket', '443']), { ' Which bridge? ': 'HTTP, WebSocket', 'Port?': '443' });
 });
+
+test("tells a tool which agent called it, and nothing for the user's own controls", async () => {
+  const file = join(dir, 'who.ts');
+  await writeFile(file, `
+    export default {
+      name: 'who',
+      description: 'Names the caller',
+      tools: [{ name: 'called', description: 'Caller', run: (_args: unknown, ctx: { caller?: { name: string; busy: string[] } }) => ctx.caller ? ctx.caller.name + ' of ' + ctx.caller.busy.length : 'nobody' }],
+    };`);
+  await registry.add(file);
+  const caller = { id: 'one', name: 'Kernel', chatId: 'one', busy: ['one', 'two'] };
+  assert.equal((await registry.call('who_called', {}, caller)).text, 'Kernel of 2');
+  assert.equal((await registry.call('who_called', {})).text, 'nobody');
+  await registry.remove('who');
+});

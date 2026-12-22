@@ -1,0 +1,93 @@
+/* Voice input: the mic beside Send, the small mic inside other text boxes, and their status text. */
+
+.voice-button,
+.voice-mic {
+  position: relative;
+}
+
+.voice-button.listening,
+.voice-button.listening:hover {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.voice-button-icon {
+  position: relative;
+}
+
+/* Swells with the voice behind the glyph (VoiceUi.tsx writes scale and opacity). */
+.voice-level {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.voice-hint {
+  padding: 0 0 6px;
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+  color: var(--text3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-hint.error {
+  color: var(--text2);
+  white-space: normal;
+}
+
+/* Above popovers (90), so boxes inside them get a mic too; below tooltips (95). */
+.voice-floating {
+  position: fixed;
+  z-index: 92;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+
+.voice-mic {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text3);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 120ms ease-out;
+}
+
+.voice-mic:hover {
+  color: var(--text);
+}
+
+.voice-mic.listening {
+  color: var(--accent);
+}
+
+.voice-note {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+}
+
+.voice-floating.below .voice-note {
+  top: calc(100% + 10px);
+  bottom: auto;
+}

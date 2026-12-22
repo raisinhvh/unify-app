@@ -16,7 +16,7 @@
   state.nameModel ||= {};
   state.reviewModel ||= {};
   state.summaryModel ||= {};
-  state.deciderModel ||= {};
+  state.smartAutoModel = state.smartAutoModel || undefined;
   state.explorerModel ||= {};
   state.smartAutoRanks ||= [];
   state.jobs ||= {};
@@ -123,10 +123,10 @@
     notice.textContent = state.error || '';
   }
 
-  // Matches the host's check: Smart Auto needs the feature on, an available decider and at least one available ranked model.
+  // Smart Auto needs the feature on and at least one available ranged model.
   const smartAutoReady = () => {
     const available = id => state.models.some(item => item.id === id && item.enabled !== false);
-    return !!state.features.smartAuto && available(state.deciderModel.model) && state.smartAutoRanks.some(rank => available(rank.model));
+    return !!state.features.smartAuto && state.smartAutoRanks.some(rank => available(rank.model));
   };
 
   function renderPicker() {
@@ -136,7 +136,7 @@
     const autoSelected = auto && state.selectedModelId === smartAutoId;
     const selected = autoSelected ? undefined : models.find(item => item.id === state.selectedModelId) || models[0];
     el('model-picker-label').textContent = autoSelected ? smartAutoId : selected ? selected.name : 'Choose model';
-    el('model-picker').title = autoSelected ? 'A decider model picks a ranked model for each message' : selected ? (providerNames[selected.provider] || selected.provider) : 'Choose model';
+    el('model-picker').title = autoSelected ? 'Complexity ranges pick a model for each message' : selected ? (providerNames[selected.provider] || selected.provider) : 'Choose model';
     const options = auto ? [{ id: smartAutoId, name: smartAutoId, detail: 'Picks per message' }, ...models] : models;
     for (const model of options) {
       const item = button('', 'Use ' + model.name, () => {
@@ -1695,96 +1695,8 @@
 
   const popEasing = 'cubic-bezier(.34, 1.56, .64, 1)';
 
-  // Voice input: the host runs Windows dictation and streams what it hears. The words of the phrase still being
-  // spoken sit in the prompt as a draft range that each hypothesis replaces; the final result takes its place.
+  // Voice input itself only runs in Unify's own window; this view just edits its keywords.
   const voiceActions = { deleteWord: 'Delete word', deletePhrase: 'Delete phrase', newLine: 'New line', clear: 'Clear message', send: 'Send', stop: 'Stop listening' };
-  let voiceMode = 'off';
-  let voiceDraft = null;
-  let voicePhrase = null;
-
-  function renderVoice() {
-    const voice = el('voice');
-    voice.hidden = !state.voiceAvailable || !state.features.voice;
-    if (voice.hidden && voiceMode !== 'off') stopVoice(true);
-    voice.classList.toggle('listening', voiceMode === 'listening');
-    voice.classList.toggle('starting', voiceMode === 'starting' || voiceMode === 'finishing');
-    voice.setAttribute('aria-pressed', String(voiceMode !== 'off'));
-    const label = voiceMode === 'off' ? 'Start voice input' : 'Stop voice input';
-    const titles = { off: 'Voice input', starting: 'Starting voice input…', listening: 'Listening. Click to stop.', finishing: 'Finishing… Click to stop now.' };
-    voice.title = titles[voiceMode]; voice.setAttribute('aria-label', label);
-  }
-
-  /** While listening, the first stop lets the last phrase finish transcribing; any other stop ends at once. */
-  function stopVoice(hard) {
-    if (voiceMode === 'off') return;
-    if (!hard && voiceMode === 'listening') {
-      voiceMode = 'finishing'; renderVoice(); send({ type: 'voiceStop' });
-      return;
-    }
-    voiceMode = 'off'; clearVoiceDraft(); renderVoice(); send({ type: 'voiceStop' });
-  }
-
-  /** Replaces `start`..`end` of the prompt, spacing it from the text before, and returns the new range. */
-  function voiceInsert(text, start, end) {
-    const prompt = el('prompt');
-    const before = prompt.value.slice(0, start);
-    const spaced = before && !/\s$/.test(before) && !/^[.,!?;:]/.test(text) ? ' ' + text : text;
-    prompt.setRangeText(spaced, start, end, 'end');
-    return { start, end: start + spaced.length, text: spaced };
-  }
-
-  function voiceDraftIntact() {
-    return voiceDraft && el('prompt').value.slice(voiceDraft.start, voiceDraft.end) === voiceDraft.text;
-  }
-
-  function clearVoiceDraft() {
-    if (voiceDraftIntact()) el('prompt').setRangeText('', voiceDraft.start, voiceDraft.end, 'end');
-    voiceDraft = null; el('prompt').classList.remove('voice-draft');
-  }
-
-  function showVoiceHypothesis(text) {
-    const prompt = el('prompt');
-    const intact = voiceDraftIntact();
-    const start = intact ? voiceDraft.start : prompt.selectionEnd, end = intact ? voiceDraft.end : prompt.selectionEnd;
-    voiceDraft = voiceInsert(text, start, end);
-    prompt.classList.add('voice-draft');
-  }
-
-  function runVoiceAction(action) {
-    const prompt = el('prompt'), at = prompt.selectionEnd;
-    if (action === 'deletePhrase' && voicePhrase && prompt.value.slice(voicePhrase.start, voicePhrase.end) === voicePhrase.text) {
-      prompt.setRangeText('', voicePhrase.start, voicePhrase.end, 'end'); voicePhrase = null; return;
-    }
-    if (action === 'deleteWord' || action === 'deletePhrase') {
-      const word = /\S+\s*$/.exec(prompt.value.slice(0, at));
-      if (word) prompt.setRangeText('', word.index, at, 'end');
-    } else if (action === 'newLine') prompt.setRangeText('\n', at, prompt.selectionStart === at ? at : prompt.selectionStart, 'end');
-    else if (action === 'clear') prompt.value = '';
-    else if (action === 'send') el('composer').requestSubmit();
-    else if (action === 'stop') stopVoice();
-    voicePhrase = null;
-  }
-
-  function applyVoiceResult(parts) {
-    const prompt = el('prompt');
-    const intact = voiceDraftIntact();
-    const at = intact ? voiceDraft.start : prompt.selectionEnd;
-    if (intact) prompt.setRangeText('', voiceDraft.start, voiceDraft.end, 'end');
-    voiceDraft = null; prompt.classList.remove('voice-draft');
-    prompt.setSelectionRange(at, at);
-    for (const part of parts) {
-      if (typeof part.text === 'string') voicePhrase = voiceInsert(part.text, prompt.selectionEnd, prompt.selectionEnd);
-      else if (part.action) runVoiceAction(part.action);
-    }
-    prompt.scrollTop = prompt.scrollHeight;
-    updateSlashMenu();
-  }
-
-  el('voice').onclick = () => {
-    if (voiceMode !== 'off') { stopVoice(); return; }
-    voiceMode = 'starting'; voicePhrase = null; renderVoice(); send({ type: 'voiceStart' });
-    const prompt = el('prompt'); prompt.focus(); prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-  };
 
   function attachmentTotalBytes() {
     return attachments.reduce((sum, file) => sum + (file.size || 0), 0);
@@ -1853,10 +1765,10 @@
     { key: 'autoName', icon: 'title', title: 'Name chats automatically', desc: 'A name model turns your first message into a short title. Renaming a chat yourself keeps your name.' },
     { key: 'reviewAgent', icon: 'rate_review', title: 'Separate review agent', desc: 'A separate read-only agent reviews each /job round. When off, the chat agent reviews its own work in the same chat.' },
     { key: 'fileSummaries', icon: 'summarize', title: 'File summaries', desc: 'Outlines come from code for TS/JS, Python, Go, Rust and Lua. The summary model is only used for other languages.' },
-    { key: 'smartAuto', icon: 'auto_awesome', title: 'Smart Auto', desc: 'Adds Smart Auto to the model menu. For each message you send, a decider model picks a model and effort from your ranked list.' },
+    { key: 'smartAuto', icon: 'auto_awesome', title: 'Smart Auto', desc: 'Adds Smart Auto to the model menu. A small model trained on your past chats scores each message\'s complexity, and your ranges pick the model and effort.' },
     { key: 'shareRules', icon: 'share', title: 'Share global rules and skills', desc: 'Before each Claude turn, copies your all-workspace rules and skills into that account. DSH already reads them.' },
     { key: 'editorContext', icon: 'code', title: 'Send editor context', desc: 'Adds your open files, cursor position, selection and diagnostics to each message.' },
-    { key: 'voice', icon: 'mic', title: 'Voice input', desc: 'A microphone button next to Send types what you say, using Windows speech recognition on this PC. Keywords below edit the message while you talk.' },
+    { key: 'voice', icon: 'mic', title: 'Voice input', desc: 'Types what you say, using Whisper on this PC. Keywords below edit the message while you talk.' },
     { key: 'mirror', icon: 'content_copy', title: 'Private workspace copy', desc: 'Each new chat edits its own copy of the workspace. Turn off to let agents edit your real files, so they see your changes and each other\'s. Applies to new chats.' },
     { key: 'updateChecks', icon: 'update', title: 'Offer optional updates', desc: 'Checks for DSH-IDE and DSH updates at startup. Required updates still apply.' },
   ];
@@ -1865,6 +1777,23 @@
     { key: 'powershellSpeedups', icon: 'terminal', title: 'PowerShell speedups', desc: 'Starts agent PowerShells without telemetry or update checks, and tells agents the fast PowerShell patterns. Applies to agents started after the change.' },
   ];
   let customizeKey = '';
+  let smartAutoTraining = false;
+
+  function smartAutoTrainingFields() {
+    const detail = document.createElement('div'); detail.className = 'feature-detail';
+    const status = document.createElement('p'); status.className = 'helper';
+    const trained = state.smartAutoModel;
+    const date = trained && new Date(trained.trainedAt);
+    status.textContent = trained
+      ? 'Complexity model: trained on ' + trained.samples + ' messages, ' + (Number.isNaN(date.getTime()) ? trained.trainedAt : date.toLocaleDateString())
+      : 'Not trained yet; it trains on your first Smart Auto message';
+    const train = button(smartAutoTraining ? 'Training…' : trained ? 'Retrain' : 'Train', 'Train the Smart Auto complexity model', () => {
+      smartAutoTraining = true; customizeKey = ''; renderCustomize(); send({ type: 'trainSmartAuto' });
+    }, 'text-button');
+    train.disabled = smartAutoTraining;
+    detail.append(status, train);
+    return detail;
+  }
 
   function featureModelFields(stateKey, saveType, modelLabel, emptyLabel, helperWithModel, helperWithoutModel) {
     const models = state.models.filter(item => item.enabled !== false);
@@ -1890,7 +1819,7 @@
     detail.appendChild(help);
     const oauth = model && (model.provider === 'claude-cli' || model.provider === 'codex-cli');
     let hint = '';
-    if (oauth && ['nameModel', 'deciderModel', 'summaryModel'].includes(stateKey)) {
+    if (oauth && ['nameModel', 'summaryModel'].includes(stateKey)) {
       hint = 'Uses your subscription. A cheap API model is recommended.';
     } else if (stateKey === 'explorerModel' && model) {
       const selected = state.models.find(item => item.id === state.selectedModelId);
@@ -1907,47 +1836,53 @@
     return detail;
   }
 
-  /** Smart Auto's ranked models, smartest first. Every change is saved at once. */
+  /** Smart Auto's ranges, simplest first. Every change is saved at once. */
   function smartAutoRankFields() {
     const models = state.models.filter(item => item.enabled !== false);
     const ranks = state.smartAutoRanks;
     const detail = document.createElement('div'); detail.className = 'feature-detail smart-ranks';
-    const heading = document.createElement('div'); heading.className = 'smart-ranks-title'; heading.textContent = 'Ranked models (1 = smartest)';
+    const heading = document.createElement('div'); heading.className = 'smart-ranks-title'; heading.textContent = 'Complexity ranges (simplest first)';
     detail.appendChild(heading);
-    const save = next => { state.smartAutoRanks = next; customizeKey = ''; renderCustomize(); renderPicker(); send({ type: 'saveSmartAutoRanks', ranks: next }); };
+    const save = next => {
+      const sorted = [...next].sort((a, b) => a.upTo - b.upTo);
+      state.smartAutoRanks = sorted; customizeKey = ''; renderCustomize(); renderPicker();
+      send({ type: 'saveSmartAutoRanks', ranks: sorted });
+    };
     const replace = (index, rank) => save(ranks.map((item, at) => at === index ? rank : item));
-    const move = (index, by) => { const next = [...ranks]; [next[index], next[index + by]] = [next[index + by], next[index]]; save(next); };
     ranks.forEach((rank, index) => {
       const model = models.find(item => item.id === rank.model);
       const item = document.createElement('div'); item.className = 'smart-rank-item';
       const row = document.createElement('div'); row.className = 'smart-rank';
       const number = document.createElement('span'); number.className = 'smart-rank-number'; number.textContent = String(index + 1);
-      const modelSelect = document.createElement('select'); modelSelect.setAttribute('aria-label', 'Model for rank ' + (index + 1));
+      const modelSelect = document.createElement('select'); modelSelect.setAttribute('aria-label', 'Model for range ' + (index + 1));
       fillSelect(modelSelect, [...(model ? [] : [{ value: rank.model, label: rank.model + ' (missing)' }]), ...models.map(item => ({ value: item.id, label: item.name }))], rank.model);
-      modelSelect.onchange = () => replace(index, { model: modelSelect.value, note: rank.note });
+      modelSelect.onchange = () => replace(index, { model: modelSelect.value, upTo: rank.upTo });
       row.append(number, modelSelect);
       if (model?.effortOptions?.length) {
-        const effortSelect = document.createElement('select'); effortSelect.setAttribute('aria-label', 'Effort for rank ' + (index + 1));
+        const effortSelect = document.createElement('select'); effortSelect.setAttribute('aria-label', 'Effort for range ' + (index + 1));
         fillSelect(effortSelect, [{ value: '', label: 'Default' }, ...model.effortOptions.map(value => ({ value, label: value }))], rank.effort || '');
         effortSelect.onchange = () => replace(index, { ...rank, effort: effortSelect.value || undefined });
         row.appendChild(effortSelect);
       }
-      const up = button('', 'Move up', () => move(index, -1), 'icon-button', 'arrow_upward'); up.disabled = index === 0;
-      const down = button('', 'Move down', () => move(index, 1), 'icon-button', 'arrow_downward'); down.disabled = index === ranks.length - 1;
-      row.append(up, down, button('', 'Remove from ranking', () => save(ranks.filter((_, at) => at !== index)), 'icon-button', 'close'));
-      const note = document.createElement('input'); note.type = 'text'; note.className = 'smart-rank-note'; note.maxLength = 500;
-      note.placeholder = 'When to use it (optional)'; note.value = rank.note || ''; note.setAttribute('aria-label', 'Note for rank ' + (index + 1));
-      // Saved on blur without a rebuild, so focus can move straight to the next field.
-      note.onchange = () => {
-        const next = ranks.map((item, at) => at === index ? { ...item, note: note.value.trim() || undefined } : item);
-        state.smartAutoRanks = next; customizeKey = customizeStateKey(); send({ type: 'saveSmartAutoRanks', ranks: next });
+      row.appendChild(button('', 'Remove range', () => save(ranks.filter((_, at) => at !== index)), 'icon-button', 'close'));
+      const upToLabel = document.createElement('label'); upToLabel.textContent = 'Up to ';
+      const upTo = document.createElement('input'); upTo.type = 'number'; upTo.className = 'smart-rank-note';
+      upTo.min = '0'; upTo.max = '1'; upTo.step = '0.05'; upTo.value = String(rank.upTo);
+      upTo.setAttribute('aria-label', 'Up to for range ' + (index + 1));
+      upTo.onchange = () => {
+        const value = Number(upTo.value);
+        if (!upTo.value || !Number.isFinite(value)) { upTo.value = String(rank.upTo); return; }
+        replace(index, { ...rank, upTo: Math.min(1, Math.max(0, value)) });
       };
-      item.append(row, note);
+      upToLabel.appendChild(upTo); item.append(row, upToLabel);
       detail.appendChild(item);
     });
-    if (models.length && ranks.length < 12) detail.appendChild(button('Add model', 'Add a model to the ranking', () => save([...ranks, { model: models[0].id }]), 'text-button'));
+    if (models.length && ranks.length < 12) detail.appendChild(button('Add model', 'Add a complexity range', () => save([...ranks, { model: models[0].id, upTo: 1 }]), 'text-button'));
+    if (!ranks.length) {
+      const empty = document.createElement('p'); empty.className = 'helper'; empty.textContent = 'Add a model and set the complexity score it covers.'; detail.appendChild(empty);
+    }
     const help = document.createElement('p'); help.className = 'helper';
-    help.textContent = ranks.length ? 'Notes tell the decider when to pick a model. The same model can appear more than once with different efforts.' : 'Add the models Smart Auto may use, smartest first.';
+    help.textContent = 'Each message gets a complexity score from 0 to 1 (0.8 = harder than 80% of your past messages). It uses the first range that covers it; anything above the last range uses the last model.';
     detail.appendChild(help);
     return detail;
   }
@@ -1955,7 +1890,7 @@
   function voiceCommandFields() {
     const detail = document.createElement('div'); detail.className = 'feature-detail';
     if (!state.voiceAvailable) {
-      const help = document.createElement('p'); help.className = 'helper'; help.textContent = 'Voice input needs Windows speech recognition, so it is only available on Windows.';
+      const help = document.createElement('p'); help.className = 'helper'; help.textContent = 'Voice input is only available on Windows.';
       detail.appendChild(help); return detail;
     }
     const title = document.createElement('div'); title.className = 'smart-ranks-title'; title.textContent = 'Keywords';
@@ -1985,7 +1920,7 @@
     return detail;
   }
 
-  const customizeStateKey = () => JSON.stringify([state.voiceCommands, state.features, state.processPriority,state.nameModel, state.reviewModel, state.summaryModel, state.deciderModel, state.explorerModel, state.smartAutoRanks, state.selectedModelId, state.accounts, state.models.map(item => [item.id, item.enabled, item.provider, item.account, item.effortOptions, item.speedOptions])]);
+  const customizeStateKey = () => JSON.stringify([state.voiceCommands, state.features, state.processPriority,state.nameModel, state.reviewModel, state.summaryModel, state.smartAutoModel, smartAutoTraining, state.explorerModel, state.smartAutoRanks, state.selectedModelId, state.accounts, state.models.map(item => [item.id, item.enabled, item.provider, item.account, item.effortOptions, item.speedOptions])]);
 
   function renderCustomize() {
     const root = el('feature-list');
@@ -2004,7 +1939,7 @@
         });
         if (feature.key === 'autoName' && enabled) row.appendChild(featureModelFields('nameModel', 'saveNameModel', 'Name model', 'None (use the first message)', 'Pick a fast, cheap model. It only sees your first message.', 'Without a name model, chats are named after the first message.'));
         if (feature.key === 'reviewAgent' && enabled) row.appendChild(featureModelFields('reviewModel', 'saveReviewModel', 'Review model', 'Choose a model', 'It reads the working copy and checks every criterion.', 'Pick a model, or each /job stops when it reaches review.'));
-        if (feature.key === 'smartAuto' && enabled) row.append(featureModelFields('deciderModel', 'saveDeciderModel', 'Decider model', 'Choose a model', 'Pick a fast, cheap model. It sees your message and the last few exchanges, then picks a model below.', 'Pick a decider model to use Smart Auto.'), smartAutoRankFields());
+        if (feature.key === 'smartAuto' && enabled) row.append(smartAutoTrainingFields(), smartAutoRankFields());
         if (feature.key === 'voice' && enabled) row.appendChild(voiceCommandFields());
         if (feature.key === 'fileSummaries' && enabled) row.appendChild(featureModelFields('summaryModel', 'saveSummaryModel', 'Summary model', 'Choose a model', 'Pick a fast, cheap model. It runs in the background and only sees the files it summarizes.', 'A model is only needed for other languages.'));
         root.appendChild(row);
@@ -2275,7 +2210,7 @@
     for (const name of settingsPages) el(name).classList.toggle('current', page === name);
     el('settings-toggle').setAttribute('aria-pressed', String(settingsPages.includes(page)));
     el('accounts').setAttribute('aria-pressed', String(page === 'accounts'));
-    renderNotice(); renderPicker(); renderApproval(); renderVoice(); renderSessions(); renderFeed(); renderUsageButton();
+    renderNotice(); renderPicker(); renderApproval(); renderSessions(); renderFeed(); renderUsageButton();
     if (page === 'accounts') renderAccounts();
     if (page === 'subagents') renderSubagents();
     if (page === 'instructions') { renderMemory(); renderInstructions(); }
@@ -2570,7 +2505,8 @@
       case 'instructionsState': state.instructions = message.items || []; break;
       case 'customizeState':
         state.features = message.features || state.features; state.nameModel = message.nameModel || {}; state.reviewModel = message.reviewModel || {}; state.summaryModel = message.summaryModel || {};
-        state.deciderModel = message.deciderModel || {}; state.explorerModel = message.explorerModel || {}; state.smartAutoRanks = message.smartAutoRanks || [];
+        state.smartAutoModel = message.smartAutoModel; smartAutoTraining = false;
+        state.explorerModel = message.explorerModel || {}; state.smartAutoRanks = message.smartAutoRanks || [];
         state.accessibility = message.accessibility || state.accessibility;
         if (typeof message.autoCompactTokens === 'number') state.autoCompactTokens = message.autoCompactTokens;
         if (Array.isArray(message.voiceCommands)) state.voiceCommands = message.voiceCommands;
@@ -2579,14 +2515,6 @@
         applyAccessibility(state.accessibility);
         break;
       case 'syncState': state.sync = message.sync || state.sync; break;
-      case 'voiceState':
-        if (message.listening) { if (voiceMode === 'starting') voiceMode = 'listening'; }
-        else { voiceMode = 'off'; clearVoiceDraft(); }
-        if (message.error) state.error = message.error;
-        renderVoice(); renderNotice();
-        return;
-      case 'voiceHypothesis': if (voiceMode !== 'off') showVoiceHypothesis(message.text || ''); return;
-      case 'voiceResult': if (voiceMode !== 'off') applyVoiceResult(message.parts || []); return;
       case 'memoryState': state.memory = message.memory; if (page === 'instructions') renderMemory(); break;
       case 'instructionContent': {
         const form = el('instruction-form');

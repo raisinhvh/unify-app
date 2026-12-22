@@ -22,11 +22,11 @@
       "nameModel": {},
       "reviewModel": { "model": "opus-5.5", "effort": "high" },
       "summaryModel": {},
-      "deciderModel": { "model": "sonnet-5.5" },
       "smartAutoRanks": [
-        { "model": "opus-5.5", "note": "Hard problems, design and debugging." },
-        { "model": "sonnet-5.5", "note": "Everyday edits and questions." }
+        { "model": "sonnet-5.5", "upTo": 0.6 },
+        { "model": "opus-5.5", "effort": "high", "upTo": 1 }
       ],
+      "smartAutoModel": { "samples": 412, "trainedAt": "2026-12-09T10:00:00.000Z", "error": 0.17, "baselineError": 0.19 },
       "accessibility": {},
       "autoCompactTokens": 70000,
       "voiceCommands": [],

@@ -55,6 +55,9 @@ export interface AgentBus {
   unregister(agentId: string): void;
   /** The running agent's name, or undefined once it has stopped. */
   nameOf(agentId: string): string | undefined;
+  infoOf(agentId: string): AgentInfo | undefined;
+  /** Ids of every agent in the middle of a turn, whatever the messaging scope. */
+  busy(): string[];
   /** Agents the given agent may see/message under the current scope. */
   listVisible(fromAgentId: string): AgentInfo[];
   /**

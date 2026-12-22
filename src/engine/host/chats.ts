@@ -63,11 +63,11 @@ export function rid(this: ExtensionHost, record: SessionRecord): string { return
 
 export async function newChat(this: ExtensionHost, project?: SidebarProject, noFolder = false, options?: { id?: string; background?: boolean }): Promise<void> {
   if (!noFolder) this.root();
-  // A Smart Auto chat starts on its smartest model; the decider replaces it when the first message is sent.
+  // A Smart Auto chat starts on its top range's model; the first message's complexity score replaces it.
   const auto = this.selectedModel === SMART_AUTO;
-  const first = auto ? this.smartAutoCandidates()[0] : undefined;
+  const first = auto ? this.smartAutoCandidates().at(-1) : undefined;
   const selected = auto ? first?.entry : this.selectedEntry();
-  if (!selected) throw new Error(auto ? 'Smart Auto has no available ranked models. Set them in Customize.' : 'Turn on a model in Accounts first.');
+  if (!selected) throw new Error(auto ? 'Smart Auto has no available models in its ranges. Set them in Customize.' : 'Turn on a model in Accounts first.');
   const model = auto ? selected : this.effectiveModel(selected);
   const account = isOAuthProvider(model.provider) ? accountForModel(this.oauthAccounts, model) : accountForModel(this.accounts, model);
   if (model.provider !== 'cursor-acp' && !account) throw this.missingAccountError(model);
@@ -287,6 +287,7 @@ export async function clearContext(this: ExtensionHost, chatId?: string): Promis
   chat.pendingCheckpoint = undefined;
   chat.handoffPending = false;
   chat.sent = undefined;
+  record.renameNext = true;
   this.transcripts.set(record.id, []);
   // The feed is wiped too: only the note marking the fresh session remains.
   this.sidebar.postMessage({

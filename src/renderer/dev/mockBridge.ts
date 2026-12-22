@@ -17,7 +17,8 @@
  * fake BrowserState; setBounds only logs) and shows it in a single pane. `?vault=empty|unavailable` changes the
  * in-memory login vault (default: three sample logins, two for the mock page's host). The Interfaces pane gets three
  * sample interfaces per project from mockInterfaces.ts; `?interfaces=empty` shows its empty state, `?interfaces=stale`
- * makes one of them stale.
+ * makes one of them stale. The To-do pane gets a sample board from mockTodo.ts; `?todo=empty` empties it, and any
+ * `?todo=` (or `?pane=todo`) adds a "things for you to check" note to the active chat.
  *
  * `?timed=0` skips the timed messages (the first frame), `?timed=end` sends them all straight away (the end
  * state), so screenshots of either are repeatable.
@@ -33,7 +34,9 @@
  * through `__unifyMock.emit({...})`. Everything else is logged.
  */
 import { setBridge, type UnifyBridge } from '../bridge';
+import { createMockChecks } from './mockChecks';
 import { createMockInterfaces } from './mockInterfaces';
+import { createMockTodo } from './mockTodo';
 import type { WorkflowRun } from '@engine/workflows/types';
 import type { UsageKind, UsageStats, UsageStatsDay, UsageStatsKind, UsageStatsModel } from '@engine/unify/requests/stats';
 import type { BrowserState, UnifyBrowserApi, UnifyVaultApi, VaultEntry } from '@engine/browser/contract';
@@ -835,9 +838,9 @@ export async function installMockBridge(): Promise<void> {
   // `?scheme=dark|light|system` overrides the persisted mode (tools/shot.mjs --scheme).
   const schemeOverride = params.get('scheme');
   if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
-  // `?pane=interfaces` (or files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
+  // `?pane=interfaces` (or todo, files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
   const paneOverride = params.get('pane');
-  if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces'].includes(paneOverride)) {
+  if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces', 'todo'].includes(paneOverride)) {
     state = {
       ...(state as Record<string, unknown>),
       route: 'chats',
@@ -1201,8 +1204,16 @@ export async function installMockBridge(): Promise<void> {
     interfacesMode === 'empty' || interfacesMode === 'stale' ? interfacesMode : undefined,
   );
 
+  const todoMode = params.get('todo');
+  const mockTodo = createMockTodo(emit, todoMode === 'empty' ? 'empty' : undefined);
+  const showTodoNote = paneOverride === 'todo' || params.has('todo');
+
+  const handleChecks = createMockChecks(emit, params.get('checks') === 'empty' ? 'empty' : undefined);
+
   const handle = (message: SidebarWebviewMessage) => {
+    if (handleChecks(message)) return;
     if (handleInterfaces(message)) return;
+    if (mockTodo.handle(message)) return;
     if (handleStatsRequest(message)) return;
     if (handleChatStatsRequest(message)) return;
     if (handleWorkflowRequest(message)) return;
@@ -1213,6 +1224,11 @@ export async function installMockBridge(): Promise<void> {
         if (browserMode) for (const item of mockBrowserMessages(browserMode, Date.now())) emit(item);
         for (const item of fixture.messages || []) {
           if (!browserMode || item.type !== 'sessionState') emit(item);
+        }
+        mockTodo.send();
+        if (showTodoNote && activeSessionId) {
+          const noteChat = activeSessionId;
+          window.setTimeout(() => mockTodo.sendNote(noteChat), 400);
         }
         if (fixtureName === 'chat-progress') emitProgressDemo();
         if (fixtureName === 'chatpane') emitSubagentDemo();

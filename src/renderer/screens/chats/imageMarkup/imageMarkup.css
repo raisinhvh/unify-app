@@ -1,0 +1,220 @@
+/* Drawing on an attached image (ImageMarkup.tsx). Same scrim and layer as the image viewer in media.css. */
+.image-markup {
+  --markup-target: 32px;
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + var(--titlebar-height) + 8px)
+    calc(env(safe-area-inset-right, 0px) + 32px)
+    calc(env(safe-area-inset-bottom, 0px) + 24px)
+    calc(env(safe-area-inset-left, 0px) + 32px);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  /* The window's title bar strip lies underneath; it must not swallow strokes as window drags. */
+  -webkit-app-region: no-drag;
+}
+
+.image-markup-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  opacity: 0;
+}
+
+/* The whole area takes strokes, so a circle around a corner can start outside the image. */
+.image-markup-stage {
+  position: relative;
+  flex: 1;
+  align-self: stretch;
+  min-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.image-markup-frame {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.image-markup-frame img,
+.image-markup-frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* On the dark scrim in every theme, like the viewer's caption. */
+.image-markup-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f2efe9;
+  font-size: calc(13px * var(--text-scale, 1));
+  text-align: center;
+}
+
+/* ---------- Toolbar ---------- */
+
+.image-markup-bar {
+  position: relative;
+  flex: none;
+  max-width: 100%;
+  background: var(--raised);
+  border: var(--line-box);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+}
+
+.image-markup-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 20px;
+  padding: 6px;
+}
+
+.image-markup-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.image-markup-tool.icon-button {
+  width: var(--markup-target);
+  height: var(--markup-target);
+}
+
+.image-markup-swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+  border-radius: var(--radius-small);
+}
+
+.icon-button.active .image-markup-swatch {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.image-markup-finish {
+  gap: 6px;
+}
+
+.image-markup-finish .button {
+  justify-content: center;
+  height: var(--markup-target);
+  padding: 0 12px;
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+/* "Discard drawing?" lies over the tools, so the bar keeps its size. */
+.image-markup-ask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  align-content: center;
+  gap: 8px 20px;
+  padding: 6px;
+  background: var(--raised);
+  border-radius: inherit;
+}
+
+.image-markup-error {
+  padding: 8px 12px 2px;
+  color: var(--del);
+  font-size: calc(12px * var(--text-scale, 1));
+  text-align: center;
+}
+
+/* ---------- Fingers and small windows ---------- */
+
+@media (pointer: coarse) {
+  .image-markup {
+    --markup-target: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .image-markup {
+    --markup-target: 44px;
+    gap: 12px;
+    padding:
+      calc(env(safe-area-inset-top, 0px) + 12px)
+      calc(env(safe-area-inset-right, 0px) + 8px)
+      calc(env(safe-area-inset-bottom, 0px) + 8px)
+      calc(env(safe-area-inset-left, 0px) + 8px);
+  }
+
+  .image-markup-bar {
+    align-self: stretch;
+  }
+
+  /* Tools and sizes, then colours and history, then Cancel and Done. */
+  .image-markup-controls {
+    justify-content: space-between;
+    gap: 4px 0;
+  }
+
+  .image-markup-sizes {
+    order: 1;
+  }
+
+  .image-markup-colors {
+    order: 2;
+  }
+
+  .image-markup-history {
+    order: 3;
+  }
+
+  .image-markup-controls .image-markup-finish {
+    order: 4;
+    flex-basis: 100%;
+    margin-top: 4px;
+  }
+
+  /* The question fills the space above; its buttons sit where Cancel and Done were. */
+  .image-markup-ask {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .image-markup-ask > span {
+    display: grid;
+    flex: 1;
+    place-items: center;
+  }
+
+  .image-markup-finish .button {
+    flex: 1;
+  }
+
+  .image-markup-group {
+    gap: 0;
+  }
+
+  .image-markup-finish {
+    gap: 8px;
+  }
+}

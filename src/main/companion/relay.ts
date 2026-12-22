@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { lookup, Resolver } from 'node:dns';
 import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
-import { COMPANION_RELAY_KEY_PREFIX, COMPANION_RELAY_SCRIPT } from './protocol';
+import { COMPANION_RELAY_KEY_PREFIX, COMPANION_RELAY_SCRIPT, COMPANION_RELAY_VERSION } from './protocol';
 import { RELAY_WORKER_SOURCE } from './relayWorker';
 
 export function relayKey(token: string): string {
@@ -91,24 +91,61 @@ const relayLookup: LookupFunction = (hostname, options, callback) => {
   });
 };
 
-function relayRequest(url: string, method: string, body?: string): Promise<number> {
+export interface RelayRequestOptions {
+  body?: string;
+  headers?: Record<string, string>;
+  /** Longest answer accepted, in bytes. */
+  maxBytes?: number;
+  /** Total time allowed, in ms; 10 s without any traffic also ends it. */
+  deadline?: number;
+}
+export type RelayRequest = (url: string, method: string, options?: RelayRequestOptions) => Promise<{ status: number; body: string }>;
+
+export const relayRequest: RelayRequest = (url, method, { body, headers = {}, maxBytes = 64 * 1024, deadline = 20000 } = {}) => {
   return new Promise((resolve, reject) => {
     const request = httpsRequest(url, {
       method,
       lookup: relayLookup,
       timeout: 10000,
-      headers: body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {},
+      headers: body ? { ...headers, 'Content-Length': Buffer.byteLength(body) } : headers,
     }, response => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > maxBytes) request.destroy(new Error('The relay answer is too large.'));
+        else chunks.push(chunk);
+      });
+      response.on('error', reject);
+      response.on('end', () => {
+        clearTimeout(timer);
+        resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
+      });
     });
+    const timer = setTimeout(() => request.destroy(new Error('Timed out reaching the relay.')), deadline);
     request.on('timeout', () => request.destroy(new Error('Timed out reaching the relay.')));
-    request.on('error', reject);
+    request.on('error', error => {
+      clearTimeout(timer);
+      reject(error);
+    });
     request.end(body);
   });
-}
+};
 
 export async function publishRelay(relayUrl: string, token: string, wsUrl: string): Promise<void> {
-  const status = await relayRequest(`${relayUrl}/v1/hosts/${relayKey(token)}`, 'PUT', JSON.stringify({ url: wsUrl, token }));
+  const { status } = await relayRequest(`${relayUrl}/v1/hosts/${relayKey(token)}`, 'PUT', { body: JSON.stringify({ url: wsUrl, token }), headers: { 'Content-Type': 'application/json' } });
   if (status < 200 || status >= 300) throw new Error(`Relay rejected the tunnel URL (HTTP ${status}).`);
+}
+
+/** Whether the deployed Worker predates this app's; undefined when that cannot be told right now. */
+export async function relayOutdated(relayUrl: string, request: RelayRequest = relayRequest): Promise<boolean | undefined> {
+  try {
+    const { status, body } = await request(`${relayUrl}/v1/version`, 'GET');
+    if (status === 404) return true;
+    if (status !== 200) return undefined;
+    const version = (JSON.parse(body) as { version?: unknown }).version;
+    return typeof version === 'number' ? version < COMPANION_RELAY_VERSION : undefined;
+  } catch {
+    return undefined;
+  }
 }

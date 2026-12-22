@@ -42,6 +42,15 @@ function saveUnread(next: Record<string, number>): void {
   writePersisted('unread', next);
 }
 
+const sameRunMarker = 'unify.sameRun';
+
+/** Desktop startup: finished chats do not outlive the app. sessionStorage survives a reload, not a closed window. */
+export function clearUnreadFromLastRun(): void {
+  if (sessionStorage.getItem(sameRunMarker)) return;
+  sessionStorage.setItem(sameRunMarker, '1');
+  saveUnread({});
+}
+
 export function markRead(sessionId: string): void {
   const current = unread();
   if (!(sessionId in current)) return;
@@ -319,9 +328,9 @@ export function applyHostMessage(message: SidebarHostMessage): void {
           state.nameModel = message.nameModel || {};
           state.reviewModel = message.reviewModel || {};
           state.summaryModel = message.summaryModel || {};
-          state.deciderModel = message.deciderModel || {};
           state.explorerModel = message.explorerModel || {};
           state.smartAutoRanks = message.smartAutoRanks || [];
+          state.smartAutoModel = message.smartAutoModel;
           state.accessibility = message.accessibility || state.accessibility;
           if (typeof message.autoCompactTokens === 'number') state.autoCompactTokens = message.autoCompactTokens;
           if (Array.isArray(message.voiceCommands)) state.voiceCommands = message.voiceCommands;

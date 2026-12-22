@@ -17,6 +17,11 @@ import type { Chat } from './types';
 import { WAIT_WORKFLOWS } from '../workflows/types';
 import { TUNING_TOOLS } from '../unify/tuning';
 import { INTERFACE_TOOLS } from '../unify/interfaces';
+import { TODO_TOOLS } from '../unify/todo';
+import { CHECK_TOOLS } from '../checks/tool';
+import { agentIdForOwner } from '../delegate/messaging';
+import { agentBus } from '../unify/agentBusImpl';
+import type { ToolpackCaller } from '../toolpacks/types';
 
 /**
  * Tools every agent's bridge offers, subagents included: file summaries, media, image generation when a ChatGPT (Codex) account
@@ -25,6 +30,9 @@ import { INTERFACE_TOOLS } from '../unify/interfaces';
 export function bridgeTools(this: ExtensionHost, owner?: string): DelegateToolInfo[] {
   const tools: DelegateToolInfo[] = this.summariesOn() ? [SUMMARY_TOOL, SEND_MEDIA_TOOL, BROWSER_TOOL_INFO] : [SEND_MEDIA_TOOL, BROWSER_TOOL_INFO];
   tools.push(...TUNING_TOOLS as unknown as DelegateToolInfo[], ...INTERFACE_TOOLS as unknown as DelegateToolInfo[]);
+  // Only a chat's own agent writes on the To-do board; subagents report to it.
+  if (owner && [...this.chats.values()].some(chat => chat.ownerId === owner && !chat.record.noFolder)) tools.push(...TODO_TOOLS as unknown as DelegateToolInfo[]);
+  if (!(owner && this.chatForOwner(owner)?.record.noFolder)) tools.push(...CHECK_TOOLS as unknown as DelegateToolInfo[]);
   tools.push({ name: 'run_workflow', description: 'Run an existing workflow folder. Provide path and optional inputs; background returns a run id immediately and delivers the finished result later.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Absolute workflow folder or path relative to the project.' }, inputs: { type: 'object', description: 'Workflow input values.' }, background: { type: 'boolean', description: 'Return immediately while the workflow runs.' } }, required: ['path'] } });
   tools.push({ name: 'cancel_workflow', description: 'Cancel a running workflow by runId, killing its process tree.', inputSchema: { type: 'object', properties: { runId: { type: 'string', description: 'ID returned by run_workflow.' } }, required: ['runId'] } });
   tools.push({ name: WAIT_WORKFLOWS, description: 'Wait for background workflow runs and return their results. A run that already finished returns at once.', inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Run ids from run_workflow. Default: every unfinished background run you started.' }, any: { type: 'boolean', description: 'Return when the first finishes.' }, timeout_seconds: { type: 'integer', minimum: 0, maximum: 3000, description: 'Default 1800; 0 only checks status.' } } } });
@@ -70,20 +78,27 @@ export function loadToolpacks(this: ExtensionHost, chat: Chat, args: Record<stri
   return { text: `${missing.length ? `Not available: ${missing.join(', ')}.\n\n` : ''}Loaded ${found.join(', ')} for this chat. ${skipListChanged ? `Call these tools through ${RUN_TOOLPACK_TOOL}. ` : ''}Tools:\n\n${tools}`, skipListChanged };
 }
 
-export function runPackTool(this: ExtensionHost, chat: Chat, args: Record<string, unknown>): Promise<DelegateResult> | DelegateResult {
+/** Who is calling, so a pack can reserve things for one agent. Undefined for calls the user's own controls make. */
+function packCaller(owner: string | undefined): ToolpackCaller | undefined {
+  const id = owner && agentIdForOwner(owner);
+  const agent = id ? agentBus.infoOf(id) : undefined;
+  return agent && { id: agent.id, name: agent.name, chatId: agent.chatId, busy: agentBus.busy() };
+}
+
+export function runPackTool(this: ExtensionHost, chat: Chat, args: Record<string, unknown>, owner?: string): Promise<DelegateResult> | DelegateResult {
   const tool = typeof args.tool === 'string' ? args.tool.trim() : '';
   const pack = this.toolpacks.packOf(tool);
   if (!pack) return { text: `Unknown toolpack tool "${tool}". Call ${LOAD_TOOLPACK} first to see tool names.`, isError: true };
   if (!chat.record.toolpacks?.includes(pack)) return { text: `Toolpack "${pack}" is not loaded. Call ${LOAD_TOOLPACK} with it first.`, isError: true };
   const toolArgs = args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments) ? args.arguments as Record<string, unknown> : {};
-  return this.toolpacks.call(tool, toolArgs);
+  return this.toolpacks.call(tool, toolArgs, packCaller(owner));
 }
 
 /** Handles the toolpack tools shared by main agents and subagents, or returns undefined for other tools. */
-export function packCall(this: ExtensionHost, chat: Chat, tool: string, args: Record<string, unknown>, stable = false): Promise<DelegateResult> | DelegateResult | undefined {
+export function packCall(this: ExtensionHost, chat: Chat, tool: string, args: Record<string, unknown>, stable = false, owner?: string): Promise<DelegateResult> | DelegateResult | undefined {
   if (tool === LOAD_TOOLPACK) return this.loadToolpacks(chat, args, stable);
-  if (tool === RUN_TOOLPACK_TOOL) return this.runPackTool(chat, args);
-  if (this.toolpacks.owns(tool)) return this.toolpacks.call(tool, args);
+  if (tool === RUN_TOOLPACK_TOOL) return this.runPackTool(chat, args, owner);
+  if (this.toolpacks.owns(tool)) return this.toolpacks.call(tool, args, packCaller(owner));
   return undefined;
 }
 

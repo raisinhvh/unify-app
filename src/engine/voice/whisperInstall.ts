@@ -7,6 +7,8 @@ import { run } from '../runtime/dependencies';
 /** Paths to a ready whisper.cpp install. */
 export interface WhisperEngine {
   cli: string;
+  /** The same model behind a small local HTTP server, which stays loaded between phrases. */
+  server: string;
   model: string;
 }
 
@@ -38,14 +40,15 @@ function paths(root: string): WhisperEngine & { build: string } {
   return {
     build,
     cli: join(build, 'Release', 'whisper-cli.exe'),
+    server: join(build, 'Release', 'whisper-server.exe'),
     model: join(root, MODEL_NAME),
   };
 }
 
 /** The installed engine under `root`, or undefined when it still needs downloading. */
 export function installedWhisper(root: string): WhisperEngine | undefined {
-  const { cli, model } = paths(root);
-  return existsSync(cli) && existsSync(model) ? { cli, model } : undefined;
+  const { cli, server, model } = paths(root);
+  return existsSync(server) && existsSync(model) ? { cli, server, model } : undefined;
 }
 
 /** Downloads one pinned file, checking its hash; `onBytes` gets each chunk's length. */
@@ -88,12 +91,12 @@ export async function installWhisper(root: string, onProgress: (fraction: number
   const target = paths(root);
   await mkdir(root, { recursive: true });
   let done = 0;
-  const needed = (existsSync(target.cli) ? 0 : BUILD.size) + (existsSync(target.model) ? 0 : MODEL.size);
+  const needed = (existsSync(target.server) ? 0 : BUILD.size) + (existsSync(target.model) ? 0 : MODEL.size);
   const progress = (count: number) => {
     done += count;
     onProgress(needed ? Math.min(1, done / needed) : 1);
   };
-  if (!existsSync(target.cli)) {
+  if (!existsSync(target.server)) {
     const zip = join(root, 'whisper-bin-x64.zip');
     const staging = `${target.build}.staging`;
     try {
@@ -106,7 +109,7 @@ export async function installWhisper(root: string, onProgress: (fraction: number
         { ...process.env, UNIFY_WHISPER_ZIP: zip, UNIFY_WHISPER_DEST: staging },
       );
       if (expand.code !== 0) throw new Error(`Could not unpack whisper.cpp: ${expand.stderr.slice(-1000)}`);
-      if (!existsSync(join(staging, 'Release', 'whisper-cli.exe'))) throw new Error('The whisper.cpp download did not contain whisper-cli.exe.');
+      if (!existsSync(join(staging, 'Release', 'whisper-server.exe'))) throw new Error('The whisper.cpp download did not contain whisper-server.exe.');
       await rm(target.build, { recursive: true, force: true });
       await rename(staging, target.build);
     } finally {
@@ -115,5 +118,5 @@ export async function installWhisper(root: string, onProgress: (fraction: number
     }
   }
   if (!existsSync(target.model)) await fetchPinned(MODEL, target.model, progress);
-  return { cli: target.cli, model: target.model };
+  return { cli: target.cli, server: target.server, model: target.model };
 }

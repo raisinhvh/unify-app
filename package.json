@@ -2,7 +2,7 @@
   "name": "unify",
   "displayName": "Unify",
   "description": "A native desktop app for AI agents.",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -16,7 +16,7 @@
     "dev": "node scripts/dev.mjs",
     "start": "electron .",
     "build:renderer": "vite build src/renderer",
-    "build:test": "esbuild src/engine/review/hunks.ts src/engine/review/guards.ts src/engine/review/renames.ts src/engine/sidebar/view.ts src/engine/sidebar/deltaCoalescer.ts src/engine/host/jsonPreview.ts src/engine/sidebar/questions.ts src/engine/update/version.ts src/engine/update/plan.ts src/engine/toolpacks/registry.ts src/engine/runtime/models.ts src/engine/runtime/naming.ts src/engine/runtime/limits.ts src/engine/instructions/store.ts src/engine/instructions/share.ts src/engine/sync/configSync.ts src/engine/sync/gitRepo.ts src/engine/runtime/git.ts src/engine/slash/registry.ts src/engine/schedule/limitReset.ts src/engine/goal/parse.ts src/engine/goal/prompts.ts src/engine/goal/runner.ts src/engine/summaries/store.ts src/engine/toolpacks/access.ts src/engine/runtime/handoff.ts src/engine/runtime/transcriptParts.ts src/engine/runtime/batch.ts src/engine/runtime/memory.ts src/engine/runtime/chatStorage.ts src/engine/runtime/explorer.ts src/engine/runtime/promptPrefix.ts src/engine/runtime/delegation.ts src/engine/runtime/checkpoint.ts src/engine/runtime/midTurnCompact.ts src/engine/runtime/imageTrim.ts src/engine/runtime/keepAlive.ts src/engine/runtime/editorContext.ts src/engine/runtime/smartAuto.ts src/engine/runtime/imageGen.ts src/engine/browser/tool.ts src/engine/runtime/piAi.ts src/engine/runtime/selfHosted.ts src/engine/runtime/rustTools.ts src/engine/runtime/toolDisplay.ts src/engine/runtime/rangeEdit.ts src/engine/runtime/changeSnapshot.ts src/engine/runtime/reckless.ts src/engine/runtime/contextGuards.ts src/engine/runtime/contextHookLogic.ts src/engine/unify/media/store.ts src/engine/unify/knowledgeAudience.ts src/engine/unify/tuning.ts src/engine/unify/interfaces.ts src/engine/unify/valueFiles.ts src/engine/unify/interfaceSource.ts src/engine/instructions/audiences.ts src/engine/unify/toolProgress.ts src/engine/unify/backgroundProcesses.ts src/engine/unify/cursorModels.ts src/engine/local/types.ts src/engine/local/args.ts src/engine/local/engines.ts src/engine/local/presets.ts src/engine/local/store.ts src/engine/local/process.ts src/engine/local/install.ts src/engine/local/manager.ts --bundle --platform=node --format=esm --target=node20 --outdir=dist --out-extension:.js=.mjs --loader:.sh=text && esbuild src/engine/toolpacks/worker.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/toolpack-worker.js",
+    "build:test": "esbuild src/engine/review/hunks.ts src/engine/review/guards.ts src/engine/review/renames.ts src/engine/sidebar/view.ts src/engine/sidebar/deltaCoalescer.ts src/engine/host/jsonPreview.ts src/engine/sidebar/questions.ts src/engine/update/version.ts src/engine/update/plan.ts src/engine/toolpacks/registry.ts src/engine/runtime/models.ts src/engine/runtime/naming.ts src/engine/runtime/limits.ts src/engine/instructions/store.ts src/engine/instructions/share.ts src/engine/sync/configSync.ts src/engine/sync/gitRepo.ts src/engine/runtime/git.ts src/engine/slash/registry.ts src/engine/schedule/limitReset.ts src/engine/goal/parse.ts src/engine/goal/prompts.ts src/engine/goal/runner.ts src/engine/summaries/store.ts src/engine/toolpacks/access.ts src/engine/runtime/handoff.ts src/engine/runtime/transcriptParts.ts src/engine/runtime/batch.ts src/engine/runtime/memory.ts src/engine/runtime/chatStorage.ts src/engine/runtime/explorer.ts src/engine/runtime/promptPrefix.ts src/engine/runtime/delegation.ts src/engine/runtime/checkpoint.ts src/engine/runtime/midTurnCompact.ts src/engine/runtime/imageTrim.ts src/engine/runtime/keepAlive.ts src/engine/runtime/editorContext.ts src/engine/runtime/smartAuto.ts src/engine/runtime/imageGen.ts src/engine/browser/tool.ts src/engine/runtime/piAi.ts src/engine/runtime/selfHosted.ts src/engine/runtime/rustTools.ts src/engine/runtime/toolDisplay.ts src/engine/runtime/rangeEdit.ts src/engine/runtime/changeSnapshot.ts src/engine/runtime/reckless.ts src/engine/runtime/contextGuards.ts src/engine/runtime/contextHookLogic.ts src/engine/unify/media/store.ts src/engine/unify/knowledgeAudience.ts src/engine/unify/tuning.ts src/engine/unify/todo.ts src/engine/unify/interfaces.ts src/engine/unify/valueFiles.ts src/engine/unify/interfaceSource.ts src/engine/instructions/audiences.ts src/engine/unify/toolProgress.ts src/engine/unify/backgroundProcesses.ts src/engine/unify/cursorModels.ts src/engine/local/types.ts src/engine/local/args.ts src/engine/local/engines.ts src/engine/local/presets.ts src/engine/local/store.ts src/engine/local/process.ts src/engine/local/install.ts src/engine/local/manager.ts src/engine/voice/segmenter.ts src/engine/voice/dictation.ts src/engine/checks/store.ts src/engine/checks/match.ts src/engine/checks/run.ts src/engine/checks/policy.ts --bundle --platform=node --format=esm --target=node20 --outdir=dist --out-extension:.js=.mjs --loader:.sh=text && esbuild src/engine/toolpacks/worker.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/toolpack-worker.js",
     "test": "npm run build:test && node --test --test-timeout=120000 --test-force-exit \"test/*.test.mjs\"",
     "test:serial": "npm run build:test && node --test-timeout=120000 --test-force-exit test/run.mjs",
     "dist": "npm run build && npm run build:renderer && electron-builder --win --publish never",
@@ -285,7 +285,7 @@
           "type": "boolean",
           "default": false,
           "scope": "application",
-          "description": "Offer Smart Auto in the model menu. For each message you send, the model in unify.deciderModel picks a model and effort from unify.smartAutoRanks."
+          "description": "Offer Smart Auto in the model menu. For each message you send, a small model trained on your past chats scores its complexity (0-1) and the matching range in unify.smartAutoRanks picks the model and effort."
         },
         "unify.features.shareRules": {
           "type": "boolean",
@@ -303,12 +303,12 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "Show a microphone button next to Send that types what you say, using local Whisper speech recognition. The first use downloads Whisper and an English model (about 157 MB, once); after that it runs offline. Windows only."
+          "description": "Show a microphone in text boxes that types what you say as you speak, using local Whisper speech recognition. The first use downloads Whisper and an English model (about 157 MB, once); after that it runs offline. Windows only."
         },
         "unify.voice.commands": {
           "type": "array",
           "scope": "application",
-          "description": "Spoken keywords that edit the message during voice input instead of being typed.",
+          "description": "Spoken keywords that edit the text during voice input instead of being typed.",
           "default": [
             {
               "phrase": "delete word",
@@ -513,31 +513,11 @@
             }
           }
         },
-        "unify.deciderModel": {
-          "type": "object",
-          "default": {},
-          "scope": "application",
-          "description": "Model that picks Smart Auto's model for each message (used when unify.features.smartAuto is on). Example: { \"model\": \"DeepSeek V4 Flash\", \"effort\": \"low\" }.",
-          "properties": {
-            "model": {
-              "type": "string",
-              "description": "Name of an entry from unify.models (or a Cursor model)."
-            },
-            "effort": {
-              "type": "string",
-              "description": "Reasoning effort from the model's effort options."
-            },
-            "speed": {
-              "type": "string",
-              "description": "Speed label from the model's speed options."
-            }
-          }
-        },
         "unify.smartAutoRanks": {
           "type": "array",
           "default": [],
           "scope": "application",
-          "description": "Models Smart Auto chooses from, smartest first. Example: [{ \"model\": \"Claude Opus\", \"effort\": \"high\" }, { \"model\": \"Claude Opus\", \"effort\": \"low\" }, { \"model\": \"DeepSeek V4 Flash\" }].",
+          "description": "Smart Auto's complexity ranges, simplest first. A message uses the first range whose upTo covers its complexity score (0-1, where 0.8 means harder than 80% of your past messages); anything above the last range uses the last one. Example: [{ \"model\": \"DeepSeek V4 Flash\", \"upTo\": 0.4 }, { \"model\": \"Claude Opus\", \"effort\": \"low\", \"upTo\": 0.75 }, { \"model\": \"Claude Opus\", \"effort\": \"high\", \"upTo\": 1 }].",
           "maxItems": 12,
           "items": {
             "type": "object",
@@ -553,10 +533,11 @@
                 "type": "string",
                 "description": "Reasoning effort from the model's effort options. Leave out for the model's default."
               },
-              "note": {
-                "type": "string",
-                "maxLength": 500,
-                "description": "Optional guidance for the decider on when to use this entry, such as \"UI work and CSS\"."
+              "upTo": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Highest complexity score (0-1) this range handles."
               }
             }
           }

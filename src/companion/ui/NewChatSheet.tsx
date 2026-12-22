@@ -7,7 +7,7 @@ import { createEffect, createSignal, For, type JSX } from 'solid-js';
 import { Button, Icon } from '../../renderer/components';
 import type { SidebarProject } from '../../renderer/protocol';
 import { knownProjects, shortPath } from '../../renderer/screens/chats/projects';
-import { createChat, isOnline, sendPost } from '../bridge/connection';
+import { createChat, sendPost } from '../bridge/connection';
 import { newChatOpen, openChat, setNewChatOpen } from '../nav';
 import { Sheet } from './Sheet';
 
@@ -65,7 +65,7 @@ export function NewChatSheet(): JSX.Element {
         value={prompt()}
         onInput={event => setPrompt(event.currentTarget.value)}
       />
-      <Button variant="primary" icon="arrowUp" class="wide-button" disabled={!isOnline()} onClick={start}>
+      <Button variant="primary" icon="arrowUp" class="wide-button" onClick={start}>
         Start chat
       </Button>
     </Sheet>

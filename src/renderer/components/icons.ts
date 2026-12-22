@@ -107,6 +107,12 @@ export const icons = {
     path('M10 4.66667C10 5.40305 9.40305 6 8.66667 6C7.93029 6 7.33333 5.40305 7.33333 4.66667C7.33333 3.93029 7.93029 3.33333 8.66667 3.33333C9.40305 3.33333 10 3.93029 10 4.66667Z') +
     path('M2 11.3333H4M6.66667 11.3333H14') +
     path('M6.66667 11.3333C6.66667 12.0697 6.06971 12.6667 5.33333 12.6667C4.59695 12.6667 4 12.0697 4 11.3333C4 10.597 4.59695 10 5.33333 10C6.06971 10 6.66667 10.597 6.66667 11.3333Z'),
+  /** Not in Figma yet: two ticked lines (the To-do pane), drawn in the same stroke style. */
+  checklist:
+    path('M2 4.66667L3.33333 6L6 3.33333') +
+    path('M2 11.3333L3.33333 12.6667L6 10') +
+    path('M8.66667 4.66667H14') +
+    path('M8.66667 11.3333H14'),
   /** Not in Figma yet: stop square for cancelling a run. */
   stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1" fill="currentColor"/>',
   /** Not in Figma yet: reply-quote (a quote bar beside two text lines), drawn in the same stroke style. */

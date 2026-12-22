@@ -28,6 +28,8 @@ import { memoryInstructions } from '../runtime/memory';
 import { diffSnapshots, snapshotFiles } from '../runtime/changeSnapshot';
 import { chatStorageInstructions } from '../runtime/chatStorage';
 import { interfaceInstructions } from './interfaces';
+import { UPDATE_TODO } from '../unify/todo';
+import { CHECKS_TOOL } from '../checks/types';
 import { isBatchTool } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
 import { SidebarExplorerRange, SidebarMedia, SidebarSubagentTool } from '../sidebar/view';
@@ -102,10 +104,11 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
     if (tool === 'add_tuning_panel') return this.addTuningPanel(child.parent, args, child);
     if (tool === 'read_tuning_panel') return this.readTuningPanel(child.parent, args);
     if (tool === 'read_interfaces') return this.readInterfaces(child.parent, args);
+    if (tool === CHECKS_TOOL) return this.checksTool(child.parent, { owner: child.owner, label: child.label, readOnly: child.readOnly }, args);
     if (tool === BROWSER_TOOL) return this.runBrowser(child.parent, args, child);
     if (tool === GENERATE_IMAGE) return this.generateImage(child.parent, args, child);
     if (tool === 'edit_range') return this.editRange(child.parent, owner, args);
-    return this.packCall(child.parent, tool, args) ?? { text: `Subagents may only use browser, toolpack, file summary, media and image tools, not "${tool}".`, isError: true };
+    return this.packCall(child.parent, tool, args, false, owner) ?? { text: `Subagents may only use browser, toolpack, file summary, media and image tools, not "${tool}".`, isError: true };
   }
   const chat = [...this.chats.values()].find(item => item.ownerId === owner);
   if (!chat) return { text: 'This chat is no longer active.', isError: true };
@@ -150,11 +153,13 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
   if (tool === 'add_tuning_panel') return this.addTuningPanel(chat, args);
   if (tool === 'read_tuning_panel') return this.readTuningPanel(chat, args);
   if (tool === 'read_interfaces') return this.readInterfaces(chat, args);
+  if (tool === UPDATE_TODO) return this.updateTodo(chat, args);
+  if (tool === CHECKS_TOOL) return this.checksTool(chat, { owner: chat.ownerId, label: 'Main', readOnly: false }, args);
   if (tool === SUMMARY_TOOL.name) return this.readSummaries(chat, args);
   if (tool === SEND_MEDIA) return this.sendMedia(chat, args);
   if (tool === BROWSER_TOOL) return this.runBrowser(chat, args);
   if (tool === GENERATE_IMAGE) return this.generateImage(chat, args);
-  return this.packCall(chat, tool, args, true) ?? { text: `Unknown tool "${tool}".`, isError: true };
+  return this.packCall(chat, tool, args, true, chat.ownerId) ?? { text: `Unknown tool "${tool}".`, isError: true };
 }
 
 /**

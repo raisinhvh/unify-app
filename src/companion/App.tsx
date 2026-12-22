@@ -15,9 +15,12 @@ import { Icon, TooltipHost, type IconName } from '../renderer/components';
 import { ImageContextMenuHost } from '../renderer/components/media';
 import { ShutdownOverlay } from '../renderer/components/ShutdownOverlay';
 import { setAppReducedMotion } from '../renderer/motion';
+import { setHeldTodoChanges } from '../renderer/screens/todo/state';
 import { connectStore, setChatVisibilityCheck, viewState } from '../renderer/store';
 import { installTheme } from '../renderer/theme';
-import { connect, notice, reconnectNow, reportVisibility, status } from './bridge/connection';
+import { connect, isOnline, notice, reconnectNow, reportVisibility, status } from './bridge/connection';
+import { todoChangeOf } from './bridge/offlineCore';
+import { ops, recent } from './bridge/outbox';
 import { closeChat, openChat, openChatId, pendingItems, setTab, tab, type Tab } from './nav';
 import { consumeChatFragment, storedPair } from './pairing';
 import { ChatScreen } from './screens/ChatScreen';
@@ -115,6 +118,8 @@ function Shell(): JSX.Element {
 function Companion(): JSX.Element {
   const paired = () => status() !== 'unpaired' && status() !== 'denied';
   createEffect(() => setAppReducedMotion(!!viewState.features.reduceMotion));
+  // Waiting to-do changes stay applied over whatever boards are shown, until the PC's own include them.
+  createEffect(() => setHeldTodoChanges([...recent(), ...ops()].flatMap(op => todoChangeOf(op) ?? []), !isOnline()));
   return (
     <>
       <Show when={paired()} fallback={<PairingScreen />}>

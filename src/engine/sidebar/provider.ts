@@ -163,7 +163,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
       case 'subagentProfilesState': this.state.subagentProfiles = message.profiles; break;
       case 'instructionsState': this.state.instructions = message.items; break;
       case 'customizeState': this.state.features = message.features; this.state.nameModel = message.nameModel; this.state.reviewModel = message.reviewModel; this.state.summaryModel = message.summaryModel;
-        this.state.deciderModel = message.deciderModel; this.state.explorerModel = message.explorerModel; this.state.smartAutoRanks = message.smartAutoRanks; this.state.accessibility = message.accessibility;
+        this.state.explorerModel = message.explorerModel; this.state.smartAutoRanks = message.smartAutoRanks; this.state.smartAutoModel = message.smartAutoModel; this.state.accessibility = message.accessibility;
         this.state.autoCompactTokens = message.autoCompactTokens; this.state.voiceCommands = message.voiceCommands; this.state.voiceAvailable = message.voiceAvailable;
         this.state.processPriority = message.processPriority;
         if (message.unifyFeatures) this.state.unifyFeatures = { ...message.unifyFeatures };

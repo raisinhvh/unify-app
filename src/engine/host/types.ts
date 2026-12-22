@@ -25,6 +25,8 @@ export interface SessionRecord {
   agentName?: string;
   /** The user renamed this chat, so automatic titles must not replace the name. */
   renamed?: boolean;
+  /** The context was cleared, so the next message the user sends names the chat again, even over a name the user gave it. */
+  renameNext?: boolean;
   /** Material Symbols icon the activity rail shows, picked by the name model. */
   icon?: string;
   /** Workspace folder the chat was created in; chats are grouped by it in the rail. */
@@ -83,7 +85,7 @@ export type SavedTimeline = { timeline: SidebarTimelineItem[]; subagents: Record
 
 export type ModelChoice = { speed?: string; effort?: string };
 
-export type ModelSettingKey = 'nameModel' | 'reviewModel' | 'summaryModel' | 'deciderModel' | 'explorerModel';
+export type ModelSettingKey = 'nameModel' | 'reviewModel' | 'summaryModel' | 'explorerModel';
 
 export type ResolvedRoute = ResolvedModel | { model: ModelEntry } | { model: ModelEntry; oauthAccount: OAuthCliAccount };
 
@@ -137,6 +139,8 @@ export interface TurnOptions {
   job?: boolean;
   /** Sent by Unify, not typed by the user (job steps, background subagent results): no user message is shown for it. */
   internal?: boolean;
+  /** The prompt that sends the agent back to fix a failed automatic check. */
+  checkFix?: boolean;
   /** Chat this prompt belongs to in a multi-pane UI; omitted means the active chat. */
   chatId?: string;
   onFinish?(reply: string, cancelled: boolean): void;
@@ -190,6 +194,4 @@ export interface Chat {
   locks: Map<string, { owner: string; label: string }>;
   children: Set<ChildRun>;
   background: Map<string, BackgroundTask>;
-  /** Stops the Smart Auto decider while it is choosing this turn's model. */
-  stopDecider?: () => void;
 }

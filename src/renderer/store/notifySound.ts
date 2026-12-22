@@ -5,40 +5,12 @@
  */
 import { onHostMessage } from './index';
 import { feature } from './features';
+import { playTones } from './tones';
 
 /** Only one chime per this window, so a burst of requests does not stack into noise. */
 const CHIME_INTERVAL_MS = 1500;
 
-let audioContext: AudioContext | undefined;
 let lastChimeAt = 0;
-
-/** Lazily create the shared AudioContext on first use (browsers require a user gesture first). */
-function context(): AudioContext | undefined {
-  if (!audioContext) {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return undefined;
-    audioContext = new Ctor();
-  }
-  if (audioContext.state === 'suspended') void audioContext.resume();
-  return audioContext;
-}
-
-/** One short sine tone with a gentle attack/release envelope so the chime stays soft. */
-function tone(audio: AudioContext, startAt: number, frequency: number): void {
-  const oscillator = audio.createOscillator();
-  const gain = audio.createGain();
-  const duration = 0.12;
-
-  oscillator.type = 'sine';
-  oscillator.frequency.value = frequency;
-  gain.gain.setValueAtTime(0, startAt);
-  gain.gain.linearRampToValueAtTime(0.08, startAt + 0.02);
-  gain.gain.linearRampToValueAtTime(0, startAt + duration);
-
-  oscillator.connect(gain).connect(audio.destination);
-  oscillator.start(startAt);
-  oscillator.stop(startAt + duration);
-}
 
 /** Play the two-tone chime (A5 then E6-ish), unless one played very recently. */
 function chime(): void {
@@ -46,10 +18,7 @@ function chime(): void {
   if (now - lastChimeAt < CHIME_INTERVAL_MS) return;
   lastChimeAt = now;
 
-  const audio = context();
-  if (!audio) return;
-  tone(audio, audio.currentTime, 660);
-  tone(audio, audio.currentTime + 0.12, 880);
+  playTones([660, 880]);
 }
 
 /**

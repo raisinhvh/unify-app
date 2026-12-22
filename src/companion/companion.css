@@ -814,6 +814,25 @@ button {
 
 .banner-retry {
   flex: none;
+  min-height: 44px;
+}
+
+.banner-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px -6px -8px 0;
+}
+
+.banner-updated {
+  min-width: 0;
+  color: var(--text3);
+  font-size: 12px;
+}
+
+.banner-foot .banner-retry {
+  flex: none;
 }
 
 /* ---------- chat page ---------- */
@@ -914,14 +933,71 @@ button {
   margin: 0 4px;
 }
 
-/* While a turn runs: Stop sits beside a Send that is shown disabled (sending waits for the turn). */
-.chat-screen.running .composer-send {
-  opacity: 0.4;
+/* Offline: writing still works; what needs the PC is dimmed. */
+.chat-screen.readonly .composer-choice,
+.chat-screen.readonly .feed > .bubble > .message-actions,
+.chat-screen.readonly .schedule-row-send,
+.chat-screen.readonly .composer-queue-item .icon-button {
+  opacity: 0.45;
   pointer-events: none;
 }
 
-.chat-screen.readonly .composer-stack {
-  opacity: 0.6;
+/* Messages waiting for the PC, ordered after everything the timeline holds. */
+.waiting-host {
+  display: flex;
+  order: 1;
+  flex-direction: column;
+}
+
+.waiting-host > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.waiting-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.waiting-message .bubble.editing {
+  align-self: stretch;
+}
+
+.waiting-message .bubble-image {
+  cursor: default;
+}
+
+.waiting-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-top: -4px;
+  color: var(--text3);
+  font-size: 12px;
+}
+
+.waiting-action {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text2);
+  font: inherit;
+}
+
+.waiting-note {
+  margin: 8px 0;
+  color: var(--text3);
+  text-align: center;
+}
+
+.feed:has(.waiting-message) > .feed-empty,
+.feed:has(.waiting-note) > .feed-empty {
+  display: none;
 }
 
 /* Offline: the timeline's approval and question rows stay readable but cannot be answered. */
@@ -942,6 +1018,144 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* To check: the desktop To-do rows (todo.css) at touch size. */
+.to-check-group {
+  padding-bottom: 10px;
+}
+
+.to-check-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 4px;
+}
+
+.to-check-head .section-meta {
+  flex: none;
+  max-width: 45%;
+}
+
+.to-check-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.to-check-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.to-check-card {
+  --todo-row-height: 44px;
+  --todo-row-pad: 12px;
+  --todo-indent: 26px;
+  padding: 2px 0;
+}
+
+.to-check-card .todo-tick {
+  gap: 10px;
+  padding-right: 14px;
+  padding-left: 14px;
+  font-size: 15px;
+  line-height: 20px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.to-check-card .todo-check {
+  margin-top: 2px;
+}
+
+.to-check-card .todo-report-button {
+  right: 0;
+  width: 44px;
+  opacity: 1;
+}
+
+.to-check-card .todo-row:has(.todo-report-button) .todo-tick {
+  padding-right: 48px;
+}
+
+.to-check-card .todo-remove {
+  top: 0;
+  right: 0;
+}
+
+.to-check-card .todo-remove .icon-button {
+  width: 44px;
+  height: 44px;
+}
+
+.to-check-card .todo-row:has(.todo-remove) .todo-tick {
+  padding-right: 48px;
+}
+
+.to-check-done-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text2);
+}
+
+.to-check-clear {
+  min-height: 44px;
+}
+
+.to-check-card .todo-reported {
+  padding: 0 14px 10px 40px;
+  font-size: 13px;
+}
+
+.report-sheet-item {
+  margin: 0 0 12px;
+  color: var(--text2);
+  line-height: 1.45;
+}
+
+.report-sheet .todo-report {
+  gap: 12px;
+  padding: 0;
+}
+
+.report-sheet .todo-report-note {
+  min-height: 88px;
+  resize: none;
+  /* Under 16px iOS zooms the page on focus. */
+  font-size: 16px;
+}
+
+.report-sheet > .wide-button {
+  margin-top: 8px;
+}
+
+.report-sheet .todo-report-actions button {
+  min-height: 44px;
+}
+
+.report-sheet .todo-report-send {
+  min-width: 110px;
+  justify-content: center;
+}
+
+.report-sheet .todo-report-drop {
+  width: 44px;
+  height: 44px;
+}
+
+.to-check-card .todo-tick:active {
+  background: var(--fill-hover);
 }
 
 .scheduled-row {

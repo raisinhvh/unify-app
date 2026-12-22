@@ -18,6 +18,7 @@ import { render } from 'solid-js/web';
 import { bridge } from '../../bridge';
 import { TitleBar, TooltipHost } from '../../components';
 import { ImageContextMenuHost } from '../../components/media';
+import { VoiceHost } from '../../voice';
 import { setAppReducedMotion } from '../../motion';
 import type { PaneContext } from '../../shell/PaneGrid';
 import { connectStore, viewState } from '../../store';
@@ -86,6 +87,7 @@ export function startPopout(root: HTMLElement, chatId: string): void {
         <Popout chatId={chatId} />
         <TooltipHost />
         <ImageContextMenuHost />
+        <VoiceHost />
       </>
     ),
     root,

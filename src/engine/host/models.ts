@@ -316,7 +316,7 @@ export async function saveModelSetting(this: ExtensionHost, key: ModelSettingKey
 
 export async function pickModel(this: ExtensionHost): Promise<void> {
   const pick = await vscode.window.showQuickPick([
-    ...(this.smartAutoReady() ? [{ label: SMART_AUTO, description: 'A decider model picks a ranked model for each message', name: SMART_AUTO }] : []),
+    ...(this.smartAutoReady() ? [{ label: SMART_AUTO, description: 'Scores each message\'s complexity and picks the model for that range', name: SMART_AUTO }] : []),
     ...this.availableModels().filter(model => model.enabled).map(model => ({
       label: model.name, description: model.provider, detail: model.backend, name: model.name,
     })),
@@ -326,7 +326,7 @@ export async function pickModel(this: ExtensionHost): Promise<void> {
 
 export async function selectModel(this: ExtensionHost, name: string, chatId?: string): Promise<void> {
   if (name === SMART_AUTO) {
-    if (!this.smartAutoReady()) throw new Error('Smart Auto needs a decider model and at least one ranked model. Set them in Customize.');
+    if (!this.smartAutoReady()) throw new Error('Smart Auto needs at least one model range. Set them in Customize.');
   } else {
     const model = this.availableModel(name);
     if (!model || !model.enabled) throw new Error(`Model '${name}' is unavailable.`);

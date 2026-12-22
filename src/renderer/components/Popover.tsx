@@ -154,6 +154,8 @@ export function Popover(props: PopoverProps): JSX.Element {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (surface?.contains(target) || props.anchor?.contains(target)) return;
+      // The floating mic belongs to a text box inside this surface.
+      if (target instanceof Element && target.closest('[data-dictation-ui]')) return;
       props.onClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {

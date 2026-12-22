@@ -1,7 +1,7 @@
 /**
  * The pane types a user can open: the rail's Panes menu, plus the row list LayoutMenu and EmptySlot share.
  *
- *   paneChoices()   Files (only with editor.enabled), Terminal, Source Control, Interfaces, each with icon + label
+ *   paneChoices()   Files (only with editor.enabled), Terminal, Source Control, Interfaces, To-do, each with icon + label
  *   <PaneMenu anchor={railButton} open={open()} onClose={close} onPick={kind => …} />
  *
  * The menu is the shared Menu (Popover springs, arrow keys move, Enter opens, Escape closes and refocuses the
@@ -14,7 +14,7 @@ import type { PaneKind } from './layout';
 import './paneMenu.css';
 
 /** Pane kinds offered in the rail menu, the layout menu and empty slots. */
-export type MenuPaneKind = Extract<PaneKind, 'files' | 'terminal' | 'git' | 'interfaces'>;
+export type MenuPaneKind = Extract<PaneKind, 'files' | 'terminal' | 'git' | 'interfaces' | 'todo'>;
 
 export interface PaneChoice {
   kind: MenuPaneKind;
@@ -27,6 +27,7 @@ const allChoices: PaneChoice[] = [
   { kind: 'terminal', label: 'Terminal', icon: 'terminal' },
   { kind: 'git', label: 'Source Control', icon: 'branch' },
   { kind: 'interfaces', label: 'Interfaces', icon: 'sliders' },
+  { kind: 'todo', label: 'To-do', icon: 'checklist' },
 ];
 
 /** The pane types available right now (Files hides while the editor is off). */

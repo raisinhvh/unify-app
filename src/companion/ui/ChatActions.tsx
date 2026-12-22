@@ -7,7 +7,7 @@ import { createEffect, createSignal, Show, type JSX } from 'solid-js';
 import { Button, Icon } from '../../renderer/components';
 import { viewState } from '../../renderer/store';
 import { shortPath } from '../../renderer/screens/chats/projects';
-import { isOnline, sendPost } from '../bridge/connection';
+import { sendPost } from '../bridge/connection';
 import { actionChatId, closeChat, openChatId, setActionChatId } from '../nav';
 import { Sheet } from './Sheet';
 
@@ -59,11 +59,11 @@ export function ChatActions(): JSX.Element {
           </div>
         </div>
         <div class="group-card">
-          <button type="button" class="group-row" disabled={!isOnline()} onClick={startRename}>
+          <button type="button" class="group-row" onClick={startRename}>
             <Icon name="edit" size={16} />
             <span>Rename</span>
           </button>
-          <button type="button" class="group-row danger" disabled={!isOnline()} onClick={() => setStep('delete')}>
+          <button type="button" class="group-row danger" onClick={() => setStep('delete')}>
             <Icon name="trash" size={16} />
             <span>Delete</span>
           </button>
@@ -89,7 +89,7 @@ export function ChatActions(): JSX.Element {
             ref={element => requestAnimationFrame(() => element.select())}
             onInput={event => setName(event.currentTarget.value)}
           />
-          <Button variant="primary" class="wide-button" type="submit" disabled={!name().trim() || !isOnline()}>
+          <Button variant="primary" class="wide-button" type="submit" disabled={!name().trim()}>
             Save
           </Button>
         </form>

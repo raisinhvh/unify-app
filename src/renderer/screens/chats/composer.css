@@ -103,6 +103,46 @@
   object-fit: cover;
 }
 
+/* An image opens the drawing editor (imageMarkup/): hovering dims it behind a pencil. */
+.composer-attachment-draw {
+  position: relative;
+  display: block;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.composer-attachment-draw img {
+  display: block;
+  transition: opacity 140ms ease-out;
+}
+
+.composer-attachment-draw .icon {
+  position: absolute;
+  top: calc(50% - 8px);
+  left: calc(50% - 8px);
+  color: var(--text);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.composer-attachment-draw:hover img,
+.composer-attachment-draw:focus-visible img {
+  opacity: 0.35;
+}
+
+.composer-attachment-draw:hover .icon,
+.composer-attachment-draw:focus-visible .icon {
+  opacity: 1;
+}
+
+/* Inset: the attachment's box clips anything outside it. */
+.composer-attachment-draw:focus-visible {
+  outline-offset: -2px;
+}
+
 .composer-attachment-file {
   display: flex;
   flex-direction: column;

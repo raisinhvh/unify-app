@@ -1,16 +1,16 @@
 /**
  * What a pane shows, by kind (shell/layout.ts PaneKind). PaneGrid draws the leaf frame and calls these:
  *
- *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git, interfaces → a generic frame (grip · title · close)
- *   EmptySlot     a leaf without a pane: the PaneMenu choices (Files / Terminal / Source Control / Interfaces), or a drop
+ *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git, interfaces, todo → a generic frame (grip · title · close)
+ *   EmptySlot     a leaf without a pane: the PaneMenu choices (Files / Terminal / Source Control / Interfaces / To-do), or a drop
  *
  * Files and Knowledge are the screens' panel and content halves side by side. Under 620px the body shows one half
  * at a time behind a small Tree | Editor (Tree | Document) toggle, which switches to the content half when the
  * selected file or item changes. Wider, a divider between the halves drags the tree's width (persisted per kind,
  * double-click resets); under 280px the tree keeps its full-size layout and scales down so its text still fits.
- * Terminal, Source Control and Interfaces follow the same text-size rule (shell/paneScale.tsx); the terminal through its
- * font size. Source Control and Interfaces show a ProjectSwitch bound to the pane's cwd (Interfaces defaults to the
- * focused chat's project).
+ * Terminal, Source Control, Interfaces and To-do follow the same text-size rule (shell/paneScale.tsx); the terminal through its
+ * font size. Source Control, Interfaces and To-do show a ProjectSwitch bound to the pane's cwd (the last two
+ * default to the focused chat's project).
  * Styles: pane-content.css.
  */
 import { createEffect, createSignal, For, on, onCleanup, Match, onMount, Show, Switch, type JSX } from 'solid-js';
@@ -27,6 +27,8 @@ import { WorkflowsContent, WorkflowsPanel } from '../screens/workflows/Workflows
 import { workflowSelection } from '../screens/workflows/state';
 import { GitView } from '../screens/git/GitView';
 import { InterfacesView } from '../screens/interfaces/InterfacesPane';
+import { openCountFor } from '../screens/todo/state';
+import { TodoView } from '../screens/todo/TodoPane';
 import { viewState } from '../store';
 import { TerminalView } from '../screens/terminal/TerminalView';
 import { fillSlot, openPane, setPaneCwd, setPaneTitle, type PaneInstance } from './layout';
@@ -92,6 +94,9 @@ export function PaneContent(props: { context: PaneContext }): JSX.Element {
       <Match when={kind() === 'interfaces'}>
         <InterfacesPane context={props.context} />
       </Match>
+      <Match when={kind() === 'todo'}>
+        <TodoPane context={props.context} />
+      </Match>
       <Match when={kind() === 'image'}>
         <ImagePane context={props.context} />
       </Match>
@@ -106,6 +111,8 @@ export function PaneContent(props: { context: PaneContext }): JSX.Element {
 interface PaneHeaderProps {
   context: PaneContext;
   title: string;
+  /** Quiet text right after the title (e.g. how many items are left). */
+  detail?: string;
   /** Between the title and the actions (e.g. the narrow-width toggle). */
   middle?: JSX.Element;
   /** Before the close button. */
@@ -123,6 +130,11 @@ function PaneHeader(props: PaneHeaderProps): JSX.Element {
       <h3 class="chat-pane-title type-heading" onPointerDown={startDrag}>
         {props.title}
       </h3>
+      <Show when={props.detail}>
+        <span class="pane-header-detail type-caption" onPointerDown={startDrag}>
+          {props.detail}
+        </span>
+      </Show>
       <span class="chat-pane-spacer" onPointerDown={startDrag} />
       {props.middle}
       <div class="chat-pane-actions">
@@ -368,6 +380,31 @@ function InterfacesPane(props: { context: PaneContext }): JSX.Element {
             onSelect={choice => setPaneCwd(props.context.paneId, choice.path)}
           />
           <InterfacesView project={project()} />
+        </ScaleToWidth>
+      </div>
+    </div>
+  );
+}
+
+function TodoPane(props: { context: PaneContext }): JSX.Element {
+  const pane = () => props.context.pane();
+  const project = () => pane()?.cwd ?? activeChatProject() ?? projectFolder();
+  const left = () => {
+    const folder = project();
+    const count = folder ? openCountFor(folder) : 0;
+    return count ? `${count} left` : undefined;
+  };
+  return (
+    <div class="chat-pane pane-frame">
+      <PaneHeader context={props.context} title="To-do" detail={left()} />
+      <div class="pane-body pane-todo">
+        <ScaleToWidth fullWidth={paneFullWidth.todo}>
+          <ProjectSwitch
+            class="pane-git-repo"
+            path={project()}
+            onSelect={choice => setPaneCwd(props.context.paneId, choice.path)}
+          />
+          <TodoView project={project()} />
         </ScaleToWidth>
       </div>
     </div>

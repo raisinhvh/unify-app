@@ -489,16 +489,6 @@ body.a11y-targets .composer-side #approval { width: calc(34px * var(--text-scale
 .compose-actions #speed-picker, .compose-actions #effort-picker { max-width: none; }
 .compose-actions #speed-label, .compose-actions #effort-label { overflow: visible; text-overflow: clip; }
 .compose-actions .model-picker-wrap { min-width: 0; }
-.voice-button { width: calc(28px * var(--text-scale, 1)); min-width: calc(28px * var(--text-scale, 1)); height: calc(28px * var(--text-scale, 1)); border-radius: 999px; color: var(--muted); transition: background-color 220ms ease, color 220ms ease, transform 320ms cubic-bezier(.34, 1.56, .64, 1); }
-.voice-button .symbol { font-size: calc(17px * var(--text-scale, 1)); }
-.voice-button:active { transform: scale(.9); }
-.voice-button.listening { color: var(--vscode-errorForeground, #f85149); background: color-mix(in srgb, var(--vscode-errorForeground, #f85149) 14%, transparent); animation: voice-breathe 1.6s ease-in-out infinite; }
-.voice-button.listening:hover { background: color-mix(in srgb, var(--vscode-errorForeground, #f85149) 24%, transparent); }
-.voice-button.listening .symbol { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; }
-.voice-button.starting { opacity: .6; }
-body.a11y-targets .voice-button { width: calc(34px * var(--text-scale, 1)); min-width: calc(34px * var(--text-scale, 1)); height: calc(34px * var(--text-scale, 1)); }
-@keyframes voice-breathe { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--vscode-errorForeground, #f85149) 30%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--vscode-errorForeground, #f85149) 0%, transparent); } }
-#prompt.voice-draft { caret-color: var(--vscode-errorForeground, #f85149); }
 .voice-command { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .voice-command input { flex: 1 1 0; min-width: 0; padding: 4px 6px; border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; background: var(--vscode-input-background, var(--input)); color: var(--vscode-input-foreground, inherit); font: inherit; }
 .feature-detail .voice-command select { flex: 1 1 0; width: auto; min-width: 0; margin-top: 0; }

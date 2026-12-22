@@ -68,6 +68,9 @@ export class WorkspaceMirror implements vscode.Disposable {
   private poll?: NodeJS.Timeout;
   private baseline: Record<string, string> = {};
   private lastKeys = new Set<string>();
+  /** The last scan's changes, and what they already proposed when the turn started (mirror mode). */
+  private latest?: MirrorChange[];
+  private turnStart = new Map<string, string | undefined>();
   private opQueue: Promise<void> = Promise.resolve();
   private watchedScan?: Promise<void>;
   /** Direct mode only records changes during a turn, so edits made between turns are not attributed to the agent. */
@@ -165,8 +168,14 @@ export class WorkspaceMirror implements vscode.Disposable {
 
   /** Direct mode: snapshot the real workspace as this turn's baseline and start recording changes. */
   public beginTurn(): Promise<void> {
-    if (!this.direct) return Promise.resolve();
+    if (!this.direct) {
+      return this.enqueue(async () => {
+        if (!this.latest) await this.runScan();
+        this.turnStart = new Map(this.latest!.filter(change => change.base !== change.proposed).map(change => [change.path, change.proposed]));
+      });
+    }
     return this.enqueue(async () => {
+      this.latest = [];
       const { current } = await this.readTree();
       await this.skipIgnored(current);
       this.baseline = Object.fromEntries(current);
@@ -267,7 +276,15 @@ export class WorkspaceMirror implements vscode.Disposable {
       if (base !== proposed || this.lastKeys.has(path)) changes.push({ path, base, proposed });
     }
     this.lastKeys = new Set(changes.filter(change => change.base !== change.proposed).map(change => change.path));
+    this.latest = changes;
     this.onChanges(changes);
+  }
+
+  /** Files the running or last turn changed, as of the last scan. */
+  public turnChanges(): string[] {
+    return (this.latest ?? [])
+      .filter(change => change.proposed !== (this.turnStart.has(change.path) ? this.turnStart.get(change.path) : change.base))
+      .map(change => change.path);
   }
 
   public uri(path: string): vscode.Uri {

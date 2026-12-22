@@ -43,10 +43,9 @@ async function boot(): Promise<void> {
     emit({
       type: 'customizeState',
       features: { ...viewState.features, smartAuto: true },
-      deciderModel: { model: 'sonnet-5.5' },
       smartAutoRanks: [
-        { model: 'opus-5.5', note: 'Hard refactors and reviews' },
-        { model: 'gpt-5.1' },
+        { model: 'gpt-5.1', upTo: 0.6 },
+        { model: 'opus-5.5', upTo: 1 },
       ],
     });
     emit({

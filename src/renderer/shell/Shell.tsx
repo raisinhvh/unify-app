@@ -13,7 +13,7 @@
  * The layout menu (LayoutMenu) sits in the title strip of the content area, on the chats route only.
  *
  * Rail: Chats, then Panes, which opens the pane menu (PaneMenu, to the right of the button): Files (with
- * editor.enabled), Terminal, Source Control and Interfaces. Picking one closes the menu, moves to the chats route and
+ * editor.enabled), Terminal, Source Control, Interfaces and To-do. Picking one closes the menu, moves to the chats route and
  * opens that pane (openPane). Panes is highlighted while the focused pane on the chats route is one of those kinds.
  * Turning editor.enabled off closes the Files pane. A divider, then Knowledge, Toolpacks, Agents and Providers,
  * which are routes with their own screen; Hub with toolpacks.hub (hubEnabled); the rail usage meter with usage.railMeter. A persisted `files` route

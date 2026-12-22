@@ -14,7 +14,7 @@ export const SCHEDULE_KEY = 'unify.scheduledPrompts';
 /** setTimeout clamps larger delays to this and fires immediately, so long waits re-arm in chunks. */
 const MAX_TIMER_MS = 2_147_483_647;
 /** Prompts that came due while the app was closed wait for chats to be restored. */
-const STARTUP_GRACE_MS = 3_000;
+const STARTUP_GRACE_MS = 15_000;
 
 /** A stored prompt: the message shape plus the project path it belongs to. */
 export interface ScheduledPrompt extends SidebarScheduledPrompt {
@@ -54,7 +54,7 @@ export class ScheduledPrompts {
   private readonly images = new Map<string, SidebarImage[]>();
   private timer?: NodeJS.Timeout;
   private disposed = false;
-  /** The first batch that was already due at start-up waits briefly so chat history is back on screen. */
+  /** The first batch that was already due at start-up waits so chat history is back on screen and a phone's kept cancel can arrive. */
   private grace = false;
 
   public constructor(

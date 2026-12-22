@@ -12,7 +12,7 @@ export const smartAutoId = 'Smart Auto';
 
 export function smartAutoReady(): boolean {
   const available = (id: string | undefined) => viewState.models.some(item => item.id === id && item.enabled !== false);
-  return !!viewState.features.smartAuto && available(viewState.deciderModel.model) && viewState.smartAutoRanks.some(rank => available(rank.model));
+  return !!viewState.features.smartAuto && viewState.smartAutoRanks.some(rank => available(rank.model));
 }
 
 export function modelOptions(): SelectOption[] {

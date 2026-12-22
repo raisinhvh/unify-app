@@ -13,13 +13,14 @@
  * picked file stays plain "@path" text. Only one menu is open at a time; the input keeps focus and the open menu
  * reads the text and caret and gets first look at each keydown.
  *
- * Attach: the paperclip opens the system file picker directly (any file type).
+ * Attach: the paperclip opens the system file picker directly (any file type). Clicking an attached image opens
+ * imageMarkup/ to draw on it; Done swaps that attachment for the drawn-on picture.
  *
  * Dev screenshots: a fixture may persist `devComposer: { target: '<chatId>' | 'home', text }`; that composer
  * starts with the text typed (and its menus open), since tools/shot.mjs cannot type.
  */
 import { batch, createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
-import { Button, Icon, IconButton, Menu, type MenuEntry } from '../../components';
+import { Button, Icon, IconButton, Menu, tooltip, type MenuEntry } from '../../components';
 import { ModelPicker } from '../../components/ModelPicker';
 import { EffortPicker } from '../../components/EffortPicker';
 import { Collapse, Presence } from '../../motion';
@@ -27,12 +28,12 @@ import { post } from '../../bridge';
 import { readPersisted } from '../../persist';
 import type { SidebarImage } from '../../protocol';
 import { rememberSentImages, setEngineError, viewState } from '../../store';
-import type { VoiceAction, VoicePart } from '../../../engine/voice/dictation';
 import { MentionMenu, type MentionMenuApi } from './MentionMenu';
 import { SlashMenu, type SlashMenuApi } from './SlashMenu';
-import { createVoiceSession, VoiceButton, VoiceHint } from './VoiceButton';
 import { ActivityPeek, BackgroundIndicator, BrowserIndicator, SubagentIndicator } from './ActivityIndicators';
 import { openedSubagent } from './subagentView';
+import { dictation, VoiceButton, VoiceHint } from '../../voice';
+import { openImageMarkup } from './imageMarkup/ImageMarkup';
 import './composer.css';
 
 /** Window event the composer fires on send ({ chatId }), so the timeline jumps to the bottom right away. */
@@ -86,7 +87,7 @@ export function quoteBlock(text: string): string {
     .join('\n');
 }
 
-function readFileBase64(file: File): Promise<string> {
+function readFileBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -141,6 +142,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     dragOver() ||
     sendMenuOpen() ||
     reading() > 0 ||
+    dictation.listensTo(input) ||
     text().length > 0 ||
     attachments().length > 0;
   const [shown, setShown] = createSignal(wantsShown());
@@ -202,6 +204,48 @@ export function Composer(props: ComposerProps): JSX.Element {
       .finally(() => setReading(count => count - 1));
   }
 
+  /** The thumbnail buttons on screen, so the image editor can open out of one and return to it. */
+  const thumbnails = new WeakMap<Attachment, HTMLButtonElement>();
+  let closeMarkup: (() => void) | undefined;
+  onCleanup(() => closeMarkup?.());
+
+  /** Opens the drawing editor on an attached image; Done puts the drawn-on picture in the same place. */
+  function drawOn(original: Attachment): void {
+    let current = original;
+    closeMarkup?.();
+    closeMarkup = openImageMarkup({
+      source: `data:${original.mimeType};base64,${original.data}`,
+      name: original.name,
+      mimeType: original.mimeType,
+      origin: () => thumbnails.get(current)?.querySelector('img') ?? undefined,
+      maxBytes: () => {
+        const others = attachments().reduce((sum, item) => (item === original ? sum : sum + item.size), 0);
+        return Math.min(maxAttachmentBytes, maxTotalBytes - others);
+      },
+      onSave: async ({ name, mimeType, blob }) => {
+        const data = await readFileBase64(blob);
+        // Matched by identity: an attachment that was removed or sent meanwhile stays gone.
+        if (!attachments().includes(original)) return;
+        const drawn: Attachment = { name, mimeType, data, size: blob.size };
+        current = drawn;
+        setAttachments(attachments().map(item => (item === original ? drawn : item)));
+        // The editor shrinks back into the new thumbnail, which has no size until it is decoded.
+        await thumbnails.get(drawn)?.querySelector('img')?.decode().catch(() => undefined);
+      },
+      onTooLarge: () => {
+        const message = `${original.name} must be under 10 MB.`;
+        setEngineError(message);
+        return message;
+      },
+      onClose: saved => {
+        closeMarkup = undefined;
+        // Ready to type or press Enter after drawing; on a phone that would only raise the keyboard.
+        if (saved && window.matchMedia('(pointer: fine)').matches) input?.focus();
+        else thumbnails.get(current)?.focus({ preventScroll: true });
+      },
+    });
+  }
+
   function clear(): void {
     setText('');
     setCaret(0);
@@ -251,7 +295,6 @@ export function Composer(props: ComposerProps): JSX.Element {
       if (!block) return;
       const current = text().replace(/\s+$/, '');
       insertText(`${current ? `${current}\n\n` : ''}${block}\n\n`);
-      lastDictation = undefined;
     },
   });
 
@@ -294,73 +337,6 @@ export function Composer(props: ComposerProps): JSX.Element {
     }
     send();
   }
-
-  /** The last dictated text and where it starts, so "scratch that" can remove it while it is still unchanged. */
-  let lastDictation: { start: number; value: string } | undefined;
-
-  /** Dictation parts arrive in spoken order: text goes in at the caret, keywords run as editing actions. */
-  function applyDictation(parts: VoicePart[]): void {
-    for (const part of parts) {
-      if ('text' in part) insertDictated(part.text);
-      else applyVoiceAction(part.action);
-    }
-  }
-
-  function insertDictated(spoken: string): void {
-    const words = spoken.trim();
-    if (!words) return;
-    const current = text();
-    const start = input?.selectionStart ?? current.length;
-    const end = input?.selectionEnd ?? start;
-    // A space separates the new words from whatever is before the caret, unless it's already whitespace.
-    const before = current.slice(0, start);
-    const value = (before && !/\s$/.test(before) ? ' ' : '') + words;
-    replaceRange(start, end, value);
-    lastDictation = { start, value };
-  }
-
-  function applyVoiceAction(action: VoiceAction): void {
-    const caret = input?.selectionStart ?? text().length;
-    switch (action) {
-      case 'newLine':
-        insertNewline(caret);
-        break;
-      case 'send':
-        submit();
-        break;
-      case 'stop':
-        voice.stop();
-        break;
-      case 'clear':
-        lastDictation = undefined;
-        replaceRange(0, text().length, '');
-        break;
-      case 'deleteWord': {
-        // Drops trailing spaces and the word before the caret.
-        const cut = text().slice(0, caret).replace(/\s*\S+\s*$/, '');
-        lastDictation = undefined;
-        replaceRange(cut.length, caret, '');
-        break;
-      }
-      case 'deletePhrase': {
-        const last = lastDictation;
-        lastDictation = undefined;
-        if (last && text().slice(last.start, last.start + last.value.length) === last.value) {
-          replaceRange(last.start, last.start + last.value.length, '');
-        }
-        break;
-      }
-    }
-  }
-
-  function insertNewline(caret: number): void {
-    const end = input?.selectionEnd ?? caret;
-    lastDictation = undefined;
-    replaceRange(caret, end, '\n');
-  }
-
-  // Unmounting while listening stops the microphone (createVoiceSession's cleanup).
-  const voice = createVoiceSession(applyDictation);
 
   const sendMenuItems: MenuEntry[] = [
     { id: 'interrupt', label: 'Send now', hint: 'stops this turn' },
@@ -421,7 +397,7 @@ export function Composer(props: ComposerProps): JSX.Element {
               <div class="composer-attachments">
                 <For each={attachments()}>
                   {(file, index) => (
-                    <div class="composer-attachment" title={file.name}>
+                    <div class="composer-attachment" title={isImageMime(file.mimeType) ? undefined : file.name}>
                       <Show
                         when={isImageMime(file.mimeType)}
                         fallback={
@@ -431,7 +407,19 @@ export function Composer(props: ComposerProps): JSX.Element {
                           </span>
                         }
                       >
-                        <img src={`data:${file.mimeType};base64,${file.data}`} alt={file.name} />
+                        <button
+                          type="button"
+                          class="composer-attachment-draw"
+                          aria-label={`Draw on this image, ${file.name}`}
+                          ref={element => {
+                            thumbnails.set(file, element);
+                            tooltip(element, 'Draw on this image', { placement: 'top-start' });
+                          }}
+                          onClick={() => drawOn(file)}
+                        >
+                          <img src={`data:${file.mimeType};base64,${file.data}`} alt={file.name} />
+                          <Icon name="edit" />
+                        </button>
                       </Show>
                       <IconButton
                         icon="close"
@@ -451,6 +439,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                 if (props.autofocus) queueMicrotask(() => element.focus());
               }}
               class="composer-input"
+              data-dictation="own"
               rows={1}
               aria-label="Message"
               role={openMenu() ? 'combobox' : undefined}
@@ -467,11 +456,6 @@ export function Composer(props: ComposerProps): JSX.Element {
               onKeyUp={readCaret}
               onPointerUp={readCaret}
               onKeyDown={event => {
-                if (event.ctrlKey && event.shiftKey && (event.key === ' ' || event.code === 'Space')) {
-                  event.preventDefault();
-                  if (voice.enabled()) voice.toggle();
-                  return;
-                }
                 if (slashMenu()?.handleKey(event)) return;
                 if (mentionMenu()?.handleKey(event)) return;
                 if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -488,7 +472,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                 }
               }}
             />
-            <VoiceHint voice={voice} />
+            <VoiceHint field={() => input} />
             <div class="composer-bar">
               <IconButton
                 icon="paperclip"
@@ -527,9 +511,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                   onClick={() => post({ type: 'cancel', chatId: props.chatId })}
                 />
               </Presence>
-              <Show when={voice.enabled()}>
-                <VoiceButton voice={voice} />
-              </Show>
+              <VoiceButton field={() => input} />
               <Button
                 ref={setSendButton}
                 type="submit"

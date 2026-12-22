@@ -35,12 +35,12 @@ async function boot(): Promise<void> {
     github,
     shutdown: shutdownStates[power],
     models: previewModels,
-    deciderModel: { model: 'haiku-5.5' },
     smartAutoRanks: [
-      { model: 'opus-5.5', effort: 'high', note: 'Hard problems and reviews' },
-      { model: 'sonnet-5.5', note: 'Everyday coding' },
-      { model: 'haiku-5.5', note: 'Quick questions' },
+      { model: 'haiku-5.5', upTo: 0.4 },
+      { model: 'sonnet-5.5', upTo: 0.8 },
+      { model: 'opus-5.5', effort: 'high', upTo: 1 },
     ],
+    smartAutoModel: { samples: 412, trainedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), error: 0.17, baselineError: 0.19 },
     subagentProfiles: [
       { name: 'explorer', description: 'Finds code and returns exact ranges', model: 'haiku-5.5', mode: 'read-only' },
       { name: 'implementer', model: 'sonnet-5.5', mode: 'edit' },

@@ -9,10 +9,12 @@ import QRCode from 'qrcode';
 import webpush from 'web-push';
 import type { BrowserState, BrowserUserCommand, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../engine/sidebar/view';
-import { CompanionCache, allowedPost, shouldForward } from './cache';
+import { CompanionCache, allowedPost, isChatMessage, shouldForward } from './cache';
 import { COMPANION_APP_URL, COMPANION_PROTOCOL_VERSION, type CompanionClientEnvelope, type CompanionPushPayload, type CompanionServerEnvelope, type CompanionStatus } from './protocol';
 import { QuickTunnel } from './tunnel';
-import { deployRelay, publishRelay } from './relay';
+import { deployRelay, publishRelay, relayOutdated } from './relay';
+import { CompanionMailbox } from './mailbox';
+import { CompanionOutbox } from './outbox';
 export interface CompanionBrowserHost {
 	state(chatId: string): BrowserState | undefined;
 	onState(listener: (state: BrowserState) => void): () => void;
@@ -56,6 +58,11 @@ export function pairUrl(publicUrl: string, token: string, name = hostname(), rel
 	return `${COMPANION_APP_URL}#pair=${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
 }
 const PHONE_CHAT_LIMIT = 500;
+const MAILBOX_INTERVAL = 5 * 60_000;
+const OFFLINE_CHAT_LIMIT = 20;
+const OFFLINE_CHAT_SIZE = 4_000_000;
+const OFFLINE_CHAT_TIMEOUT = 10_000;
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 function validBrowserChat(chatId: unknown): chatId is string {
 	return typeof chatId === 'string' && chatId.length > 0 && chatId.length <= 128;
 }
@@ -85,6 +92,9 @@ function postChatId(message: SidebarWebviewMessage, openChatId: string | null): 
 	if (message.type === 'newSession') {
 		return typeof routed.id === 'string' ? routed.id : undefined;
 	}
+	if (message.type === 'todoReport') {
+		return message.sectionId;
+	}
 	if (typeof routed.chatId === 'string' && routed.chatId) {
 		return routed.chatId;
 	}
@@ -92,6 +102,35 @@ function postChatId(message: SidebarWebviewMessage, openChatId: string | null): 
 		return routed.sessionId;
 	}
 	return openChatId || undefined;
+}
+/** Joins streamed text and drops the oldest history until the copy fits; undefined when it cannot. */
+function fitChat(messages: SidebarHostMessage[], limit: number): SidebarHostMessage[] | undefined {
+	const joined: SidebarHostMessage[] = [];
+	for (const message of messages) {
+		const last = joined[joined.length - 1];
+		if (message.type === 'assistantDelta' && last?.type === 'assistantDelta' && last.entryId === message.entryId) {
+			joined[joined.length - 1] = { ...last, text: last.text + message.text };
+		}
+		else {
+			joined.push(message);
+		}
+	}
+	let size = joined.reduce((total, message) => total + JSON.stringify(message).length, 0);
+	// The last message is chatLoaded and always stays.
+	for (let index = 0; size > limit && index < joined.length - 1;) {
+		const message = joined[index];
+		if (message.type === 'timelineState') {
+			let drop = 0;
+			while (size > limit && drop < message.timeline.length) size -= JSON.stringify(message.timeline[drop++]).length + 1;
+			if (drop === message.timeline.length) return undefined;
+			joined[index++] = { ...message, timeline: message.timeline.slice(drop) };
+		}
+		else {
+			size -= JSON.stringify(message).length;
+			joined.splice(index, 1);
+		}
+	}
+	return size > limit ? undefined : joined;
 }
 /** Electron-independent bridge for one desktop process. */
 export class CompanionBridge {
@@ -110,8 +149,21 @@ export class CompanionBridge {
 	private publishTimer?: ReturnType<typeof setTimeout>;
 	private publishGeneration = 0;
 	private connectGeneration = 0;
-	constructor(private readonly stateRoot: string, private readonly mediaRoot: string, private readonly version: string, private readonly post: (message: unknown) => void) {
+	private outdated?: boolean;
+	private readonly outbox: CompanionOutbox;
+	private readonly mailbox: CompanionMailbox;
+	private mailboxTimer?: ReturnType<typeof setInterval>;
+	private unwatchResume?: () => void;
+	private offlineQueue: Promise<void> = Promise.resolve();
+	private capture?: { chatId: string; messages: SidebarHostMessage[]; done: () => void };
+	/** `post` answers false while the engine is not ready to take messages. */
+	constructor(private readonly stateRoot: string, private readonly mediaRoot: string, private readonly version: string, private readonly post: (message: unknown) => unknown) {
 		this.path = join(stateRoot, 'companion.json');
+		this.outbox = new CompanionOutbox(stateRoot, message => this.deliver(message, null));
+		this.mailbox = new CompanionMailbox(
+			() => this.data.enabled && this.data.cloudflare ? { relayUrl: this.data.cloudflare.relayUrl, token: this.data.token } : undefined,
+			async ops => (await this.outbox.apply(ops)).complete,
+		);
 		let stored: Partial<StoredPairing> = {};
 		try {
 			stored = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<StoredPairing>;
@@ -144,7 +196,29 @@ export class CompanionBridge {
 		phone.viewports.clear();
 	}
 	private cloudflareStatus(): CompanionStatus['cloudflare'] {
-		return this.data.cloudflare ? { state: 'connected', accountName: this.data.cloudflare.accountName, relayUrl: this.data.cloudflare.relayUrl } : { state: 'disconnected' };
+		return this.data.cloudflare ? { state: 'connected', accountName: this.data.cloudflare.accountName, relayUrl: this.data.cloudflare.relayUrl, ...(this.outdated ? { outdated: true } : {}) } : { state: 'disconnected' };
+	}
+	private async checkRelayVersion(): Promise<void> {
+		const relayUrl = this.data.cloudflare?.relayUrl;
+		if (!relayUrl) return;
+		const outdated = await relayOutdated(relayUrl);
+		if (outdated === undefined || this.data.cloudflare?.relayUrl !== relayUrl || this.status.cloudflare.state !== 'connected') return;
+		this.outdated = outdated;
+		this.status.cloudflare = { ...this.status.cloudflare, outdated: outdated || undefined };
+		this.announce();
+	}
+	private startMailbox(): void {
+		clearInterval(this.mailboxTimer);
+		this.mailboxTimer = setInterval(() => void this.mailbox.check(), MAILBOX_INTERVAL);
+		// Electron is absent when the bridge runs on its own (tests).
+		if (!this.unwatchResume && process.versions.electron) {
+			const { powerMonitor } = require('electron') as typeof import('electron');
+			const resume = (): void => void this.mailbox.check();
+			powerMonitor.on('resume', resume);
+			this.unwatchResume = () => powerMonitor.removeListener('resume', resume);
+		}
+		void this.checkRelayVersion();
+		void this.mailbox.check();
 	}
 	private refreshPair(): void {
 		if (!this.publicUrl) return;
@@ -210,10 +284,13 @@ export class CompanionBridge {
 			});
 			if (generation !== this.connectGeneration) return this.getStatus();
 			this.data.cloudflare = config;
+			// Just deployed; asking now could still reach the previous Worker.
+			this.outdated = false;
 			this.save();
 			this.status.cloudflare = this.cloudflareStatus();
 			this.refreshPair();
 			this.publish();
+			void this.mailbox.check();
 		} catch (error) {
 			if (generation !== this.connectGeneration) return this.getStatus();
 			const message = error instanceof Error ? error.message : 'Could not connect to Cloudflare.';
@@ -226,6 +303,7 @@ export class CompanionBridge {
 		this.connectGeneration++;
 		this.cancelPublish();
 		delete this.data.cloudflare;
+		this.outdated = undefined;
 		this.save();
 		this.status.cloudflare = { state: 'disconnected' };
 		this.refreshPair();
@@ -301,7 +379,8 @@ export class CompanionBridge {
 					response.writeHead(404).end();
 				}
 			});
-			this.webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 15 * 1024 * 1024 });
+			// One message can carry 20 MB of pictures, which is about 27 MB as base64.
+			this.webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 * 1024 });
 			this.server.on('upgrade', (request, socket, head) => {
 				if (request.url !== '/ws') {
 					socket.destroy();
@@ -325,6 +404,8 @@ export class CompanionBridge {
 				this.refreshPair();
 				this.publish();
 				this.announce();
+				void this.mailbox.check();
+				if (this.outdated === undefined) void this.checkRelayVersion();
 			}, percent => {
 				const wholePercent = Math.floor(percent);
 				// Progress fires per network chunk; only announce visible changes.
@@ -344,6 +425,7 @@ export class CompanionBridge {
 				this.status.error = String(error);
 				this.announce();
 			});
+			this.startMailbox();
 		}
 		catch (error) {
 			this.stop('disabled');
@@ -482,8 +564,15 @@ export class CompanionBridge {
 			}
 			else if (value.type === 'post') {
 				if (allowedPost(value.message)) {
-					this.markPhoneChat(postChatId(value.message, phone.chatId));
-					this.post(value.message);
+					this.deliver(value.message, phone.chatId);
+				}
+			}
+			else if (value.type === 'outbox' && Array.isArray(value.ops)) {
+				void this.outbox.apply(value.ops).then(({ ids }) => this.send(phone, { type: 'outboxAck', ids })).catch(() => undefined);
+			}
+			else if (value.type === 'offlineChats' && Array.isArray(value.chatIds)) {
+				for (const chatId of new Set(value.chatIds.filter(validBrowserChat).slice(0, OFFLINE_CHAT_LIMIT))) {
+					this.offlineQueue = this.offlineQueue.then(() => this.sendOfflineChat(phone, chatId)).catch(() => undefined);
 				}
 			}
 			else if (value.type === 'push') {
@@ -500,6 +589,35 @@ export class CompanionBridge {
 			}
 		});
 	}
+	/** The one way a phone action, live or kept from offline, reaches the engine. False: the engine did not take it. */
+	private deliver(message: SidebarWebviewMessage, openChatId: string | null): boolean {
+		this.markPhoneChat(postChatId(message, openChatId));
+		return this.post(message) !== false;
+	}
+	/** Asks the engine to replay one chat and sends what it answers to this phone only. */
+	private async sendOfflineChat(phone: Phone, chatId: string): Promise<void> {
+		const open = (): boolean => phone.socket.readyState === WebSocket.OPEN;
+		// Live frames go first.
+		while (open() && phone.socket.bufferedAmount > 1_000_000) await pause(200);
+		if (!open()) return;
+		const messages: SidebarHostMessage[] = [];
+		let finish: (loaded: boolean) => void = () => undefined;
+		const answered = new Promise<boolean>(resolve => { finish = resolve; });
+		const abort = (): void => finish(false);
+		const timeout = setTimeout(abort, OFFLINE_CHAT_TIMEOUT);
+		phone.socket.once('close', abort);
+		this.capture = { chatId, messages, done: () => finish(true) };
+		const ask = async (): Promise<void> => {
+			while (this.capture?.messages === messages && this.post({ type: 'loadChat', sessionId: chatId }) === false) await pause(500);
+		};
+		void ask();
+		const loaded = await answered;
+		clearTimeout(timeout);
+		phone.socket.removeListener('close', abort);
+		this.capture = undefined;
+		const fitted = loaded ? fitChat(messages, OFFLINE_CHAT_SIZE) : undefined;
+		if (fitted) this.send(phone, { type: 'offlineChat', chatId, messages: fitted });
+	}
 	/** Tap every engine host message before renderer delivery. */
 	forward(value: unknown): void {
 		if (!value || typeof value !== 'object' || typeof (value as {
@@ -509,6 +627,10 @@ export class CompanionBridge {
 		}
 		const message = value as SidebarHostMessage;
 		const previous = this.cache.record(message);
+		if (this.capture && isChatMessage(message, this.capture.chatId)) {
+			this.capture.messages.push(message);
+			if (message.type === 'chatLoaded') this.capture.done();
+		}
 		for (const phone of this.phones) {
 			if (phone.authenticated && shouldForward(message, phone.chatId)) {
 				this.send(phone, { type: 'host', message });
@@ -557,6 +679,7 @@ export class CompanionBridge {
 		this.data.token = randomBytes(32).toString('base64url');
 		this.data.subscriptions = {};
 		this.save();
+		this.mailbox.reset();
 		for (const phone of this.phones) {
 			this.close(phone, 'bad-token');
 		}
@@ -570,6 +693,10 @@ export class CompanionBridge {
 	}
 	stop(reason: 'disabled' | 'replaced' = 'disabled'): void {
 		this.cancelPublish();
+		clearInterval(this.mailboxTimer);
+		this.unwatchResume?.();
+		this.unwatchResume = undefined;
+		this.outbox.stop();
 		this.tunnel?.stop();
 		this.tunnel = undefined;
 		for (const phone of this.phones) {

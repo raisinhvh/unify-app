@@ -6,6 +6,7 @@
  *   node src/companion/tools/shot.mjs --out <dir> --size 390x844 --wait 2500 "name=<query+hash>"
  *   node src/companion/tools/shot.mjs --out <dir> "sheet=?mock&tab=chats" --eval "<js run before the capture>"
  *
+ * --scheme dark|light picks the app's colour scheme.
  * Each shot is name=<query+hash appended to the base URL>. Starts vite on 5175 (or reuses a running one) and stops what it started.
  * Each capture first waits for the app to render into #root (a cold vite start can take many seconds), then --wait.
  * localStorage is cleared between shots so pairing / tab state never leaks across them.
@@ -24,7 +25,7 @@ const debugPort = 9333 + (process.pid % 2000);
 const profileDirectory = join(tmpdir(), `unify-companion-shot-${process.pid}`);
 
 function parseArgs(argv) {
-  const options = { shots: [], size: '390x844', out: '', wait: 2500, eval: '', after: 700, scale: 2 };
+  const options = { shots: [], size: '390x844', out: '', wait: 2500, eval: '', after: 700, scale: 2, scheme: '' };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--size') options.size = argv[++index];
@@ -33,6 +34,7 @@ function parseArgs(argv) {
     else if (arg === '--eval') options.eval = argv[++index];
     else if (arg === '--after') options.after = Number(argv[++index]);
     else if (arg === '--scale') options.scale = Number(argv[++index]);
+    else if (arg === '--scheme') options.scheme = argv[++index];
     else {
       const separator = arg.indexOf('=');
       options.shots.push({ name: arg.slice(0, separator), suffix: arg.slice(separator + 1) });
@@ -176,6 +178,10 @@ async function main() {
       await cdp.send('Page.navigate', { url: baseUrl });
       await delay(300);
       await cdp.send('Runtime.evaluate', { expression: 'localStorage.clear()' });
+      if (options.scheme) {
+        const saved = JSON.stringify(JSON.stringify({ scheme: options.scheme }));
+        await cdp.send('Runtime.evaluate', { expression: `localStorage.setItem('unify-companion:state', ${saved})` });
+      }
       await cdp.send('Page.navigate', { url: baseUrl + shot.suffix });
       await waitForMount(cdp);
       await delay(options.wait);
@@ -190,6 +196,7 @@ async function main() {
       console.log(`wrote ${file}`);
     }
   } finally {
+    watchdog();
     cdp.close();
     browser.child.kill();
     await server?.close();
@@ -202,7 +209,10 @@ async function main() {
   }
 }
 
-main().catch(error => {
+// Vite's close can hang on Windows after the captures are written, so exit explicitly.
+const watchdog = () => setTimeout(() => process.exit(process.exitCode), 5000).unref();
+
+main().then(() => process.exit(), error => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });

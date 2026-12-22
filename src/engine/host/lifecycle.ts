@@ -54,7 +54,8 @@ export function notifyDesktop(this: ExtensionHost, title: string, body: string):
 
 /** Everything the shutdown controller treats as work in progress, across every chat and pane. */
 export function shutdownActivity(this: ExtensionHost): ShutdownActivity {
-  let runningProcesses = 0;
+  // Runs started from the Checks screen belong to no chat.
+  let runningProcesses = this.manualCheckRuns?.() ?? 0;
   for (const id of this.chats.keys()) {
     for (const item of this.sidebar.timeline(id)) {
       if (item.kind === 'tool' && item.event.state === 'running') runningProcesses += 1;
