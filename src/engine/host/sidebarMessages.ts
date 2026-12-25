@@ -147,6 +147,11 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'interfacesWatch': this.handleInterfacesWatch(message); break;
       case 'interfaceChange': await this.handleInterfaceChange(message); break;
       case 'interfaceAction': await this.handleInterfaceAction(message); break;
+      case 'interfaceOpen': await this.handleInterfaceOpen(message); break;
+      case 'interfaceRefresh': await this.handleInterfaceRefresh(message); break;
+      case 'interfaceCancel': this.handleInterfaceCancel(message); break;
+      case 'interfaceTableApply': await this.handleInterfaceTableApply(message); break;
+      case 'interfaceLayout': await this.handleInterfaceLayout(message); break;
       case 'todoTick': case 'todoAdd': case 'todoRemove': case 'todoClearDone': case 'todoReport': await this.handleTodo(message); break;
       case 'checkList': case 'checkRuns': case 'saveCheck': case 'removeCheck': case 'setCheckEnabled': case 'approveCheck':
       case 'resumeCheck': case 'unskipCheck': case 'runCheck': case 'cancelCheck':

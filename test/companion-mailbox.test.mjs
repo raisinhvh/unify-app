@@ -255,6 +255,28 @@ test('an offline copy reaches only the phone that asked, one chat at a time', as
   }
 });
 
+test('only a finished turn pushes to the phone, not every idle chat', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'companion-mailbox-test-'));
+  const chatId = randomUUID();
+  const subscriptions = { Phone: { endpoint: 'https://push.test', keys: { p256dh: 'x', auth: 'x' } } };
+  writeFileSync(join(directory, 'companion.json'), JSON.stringify({ enabled: false, token: randomBytes(32).toString('base64url'), phoneChats: [chatId], subscriptions }));
+  const pushed = [];
+  t.mock.method(require('web-push'), 'sendNotification', async (_subscription, payload) => { pushed.push(JSON.parse(payload)); });
+  const bridge = new CompanionBridge(directory, directory, 'test', () => true);
+  try {
+    bridge.forward({ type: 'runState', sessionId: chatId, state: 'thinking' });
+    bridge.forward({ type: 'runState', sessionId: chatId, state: 'idle' });
+    bridge.forward({ type: 'turnFinished', sessionId: 'a chat the phone never used' });
+    assert.equal(pushed.length, 0);
+    bridge.forward({ type: 'turnFinished', sessionId: chatId });
+    assert.deepEqual(pushed.map(payload => [payload.kind, payload.chatId]), [['done', chatId]]);
+  }
+  finally {
+    bridge.stop();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 function todoHost(sessions) {
   const state = new Map();
   const host = {

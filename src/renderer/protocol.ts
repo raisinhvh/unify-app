@@ -56,6 +56,44 @@ export type {
   InterfaceIssue,
 } from '@engine/sidebar/view';
 
+/** Interface pages; the constants and filter rules are imported from '@engine/unify/interfacePage' directly. */
+export type {
+  BlockFormat,
+  BlockLayout,
+  BlockType,
+  ChartBlock,
+  ChartKind,
+  ChartSeries,
+  ControlsBlock,
+  CustomBlock,
+  DateRangeFilter,
+  FilterValues,
+  GridBlock,
+  InterfacePage,
+  PageBlock,
+  PageFilter,
+  PageScalar,
+  PageSource,
+  PageSourceState,
+  SelectFilter,
+  SourceApproval,
+  StatItem,
+  StatsBlock,
+  TableBlock,
+  TableBlockColumn,
+  TableCell,
+  TableColumn,
+  TableConflict,
+  TableEdit,
+  TableFieldColumn,
+  TableFormulaColumn,
+  TableRow,
+  TableSource,
+  TextBlock,
+  ValueFormat,
+  WorkflowSource,
+} from '@engine/unify/interfacePage';
+
 /** The plan an account is on; the usage summary weights each account by what its plan costs. */
 export interface SidebarPlan {
   name: string;

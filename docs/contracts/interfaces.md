@@ -1,7 +1,8 @@
 # Project interfaces contract (owner: main agent)
 
-An **interface** is a durable panel of controls that belongs to a **project**, not to a chat: test-mode switches,
-debug overlays, which test layout to start from, feature flags. It is a **data-only TypeScript file** that agents
+An **interface** is a durable page that belongs to a **project**, not to a chat. The simplest one is a list of
+controls: test-mode switches, debug overlays, feature flags. One with `blocks` also shows statistics and edits the game's
+data files; everything about those is in `docs/contracts/interface-pages.md`. It is a **data-only TypeScript file** that agents
 create and change with their normal file tools (search a line, edit it, edit several lines at once). The user changes
 values from the project's **Interfaces pane**; Unify writes the new value into that same file and regenerates a value
 file that the running code reads.
@@ -44,9 +45,10 @@ export default {
 } satisfies UnifyInterface
 ```
 
-- Top level: `title` (required), `description?`, `file` (required: the value file, relative to the project, forward
-  slashes; extension picks the format, see below), `tool?` + `arguments?` (optional live apply, same rules as tuning:
-  `{{id}}` is a ready literal, strings already quoted), `controls` (1-24).
+- Top level: `title` (required), `description?`, `file` (the value file, relative to the project, forward
+  slashes; extension picks the format, see below; required when there are controls), `tool?` + `arguments?` (optional live apply, same rules as tuning:
+  `{{id}}` is a ready literal, strings already quoted), `controls` (1-24; may be
+  left out when there are `blocks`), and for pages `filters?`, `data?`, `blocks?`.
 - A control is a tuning control (`TuningControl` rules in `src/engine/unify/tuning.ts`: `id`, `type`, `label`,
   `value`, `description?`, `group?`, `min/max/step/unit` for slider/number, `options` for dropdown: strings or
   `{ value, label? }`), plus `default?`: what Reset goes back to. Without `default`, Reset leaves that control alone.
@@ -60,7 +62,7 @@ export default {
 
 Whenever Unify reads or watches a project's `.unify/interfaces/` folder and it exists, it makes sure
 `.unify/interfaces/unify.d.ts` exists with the current types (rewrite only when the content differs). It exports
-`UnifyInterface` and `UnifyControl` with doc comments, so editors and `tsc` autocomplete and type-check the files.
+`UnifyInterface`, `UnifyControl` and the page types with doc comments (the full reference of every block), so editors and `tsc` autocomplete and type-check the files.
 Unify never creates the folder on its own.
 
 ## Durability (the core rule: one small mistake never ruins an interface)
@@ -75,8 +77,8 @@ Parsing is per piece, so damage stays local:
    else `default`; else the first option / `false` / `""` / min) and gets a `warning`. The file is not rewritten for
    this; the repaired value is what goes into the value file. Same for an invalid `default` (dropped, warning).
 3. **Unknown keys** are a `warning` and ignored. More than 24 controls: the extra ones are errors.
-4. **Fatal problems** (syntax so broken there is no default-export object literal, missing/invalid `title` or `file`,
-   unsupported value-file extension): the interface becomes `stale`. The pane shows the **last good version**
+4. **Fatal problems** (syntax so broken there is no default-export object literal, missing/invalid `title`, controls
+   without a valid `file`, unsupported value-file extension, no `controls` and no `blocks`): the interface becomes `stale`. The pane shows the **last good version**
    read-only with the issues, and the **value file is left untouched**. TypeScript's parser recovers from most syntax
    errors, so a typo inside one control usually only breaks that control (rule 1), not the whole file.
 5. **The value file never loses a key.** It holds every usable control's value, plus, for each broken control, the
@@ -131,21 +133,24 @@ file stays (code may still require it).
 
 `set_interface` and `delete_interface` are removed (agents edit and delete the files). One tool remains:
 
-### `read_interfaces { interface_id? }`
-Description: "List the project's durable switches (.unify/interfaces/<id>.ts files the user changes from the
-Interfaces pane) with their current values and any problems. Call it after creating or editing an interface file to
-check it. With no interfaces yet, it returns the file format and an example."
-Returns JSON text `[{ interfaceId, title, definitionFile, valueFile, values, issues, stale? }]` (paths relative to the
-project), and, when there are no interfaces or none match, the format help: the example above plus 6-8 lines of
+### `read_interfaces { interface_id?, format? }`
+Description: "List the project's interfaces (.unify/interfaces/<id>.ts files the user opens in Unify: switches,
+statistics dashboards, balance sheets) with their values and any problems, including blocks that get nothing from
+their data. Call it after creating or editing an interface file to check it. format: true returns the file format with
+every block type and examples; so does a project with no interfaces."
+Returns JSON text `[{ interfaceId, title, definitionFile, valueFile?, values, issues, stale?, sources?, problems? }]`
+(paths relative to the project; `sources: [{ id, state, updated?, error? }]`; `problems` from `checkPage` with the saved
+data, freshly read table files and the starting filter values), and, when there are no interfaces or none match, the format help: the example above plus 6-8 lines of
 rules. Unknown id → isError (with the format help).
 
 ## Agent context
 
 Every chat's agent instructions (where `chatStorageInstructions` is added) include one short line:
-`Durable user switches live in .unify/interfaces/<id>.ts (data-only TS; read_interfaces shows the format). Edit
-those files to add or change them; use add_tuning_panel only for temporary feel-tuning.`
+`The project's interfaces (switches, statistics dashboards, balance sheets the user opens in Unify) live in
+.unify/interfaces/<id>.ts (data-only TS; read_interfaces { format: true } shows the format). Edit those files to add or
+change them; use add_tuning_panel only for temporary feel-tuning.`
 When the project has interfaces, append: `Current: <title> (<valueFile>): <id>=<value>, ...; ...`, the whole line
-under ~600 characters (truncate with "…").
+under ~600 characters (truncate with "…"). An interface without controls is listed by title only.
 
 ## Value file formats (shared with tuning panels: `src/engine/unify/valueFiles.ts`)
 
@@ -164,7 +169,7 @@ must be inside the project.
 
 `ProjectInterface` and `InterfaceIssue` (see view.ts for the doc comments): `interfaceId`, `project`,
 `definitionFile`, `title`, `description?`, `controls` (usable ones; `value` = current, `initial` = `default` ??
-`value`), `apply`, `applyState?`, `issues`, `stale?`, `problem?`, `updatedAt`.
+`value`), `page?`, `apply` (`file` is `''` without controls), `applyState?`, `issues`, `stale?`, `problem?`, `updatedAt`.
 
 ## Engine module split
 
@@ -174,6 +179,7 @@ must be inside the project.
   export interface ParsedInterface {
     title?: string; description?: string; file?: string; tool?: string; arguments?: Record<string, unknown>;
     controls: ParsedControl[];          // usable controls, file order, values already repaired
+    page?: InterfacePage;               // set when the file has a `blocks` list
     brokenControlIds: string[];         // ids of controls that are present but broken
     issues: InterfaceIssue[];           // sorted by line
     fatal: boolean;                     // see Durability rule 4
@@ -181,15 +187,18 @@ must be inside the project.
   export function parseInterfaceSource(source: string): ParsedInterface;
   /** New source with that control's value replaced (or inserted). Throws if the control can't be found or the result doesn't read back. */
   export function patchInterfaceValues(source: string, values: Record<string, TuningValue>): string;
+  /** New source with those blocks' `layout` replaced or inserted. Same guarantees as patchInterfaceValues. */
+  export function patchInterfaceLayout(source: string, layouts: Record<string, BlockLayout>): string;
   export function interfaceTypesSource(): string;   // content of unify.d.ts
   export const INTERFACE_FORMAT_HELP: string;       // example + rules, for read_interfaces
   ```
   Loads `typescript` lazily (`createRequire`) the first time it parses; `typescript` is a runtime dependency and an
   esbuild external of the engine bundle.
 - `src/engine/host/interfaces.ts`: watching, last good versions, value-file writes, pane messages, live apply,
-  agent notes, `read_interfaces`, the context line.
+  agent notes, `read_interfaces`, the context line, `interfaceLayout`. Exports `atomicWrite`.
+- `src/engine/host/interfaceData.ts`, `src/engine/unify/{interfacePage,pageExpression,pageScope,tableSource}.ts`: pages.
 
-## Messages (unchanged shapes)
+## Messages (pages: see interface-pages.md)
 
 Renderer → engine: `interfacesWatch { project }`, `interfaceChange { project, interfaceId, values }` (ignored for
 stale interfaces and unknown controls), `interfaceAction { project, interfaceId, action: 'reset' | 'delete' }`. Opening the file uses the existing
@@ -207,13 +216,13 @@ Companion: not on the phone in this version.
 
 ## Renderer
 
-- Pane kind `'interfaces'` (singleton), opened from the rail's Panes menu, the layout menu and empty slots.
+- The pane, its list and the page header: `interface-pages.md`, "Renderer". A controls-only interface shows as below.
 - Header: "Interfaces" + `ProjectSwitch`.
-- One card per interface: title, description, controls (shared `TuningControlInput`), Reset (disabled when no
+- The open interface: title, description, controls (shared `TuningControlInput`), Reset (disabled when no
   control with a default differs from it), overflow menu with Open file and Delete (confirm: "Delete this interface?
   Its value file stays in the project."). Footer caption: the definition file and the value file, relative.
 - Issues: errors and warnings listed on the card (`line N: message`); an issue with `controlId` of a usable control
   shows under that control instead. Clicking an issue opens the file at that line (`openFile`).
 - `stale`: controls disabled, a one-line notice "The file has errors; showing the last working version." above them.
 - `problem` with no controls: the problem text and the issues.
-- Empty state: "No interfaces yet. Ask an agent to make one, e.g. "add a test mode switch"."
+- Empty state: "No interfaces yet. Ask an agent to make one, for example a test mode switch, game statistics or a balance sheet."

@@ -664,6 +664,93 @@ test('checkpoint takes effect after a successful turn and opens the next prompt 
   assert.equal(record.checkpoint, undefined);
 });
 
+/** A chat whose first turn runs `firstTurn`; `finished()` counts the turn ends announced, which reach the phone and the desktop together. */
+function finishingChat(firstTurn) {
+  const record = { id: 'one', modelName: 'Model', provider: 'claude-cli', backend: 'default', accountId: 'account', name: 'Chat' };
+  const { host, messages } = preparePromptHost([record]);
+  const chat = promptChat(record);
+  Object.assign(chat, { runtime: undefined, cli: {} });
+  const turns = [];
+  const notices = [];
+  host.chats.set(record.id, chat);
+  Object.assign(host, {
+    notifyDesktop: (title, body) => { notices.push([title, body]); },
+    loadChat: async () => chat, delegateConfig: () => ({}), shareGlobalInstructions: async () => {}, childRuns: new Set(),
+    oauthAccounts: { get: () => ({ id: 'account', provider: 'claude-cli' }) },
+    promptPooled: async (_cli, turn) => {
+      turns.push({ prompt: turn.prompt, finishedBefore: finished() });
+      turn.onText(`Reply ${turns.length}`);
+      if (turns.length === 1) await firstTurn(host, chat);
+      return 'session';
+    },
+  });
+  const finished = () => {
+    const count = messages.filter(message => message.type === 'turnFinished').length;
+    assert.equal(notices.length, count);
+    return count;
+  };
+  const settle = async count => { for (let tries = 0; (turns.length < count || chat.running) && tries < 200; tries++) await new Promise(resolve => setTimeout(resolve, 5)); };
+  return { host, chat, turns, notices, finished, settle };
+}
+
+test('an ordinary turn announces its end once', async () => {
+  const { host, finished } = finishingChat(() => {});
+  await host.sendPrompt('first');
+  assert.equal(finished(), 1);
+});
+
+test('a checkpoint that continues the task is not announced as the end of the turn', async () => {
+  const { host, turns, notices, finished, settle } = finishingChat(async (host, chat) => {
+    chat.compactWatch = { threshold: 1, askedAt: 2 };
+    await host.handleDelegateCall('owner', 'checkpoint', { summary: 'Half done', reason: 'compact' });
+  });
+  await host.sendPrompt('first');
+  await settle(2);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].finishedBefore, 0);
+  assert.equal(finished(), 1);
+  assert.deepEqual(notices, [['Chat', 'Reply 2']]);
+});
+
+test('a stopped turn is announced as cancelled', async () => {
+  const { host, notices, finished } = finishingChat((_host, chat) => { chat.cancelRequested = true; });
+  await host.sendPrompt('first');
+  assert.equal(finished(), 1);
+  assert.deepEqual(notices, [['Chat', 'Turn cancelled.']]);
+});
+
+test('background subagents stopping are not announced as the end of the turn', async () => {
+  const task = id => ({ id, label: id, afterTurn: 'resume', done: false, finished: Promise.resolve() });
+  const { host, chat, turns, finished, settle } = finishingChat((_host, chat) => {
+    for (const id of ['a', 'b']) chat.background.set(id, task(id));
+  });
+  await host.sendPrompt('first');
+  for (const id of ['a', 'b']) {
+    assert.equal(finished(), 0);
+    Object.assign(chat.background.get(id), { done: true, result: { text: 'report' } });
+    host.backgroundSettled(chat);
+  }
+  await settle(2);
+  assert.match(turns[1].prompt, /Background subagent results/);
+  assert.equal(turns[1].finishedBefore, 0);
+  assert.equal(finished(), 1);
+  // A late settle of a cancelled subagent does not announce the same turn again.
+  host.backgroundSettled(chat);
+  assert.equal(finished(), 1);
+});
+
+test('subagents whose results are held announce the end when the last one stops', async () => {
+  const { host, chat, turns, finished } = finishingChat((_host, chat) => {
+    chat.background.set('a', { id: 'a', label: 'a', afterTurn: 'hold', done: false, finished: Promise.resolve() });
+  });
+  await host.sendPrompt('first');
+  assert.equal(finished(), 0);
+  chat.background.get('a').done = true;
+  host.backgroundSettled(chat);
+  assert.equal(finished(), 1);
+  assert.equal(turns.length, 1);
+});
+
 test('idle Claude sessions reset only above the hint', async () => {
   for (const [tokens, expected] of [[80000, true], [79999, false]]) {
     const record = { id: 'one', modelName: 'Model', provider: 'claude-cli', backend: 'default', accountId: 'account', cliSessionId: 'old', name: 'Chat', contextTokens: tokens, lastTurnAt: Date.now() - 61 * 60_000 };

@@ -5,15 +5,19 @@
  *   interfaceChange    → stores the values and re-sends the list (ignored for stale interfaces)
  *   interfaceAction    → reset (back to `initial`) or delete, then re-sends the list
  *
+ * Pages (blocks, data, table edits) are sampled and answered by mockInterfacePages.ts.
+ *
  * Modes (`?interfaces=`): `empty` sends an empty list; `stale` marks "Debug overlay" stale (its file lost its
- * title), so the read-only last working version shows.
+ * title), so the read-only last working version shows. `nodata`, `approval` and `error` are about pages.
  *
  * "Debug overlay" has a checkbox and a dropdown; "Spawn rate" has a slider and a `problem`; "Test mode" has
  * issues: a warning on a usable control (its value was repaired) and an error for a broken control (listed).
  */
 import type { InterfaceIssue, ProjectInterface, SidebarHostMessage, TuningValue } from '../protocol';
+import { createMockPages, samplePages } from './mockInterfacePages';
 
-export type MockInterfacesMode = 'empty' | 'stale' | undefined;
+export const mockInterfacesModes = ['empty', 'stale', 'nodata', 'approval', 'error'] as const;
+export type MockInterfacesMode = typeof mockInterfacesModes[number] | undefined;
 
 type InterfaceMessage =
   | { type: 'interfacesWatch'; project: string }
@@ -31,6 +35,7 @@ function sampleInterfaces(project: string, mode: MockInterfacesMode): ProjectInt
     { severity: 'error', line: 2, message: '"title" must be a non-empty string.' },
   ];
   return [
+    ...samplePages(project, relative => joinPath(project, relative)),
     {
       interfaceId: 'debug-overlay',
       project,
@@ -119,6 +124,13 @@ export function createMockInterfaces(emit: (message: SidebarHostMessage) => void
     send(project);
   };
 
+  const handlePages = createMockPages(
+    emit,
+    mode === 'empty' || mode === 'stale' ? undefined : mode,
+    (project, interfaceId) => listFor(project).find(item => item.interfaceId === interfaceId),
+    update,
+  );
+
   return (raw: { type: string }): boolean => {
     const message = raw as InterfaceMessage;
     switch (message.type) {
@@ -138,7 +150,7 @@ export function createMockInterfaces(emit: (message: SidebarHostMessage) => void
           : item.stale ? item : { ...item, updatedAt: Date.now(), controls: item.controls.map(control => ({ ...control, value: control.initial })) });
         return true;
       default:
-        return false;
+        return handlePages(raw);
     }
   };
 }

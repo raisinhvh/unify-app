@@ -102,7 +102,7 @@ export class CompanionCache {
 	/** Latest shutdown message while the one-shot shutdown is armed, so a phone that connects later sees it. */
 	private shutdown: SidebarHostMessage | undefined;
 
-	record(message: SidebarHostMessage): SidebarHostMessage | undefined {
+	record(message: SidebarHostMessage): void {
 		const routed = message as SidebarHostMessage & { sessionId?: string; id?: string };
 		if ((snapshotTypes as readonly string[]).includes(message.type)) {
 			this.globals.set(message.type, message);
@@ -114,9 +114,7 @@ export class CompanionCache {
 			this.shutdown = undefined;
 		}
 		if (message.type === 'runState' && routed.sessionId) {
-			const previous = this.runs.get(routed.sessionId);
 			this.runs.set(routed.sessionId, message);
-			return previous;
 		}
 		if (message.type === 'queueState' && routed.sessionId) {
 			this.queues.set(routed.sessionId, message);
@@ -128,7 +126,6 @@ export class CompanionCache {
 			const requestType = message.type === 'approvalResolved' ? 'approvalRequest' : 'questionRequest';
 			this.pending.delete(`${requestType}:${routed.id}`);
 		}
-		return undefined;
 	}
 
 	snapshot(): SidebarHostMessage[] {

@@ -1,0 +1,650 @@
+/*
+ * The balance sheet (GridBlock.tsx, page/grid/). Column widths come from layout.ts as --sheet-w<n>; the sizes of the
+ * old value (0.86em) and the headings (0.92em) are also in grid/measure.ts.
+ */
+.grid-block {
+  --sheet-line: max(var(--row-h), calc(26px * var(--text-scale, 1)));
+  --sheet-pad: calc(8px * var(--space-scale, 1));
+  --sheet-ground: var(--surface);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  font-size: calc(12px * var(--text-scale, 1));
+  color: var(--text);
+  container-type: inline-size;
+}
+
+/* ---------- Line on top ---------- */
+
+.sheet-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(10px * var(--space-scale, 1));
+  padding-bottom: calc(6px * var(--space-scale, 1));
+}
+
+.sheet-filter {
+  display: flex;
+  flex: 0 1 190px;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  height: calc(26px * var(--space-scale, 1));
+  padding: 0 4px 0 8px;
+  color: var(--text2);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+}
+
+.sheet-filter:focus-within {
+  border-color: var(--text3);
+}
+
+.sheet-filter input {
+  flex: 1;
+  width: 0;
+  height: 100%;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.sheet-filter input::placeholder {
+  color: var(--text2);
+}
+
+.sheet-hint-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-keys-button {
+  flex: none;
+}
+
+.sheet-keys {
+  width: 340px;
+  padding: 12px;
+}
+
+.sheet-keys h4 {
+  margin: 0 0 6px;
+}
+
+.sheet-keys dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+.sheet-keys dl + h4 {
+  margin-top: 14px;
+}
+
+.sheet-keys dl > div {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  gap: 10px;
+}
+
+.sheet-keys dt {
+  color: var(--text);
+}
+
+.sheet-keys dd {
+  margin: 0;
+  color: var(--text2);
+}
+
+.sheet-problem {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: calc(6px * var(--space-scale, 1));
+  color: var(--del);
+}
+
+/* ---------- Table ---------- */
+
+.sheet {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-sample {
+  position: absolute;
+  visibility: hidden;
+  height: var(--sheet-line);
+  padding: 0 var(--sheet-pad);
+}
+
+.sheet-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-width: 100%;
+  background: var(--sheet-ground);
+  border-bottom: var(--line-divider);
+}
+
+.sheet-body {
+  position: relative;
+  min-width: 100%;
+}
+
+.sheet-row {
+  display: flex;
+}
+
+.sheet-line {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: var(--sheet-line);
+}
+
+.sheet-cell {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--sheet-pad);
+  color: var(--text);
+  white-space: nowrap;
+  background: var(--sheet-ground);
+  outline: none;
+  cursor: default;
+}
+
+.sheet-line .sheet-cell {
+  border-bottom: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.sheet-cell.name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  font-weight: 500;
+}
+
+.sheet.sideways .name {
+  border-right: var(--line-divider);
+}
+
+.sheet-cell.right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.sheet-cell.calculated {
+  color: var(--text2);
+  background: color-mix(in srgb, var(--text) 3%, var(--sheet-ground));
+}
+
+.sheet-cell.locked {
+  color: var(--text2);
+}
+
+.sheet-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Header ---------- */
+
+.sheet-column-group {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  height: calc(22px * var(--text-scale, 1));
+  padding: 0 var(--sheet-pad);
+  overflow: hidden;
+  color: var(--text2);
+  font-size: 0.92em;
+  background: var(--sheet-ground);
+}
+
+.sheet-column-group.name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+.sheet-column-group.named span {
+  flex: 1;
+  overflow: hidden;
+  padding-bottom: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: var(--line-divider);
+}
+
+.sheet-heading {
+  align-items: flex-end;
+  padding-top: calc(6px * var(--space-scale, 1));
+  padding-bottom: calc(6px * var(--space-scale, 1));
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text2);
+  cursor: pointer;
+}
+
+.sheet-heading:hover,
+.sheet-heading.active {
+  color: var(--text);
+}
+
+.sheet-heading-text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.92em;
+  white-space: normal;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sheet-sorted {
+  flex: none;
+  margin-bottom: 2px;
+  color: var(--text);
+}
+
+/* ---------- Group lines ---------- */
+
+.sheet-group {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100cqi;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 var(--sheet-pad) 5px;
+  color: var(--text2);
+}
+
+.sheet-group-name {
+  font-weight: 600;
+}
+
+.sheet-line-group {
+  border-bottom: var(--stroke-divider) var(--stroke-style) color-mix(in srgb, var(--border) 45%, transparent);
+  box-sizing: border-box;
+}
+
+/* ---------- Changed cells ---------- */
+
+.sheet-cell.pending {
+  color: var(--text);
+  background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--sheet-ground);
+}
+
+.sheet-cell.pending .sheet-value {
+  font-weight: 600;
+}
+
+.sheet-cell.outdated {
+  background: color-mix(in srgb, var(--warn) 18%, var(--sheet-ground));
+}
+
+.sheet-cell.outdated .sheet-direction {
+  color: var(--warn);
+}
+
+.sheet-cell.moved {
+  color: var(--text);
+}
+
+.sheet-old {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  font: inherit;
+  font-size: 0.86em;
+  font-weight: 400;
+  color: var(--text2);
+  text-decoration: line-through;
+  background: none;
+  border: 0;
+}
+
+/* Only in the cell the user is on, so a click that is meant to select a cell never takes its edit back. */
+button.sheet-old {
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.sheet-cell.active button.sheet-old {
+  pointer-events: auto;
+}
+
+button.sheet-old:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.sheet-direction {
+  flex: none;
+  color: var(--text2);
+}
+
+.sheet-hint {
+  position: absolute;
+  inset: 0;
+}
+
+.sheet-tip {
+  display: grid;
+  gap: 4px;
+  max-width: 32ch;
+  white-space: pre-line;
+}
+
+.sheet-note {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--text2);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  pointer-events: none;
+}
+
+.sheet-toggle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+}
+
+.sheet-choice {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--text2);
+  background: none;
+  border: 0;
+}
+
+/* ---------- Selection ---------- */
+
+.sheet-cell.selected:not(.active)::before {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  content: '';
+  pointer-events: none;
+}
+
+.sheet-cell::after {
+  position: absolute;
+  inset: 0 0 -1px 0;
+  z-index: 2;
+  border: 0 solid var(--accent);
+  content: '';
+  pointer-events: none;
+}
+
+.sheet-cell.edge-top::after {
+  border-top-width: 1.5px;
+}
+
+.sheet-cell.edge-bottom::after {
+  border-bottom-width: 1.5px;
+}
+
+.sheet-cell.edge-left::after {
+  border-left-width: 1.5px;
+}
+
+.sheet-cell.edge-right::after {
+  border-right-width: 1.5px;
+}
+
+.sheet-cell.edge-fill::after {
+  border-style: dashed;
+}
+
+.sheet-cell.active::after,
+.sheet-heading:focus-visible::after {
+  border-width: 1.5px;
+}
+
+.sheet-heading.active:not(:focus)::after {
+  border-width: 0;
+}
+
+/* The ring stays while the focus is elsewhere, only quieter. */
+.grid-block:not(:focus-within) .sheet-cell::after {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.sheet-handle {
+  position: absolute;
+  right: -3px;
+  bottom: -4px;
+  z-index: 4;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border: 1px solid var(--sheet-ground);
+  cursor: crosshair;
+}
+
+.sheet-handle::before {
+  position: absolute;
+  inset: -5px;
+  content: '';
+}
+
+@media (pointer: coarse) {
+  .sheet-handle {
+    display: none;
+  }
+}
+
+.sheet-cell.editing {
+  background: var(--sheet-ground);
+}
+
+.sheet-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--sheet-pad);
+  font: inherit;
+  font-variant-numeric: inherit;
+  color: var(--text);
+  user-select: text;
+  background: var(--sheet-ground);
+  border: 0;
+  outline: none;
+}
+
+.sheet-input:focus-visible {
+  outline: none;
+}
+
+.sheet-input.right {
+  text-align: right;
+}
+
+/* ---------- At a cell ---------- */
+
+.sheet-bubble {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(300px, calc(100cqi - 12px));
+  padding: 6px 9px;
+  color: var(--text);
+  background: var(--raised);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-pop);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-bubble:not(.conflict) {
+  pointer-events: none;
+}
+
+.sheet-bubble.error {
+  color: var(--del);
+}
+
+.sheet-bubble.conflict {
+  padding: 10px;
+}
+
+.sheet-conflict {
+  display: grid;
+  gap: 10px;
+}
+
+.sheet-conflict p {
+  margin: 0;
+  color: var(--text2);
+  line-height: 1.45;
+}
+
+.sheet-conflict strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sheet-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sheet-conflict-actions .button {
+  height: calc(26px * var(--space-scale, 1));
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+/* ---------- Apply ---------- */
+
+.sheet-apply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  box-sizing: border-box;
+  min-height: calc(42px * var(--space-scale, 1));
+  padding: calc(8px * var(--space-scale, 1)) 0 0 var(--sheet-pad);
+  border-top: var(--line-divider);
+}
+
+.sheet-apply-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 0;
+}
+
+.sheet-apply-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-apply-done {
+  color: var(--add);
+}
+
+.sheet-apply-problem {
+  color: var(--del);
+}
+
+.sheet-apply-outdated {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text2);
+}
+
+.sheet-apply-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.sheet-apply-actions .button {
+  height: calc(28px * var(--space-scale, 1));
+  font-size: calc(12px * var(--text-scale, 1));
+}
+
+/* ---------- Rest ---------- */
+
+.sheet-empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  margin: 0;
+  color: var(--text2);
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.sheet-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 480px) {
+  .sheet-filter {
+    flex-basis: 150px;
+  }
+
+  /* Beside the search field only a few letters would fit; Keys holds the same help. */
+  .sheet-filter + .sheet-hint-text {
+    visibility: hidden;
+  }
+}

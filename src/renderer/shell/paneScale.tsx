@@ -7,7 +7,8 @@
  *   scaleFor(width, fullWidth)   the same rule as a number (the Files tree, the terminal's font size)
  *   createElementSize()          [ref, size] from a ResizeObserver
  *
- * Users: shell/PaneContent.tsx (Files / Knowledge tree, Terminal, Source Control, Interfaces, To-do), screens/chats/ChatPane.tsx.
+ * Users: shell/PaneContent.tsx (Files / Knowledge tree, Terminal, Source Control, To-do), screens/chats/ChatPane.tsx.
+ * Interfaces is the exception: its pages rearrange their blocks for the pane's real width, so they never scale.
  * Styles: paneScale.css.
  */
 import { createSignal, onCleanup, type Accessor, type JSX } from 'solid-js';
@@ -22,7 +23,6 @@ export const paneFullWidth = {
   chat: 480,
   sourceControl: 360,
   terminal: 480,
-  interfaces: 360,
   todo: 320,
 } as const;
 

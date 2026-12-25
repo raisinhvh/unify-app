@@ -63,6 +63,7 @@ import * as workflows from './host/workflows';
 import * as browser from './host/browser';
 import * as tuning from './host/tuning';
 import * as interfaces from './host/interfaces';
+import * as interfaceData from './host/interfaceData';
 import * as todo from './host/todo';
 import * as checks from './host/checks';
 import type { TuningPanel } from './sidebar/view';
@@ -252,6 +253,7 @@ class ExtensionHost implements vscode.Disposable {
       this.output, this.sidebar, this.sync,
       { dispose: () => clearInterval(keepAliveTimer) },
       { dispose: () => interfaces.disposeInterfaceWatchers() },
+      { dispose: () => interfaceData.disposeInterfaceData() },
       { dispose: () => this.stopChecks() },
       { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); this.whisperServer?.dispose(); } },
       this.toolpacks.onChange(() => this.postToolpacks()),
@@ -358,12 +360,12 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces & typeof todo & typeof checks;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces & typeof interfaceData & typeof todo & typeof checks;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces, todo, checks);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces, interfaceData, todo, checks);
 // Keep browser teardown alongside session deletion without changing the session storage module.
 const deleteSessionWithoutBrowser = sessions.deleteSession;
 ExtensionHost.prototype.deleteSession = async function (id: string): Promise<void> {

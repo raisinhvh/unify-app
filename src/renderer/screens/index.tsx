@@ -9,6 +9,7 @@ import type { RouteId } from '../router';
 import { AgentsScreen } from './agents/AgentsScreen';
 import { ChecksScreen } from './checks/ChecksScreen';
 import { HubScreen } from './hub/HubScreen';
+import { InterfacesScreen } from './interfaces/InterfacesScreen';
 import { KnowledgeScreen } from './knowledge/KnowledgeScreen';
 import { ProvidersScreen } from './providers/ProvidersScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
@@ -17,11 +18,12 @@ import { ToolpacksScreen } from './toolpacks/ToolpacksScreen';
 import { UpdatesScreen } from './updates/UpdatesScreen';
 import { WorkflowsScreen } from './workflows/WorkflowsScreen';
 
-type ScreenRoute = 'knowledge' | 'workflows' | 'checks' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'stats' | 'settings' | 'updates' | 'setup';
+type ScreenRoute = 'knowledge' | 'workflows' | 'interfaces' | 'checks' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'stats' | 'settings' | 'updates' | 'setup';
 
 const screens: Record<ScreenRoute, () => JSX.Element> = {
   knowledge: () => <KnowledgeScreen />,
   workflows: () => <WorkflowsScreen />,
+  interfaces: () => <InterfacesScreen />,
   checks: () => <ChecksScreen />,
   toolpacks: () => <ToolpacksScreen />,
   hub: () => <HubScreen />,

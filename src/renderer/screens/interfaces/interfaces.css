@@ -1,5 +1,6 @@
 /* Interfaces pane body (InterfacesPane.tsx). Control rows come from tuning-panel.css. The pane can be narrow:
-   every row has min-width: 0, long titles and paths wrap or ellipsize instead of pushing the card wider. */
+   every row has min-width: 0, long titles and paths wrap or ellipsize instead of pushing it wider. An open page:
+   page/page.css. */
 
 .interfaces-view {
   display: flex;
@@ -24,67 +25,82 @@
 
 .interfaces-note {
   margin: 0;
-  padding: 8px 4px;
+  max-width: 60ch;
+  padding: 8px 12px;
   color: var(--text2);
   font-size: calc(12px * var(--text-scale, 1));
   overflow-wrap: anywhere;
 }
 
-/* Spacing between cards is padding on the Collapse wrapper (Collapse measures offsetHeight, not margins). */
+/* Spacing between rows is padding (AnimatedList measures offsetHeight, not margins). */
 .interfaces-item {
-  padding-bottom: 8px;
+  padding-bottom: 2px;
 }
 
-.interface-card {
+.interface-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
-  padding: 12px 12px 10px 14px;
-  background: var(--fill-box);
-  border: var(--line-box);
-  border-radius: var(--radius-card);
-}
-
-.interface-card-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.interface-card-head .tuning-head {
-  flex: 1 1 auto;
-}
-
-.interface-card-title {
+  padding: 10px 12px;
   color: var(--text);
+  background: none;
+  border: none;
+  border-radius: var(--radius-row);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.interface-row:hover {
+  background: var(--fill-hover);
+}
+
+.interface-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interface-row-title {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.interface-card-more {
-  flex: none;
-  margin: -4px -4px 0 0;
+.interface-row-description {
+  color: var(--text2);
+  overflow-wrap: anywhere;
 }
 
-.interface-card-actions {
+.interface-row-facts {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 0 14px;
+  color: var(--text3);
 }
 
-.interface-card-foot {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.interface-row-problem {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.interface-row-problem.error {
+  color: var(--del);
+}
+
+.interface-row-chevron {
+  flex: none;
+  color: var(--text3);
 }
 
 /* Padding, not margin: Collapse measures offsetHeight. */
 .interface-confirm-space {
-  padding-bottom: 10px;
+  padding: 0 12px 10px;
 }
 
 .interface-confirm {
@@ -115,28 +131,6 @@
   color: var(--del);
 }
 
-/* Stale notice, controls and the card's issue list: one flex child of the card. */
-.interface-card-section {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-/* Padding, not margin: Collapse measures offsetHeight. */
-.interface-stale-space {
-  padding-bottom: 12px;
-}
-
-.interface-stale {
-  padding: 5px 10px;
-  color: var(--text2);
-  background: var(--fill-hover);
-  border-radius: var(--radius-row);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .interface-controls {
   display: flex;
   flex-direction: column;
@@ -160,10 +154,6 @@
 
 .interface-control-issues > .interface-issues {
   grid-column: 2;
-}
-
-.interface-card-issues.spaced {
-  padding-top: 12px;
 }
 
 .interface-issues {
@@ -213,7 +203,6 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  margin-top: -4px;
   color: var(--text3);
   font-family: var(--font-mono, ui-monospace, monospace);
   white-space: nowrap;

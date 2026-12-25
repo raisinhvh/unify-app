@@ -1,0 +1,252 @@
+/* One open interface (PageView.tsx): header, filters, notices, and the page under them that scrolls. */
+
+.page-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  container: page / inline-size;
+}
+
+/* ---------- Header ---------- */
+
+.page-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px 8px 8px;
+}
+
+.page-back .icon {
+  transform: rotate(180deg);
+}
+
+.page-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-weight: 600;
+}
+
+h2.page-title {
+  padding: 0 6px;
+}
+
+.page-title-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(28px * var(--text-scale, 1));
+  padding: 0 6px;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.page-title-button:hover,
+.page-title-button.open {
+  background: var(--fill-hover);
+}
+
+.page-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-title-chevron {
+  flex: none;
+  color: var(--text3);
+}
+
+.page-header-actions {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 96px;
+}
+
+.page-age {
+  min-width: 0;
+  margin-right: 4px;
+  overflow: hidden;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-refresh {
+  flex: none;
+}
+
+/* ---------- Filters ---------- */
+
+.page-fixed {
+  flex: none;
+}
+
+.page-filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+  padding: 0 16px 10px;
+}
+
+.page-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-filter-label {
+  flex: none;
+  color: var(--text2);
+}
+
+.page-filter-select {
+  min-width: 0;
+}
+
+/* ---------- The page ---------- */
+
+.page-scroll {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  /* The scrollbar gutter fills the rest of the right margin. */
+  padding: 4px 6px 24px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.page-description {
+  max-width: 72ch;
+  margin: 0;
+  padding-bottom: 12px;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+/* Padding, not margin: Collapse and AnimatedList measure offsetHeight. */
+.page-notice-space,
+.page-notice-issues {
+  padding-bottom: 12px;
+}
+
+.page-notice {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 8px 8px 12px;
+  color: var(--text);
+  background: var(--fill-hover);
+  border-radius: var(--radius-row);
+}
+
+.page-notice-row,
+.page-approval-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page-notice-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-notice-row > .page-notice-text,
+.page-approval-head > .page-notice-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.page-notice-text.error {
+  color: var(--del);
+}
+
+.page-notice-detail {
+  display: block;
+  color: var(--text2);
+}
+
+.page-approval {
+  padding: 12px;
+}
+
+.page-approval-command {
+  max-height: calc(160px * var(--text-scale, 1));
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.page-approval-path {
+  margin: 8px 0 0;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- An interface with only controls ---------- */
+
+.page-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.page-controls-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ---------- Narrow panes ---------- */
+
+@container page (width < 480px) {
+  .page-header {
+    padding-right: 8px;
+  }
+
+  .page-age-prefix {
+    display: none;
+  }
+
+  .page-filters {
+    padding: 0 12px 10px;
+  }
+
+  .page-scroll {
+    padding: 4px 4px 16px 12px;
+  }
+}

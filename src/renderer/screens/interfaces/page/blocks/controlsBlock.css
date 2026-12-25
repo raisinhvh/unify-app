@@ -1,0 +1,25 @@
+/* Controls block: its groups stand side by side when there is room. Rows come from chats/tuning-panel.css. */
+
+.controls-block {
+  min-width: 0;
+  container: controls / inline-size;
+}
+
+.controls-block .interface-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 480px));
+  gap: 14px 32px;
+  align-items: start;
+}
+
+@container controls (width < 300px) {
+  .controls-block .tuning-control,
+  .controls-block .interface-control-issues {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .controls-block .interface-control-issues > .interface-issues {
+    grid-column: 1;
+  }
+}

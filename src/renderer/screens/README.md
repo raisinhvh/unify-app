@@ -5,7 +5,8 @@ One folder per route. `screens/index.tsx` maps each route to its screen.
 | Route | Folder | Entry | Figma |
 | --- | --- | --- | --- |
 | chats (Home, panes, Chats panel) | `chats/` | `Home`, `ChatPane`, `ChatsPanel` (drawn by the Shell) | 10, 10b, 11, 11b, 12, 13, 14 |
-| files, knowledge, terminal, git, interfaces, image | `files/`, `knowledge/`, `terminal/`, `git/`, `interfaces/` | not routes: panes in the workspace (`shell/PaneContent.tsx`) use `FilesPanel` + `FilesEditor`, `KnowledgePanel` + `KnowledgeContent`, `TerminalView`, `GitView`, `InterfacesView` (project interfaces, docs/contracts/interfaces.md; state in `interfaces/state.ts`, mocked in `dev/mockInterfaces.ts`: `?pane=interfaces` shows the pane alone, `&interfaces=empty|stale` the empty and stale states) | 20, 21 |
+| files, knowledge, terminal, git, image | `files/`, `knowledge/`, `terminal/`, `git/` | not routes: panes in the workspace (`shell/PaneContent.tsx`) use `FilesPanel` + `FilesEditor`, `KnowledgePanel` + `KnowledgeContent`, `TerminalView`, `GitView` | 20, 21 |
+| interfaces | `interfaces/` | `InterfacesScreen` (full width) and `InterfacesPane` (pane), both showing `InterfacesView`: the list, or one page. See Interfaces below | none |
 | toolpacks | `toolpacks/` | `ToolpacksScreen` | 22 |
 | hub | `hub/` | `HubScreen` | 23 |
 | providers | `providers/` | `ProvidersScreen` (+ `ProvidersPanel`) | 24, 24b, 24c |
@@ -34,6 +35,20 @@ Files, Knowledge and Terminal are no longer routes. They are pane kinds (`shell/
 panels and content halves. Persisted `files` or `knowledge` routes migrate to the chats route with that pane open.
 Files, Terminal, Source Control and Interfaces share one rail entry, Panes, whose menu (`shell/PaneMenu.tsx`) lists
 them; the layout menu and empty slots use the same list (`paneChoices()`). A new pane kind a user can open goes there.
+
+## Interfaces
+
+Pages agents build for a project (docs/contracts/interfaces.md). State is in `interfaces/state.ts`; a page is drawn by
+`interfaces/page/PageView.tsx` (header, filters, notices, then `BlockGrid.tsx`).
+
+- `page/placement.ts` decides where blocks go (pure, `test/block-placement.test.mjs`), `page/blockDrag.ts` is what a
+  move or resize does and saves, `BlockGrid.tsx` measures and draws.
+- `page/blocks/` has one component per block type. It gets its data from `page/model.ts` and an exact box from the frame.
+- Pages lay out at the real width of their pane (12, 6 or 1 columns), so the pane is not scaled like other narrow panes.
+- Several panes can show different pages: `openPane('interfaces', { interfaceId, beside: true })`. Without `beside`,
+  an open pane is reused.
+- Preview: `?fixture=home&pane=interfaces&page=<id>`, without `page` for the list, and
+  `&interfaces=empty|stale|nodata|approval|error` for the states (`dev/mockInterfaces.ts`, `dev/mockInterfacePages.ts`).
 
 Tuning cards and interface cards share their controls: `chats/TuningControlInput.tsx` (`createControlEditor` for the
 optimistic, throttled edits, `TuningControlList` for the rows).

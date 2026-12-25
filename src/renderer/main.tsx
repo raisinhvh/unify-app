@@ -16,6 +16,13 @@ async function boot(): Promise<void> {
   // Accessibility scales and flags go on <html> before anything renders, in the main window and pop-outs alike.
   const { applyAccessibility } = await import('./theme/accessibility');
   applyAccessibility();
+  // Dev only: `?blocks=<interfaceId>` shows the blocks of a sample interface page alone (dev/BlockPreview.tsx).
+  const preview = new URLSearchParams(location.search);
+  if (import.meta.env.DEV && preview.has('blocks')) {
+    const { startBlockPreview } = await import('./dev/BlockPreview');
+    startBlockPreview(root, preview);
+    return;
+  }
   // A pop-out window (`?popout=<chatId>`) shows just that chat; it posts only `ready` and never moves main state.
   const chatId = popoutChatId();
   if (chatId) {

@@ -1,8 +1,13 @@
-import { createRequire } from 'node:module';
+/** Parse and patch data-only interface definitions without executing their TypeScript. */
 import type * as TypeScript from 'typescript';
 import type { InterfaceIssue, TuningControl, TuningValue } from '../sidebar/view';
 import { normalisePanel, normaliseValue } from './tuning';
 import { checkValueFileType } from './valueFiles';
+import type { InterfacePage } from './interfacePage';
+import { parsePage } from './interfacePageSource';
+import { parseTree, propertyName, literal, properties, propertiesSafely, readableId } from './interfaceSyntax';
+export { patchInterfaceLayout } from './interfaceLayoutSource';
+export { interfaceTypesSource, INTERFACE_FORMAT_HELP } from './interfaceTypes';
 
 export interface ParsedControl { control: TuningControl; hasDefault: boolean; line: number }
 export interface ParsedInterface {
@@ -12,80 +17,10 @@ export interface ParsedInterface {
   tool?: string;
   arguments?: Record<string, unknown>;
   controls: ParsedControl[];
+  page?: InterfacePage;
   brokenControlIds: string[];
   issues: InterfaceIssue[];
   fatal: boolean;
-}
-
-let cachedTypeScript: typeof TypeScript | undefined;
-
-/**
- * The resolver base for `typescript`. esbuild's engine bundle is CJS (has __filename); test bundles are ESM. Some tests
- * load bundles from data: URLs, which createRequire rejects, so those resolve from the working directory instead.
- * Created on first parse, never at module load, so importing this module can't throw.
- */
-function resolverBase(): string {
-  if (typeof __filename === 'string') {
-    return __filename;
-  }
-  if (import.meta.url.startsWith('file:')) {
-    return import.meta.url;
-  }
-  return `${process.cwd().replace(/\\/g, '/')}/noop.js`;
-}
-
-function typescript(): typeof TypeScript {
-  if (!cachedTypeScript) {
-    const requireFromBase = createRequire(resolverBase());
-    cachedTypeScript = requireFromBase('typescript') as typeof TypeScript;
-  }
-  return cachedTypeScript;
-}
-
-function unwrap(node: TypeScript.Expression, ts: typeof TypeScript): TypeScript.Expression {
-  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) node = node.expression;
-  return node;
-}
-
-function parseTree(source: string) {
-  const ts = typescript();
-  const file = ts.createSourceFile('interface.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const exported = file.statements.find(statement => ts.isExportAssignment(statement) && !statement.isExportEquals) as TypeScript.ExportAssignment | undefined;
-  const expression = exported && unwrap(exported.expression, ts);
-  const object = expression && ts.isObjectLiteralExpression(expression) ? expression : undefined;
-  return { ts, file, object };
-}
-
-function propertyName(name: TypeScript.PropertyName, ts: typeof TypeScript): string {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
-  throw new Error('Computed or unsupported property name');
-}
-
-function literal(node: TypeScript.Expression, ts: typeof TypeScript): unknown {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isNumericLiteral(node)) return Number(node.text);
-  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(node.operand)) return -Number(node.operand.text);
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
-  if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
-  if (ts.isArrayLiteralExpression(node)) return node.elements.map(element => literal(element as TypeScript.Expression, ts));
-  if (ts.isObjectLiteralExpression(node)) {
-    const result: Record<string, unknown> = {};
-    for (const property of node.properties) {
-      if (!ts.isPropertyAssignment(property)) throw new Error('Only literal properties are allowed');
-      result[propertyName(property.name, ts)] = literal(property.initializer, ts);
-    }
-    return result;
-  }
-  throw new Error('Only literal values are allowed (no calls, variables or spreads)');
-}
-
-function properties(node: TypeScript.ObjectLiteralExpression, ts: typeof TypeScript): Map<string, TypeScript.PropertyAssignment> {
-  const result = new Map<string, TypeScript.PropertyAssignment>();
-  for (const property of node.properties) {
-    if (!ts.isPropertyAssignment(property)) throw new Error('Only literal properties are allowed');
-    result.set(propertyName(property.name, ts), property);
-  }
-  return result;
 }
 
 function fallback(data: Record<string, unknown>): TuningValue {
@@ -106,7 +41,7 @@ export function parseInterfaceSource(source: string): ParsedInterface {
   const issue = (severity: InterfaceIssue['severity'], node: TypeScript.Node, message: string, controlId?: string) => {
     result.issues.push({ severity, line: line(node.getStart(file)), message, ...(controlId ? { controlId } : {}) });
   };
-  const diagnostics = file.parseDiagnostics;
+  const diagnostics = (file as TypeScript.SourceFile & { parseDiagnostics: readonly TypeScript.Diagnostic[] }).parseDiagnostics;
   for (const statement of file.statements) {
     if (ts.isExportAssignment(statement) && !statement.isExportEquals) continue;
     if (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) continue;
@@ -129,12 +64,18 @@ export function parseInterfaceSource(source: string): ParsedInterface {
       if (ts.isPropertyAssignment(property)) {
         try {
           const key = propertyName(property.name, ts);
-          if (!['title', 'description', 'file', 'tool', 'arguments', 'controls'].includes(key)) issue('warning', property, `Unknown interface key "${key}".`);
+          if (!['title', 'description', 'file', 'tool', 'arguments', 'controls', 'filters', 'data', 'blocks'].includes(key)) issue('warning', property, `Unknown interface key "${key}".`);
         } catch { issue('error', property, 'Unsupported property name.'); }
       }
     }
+    const hasBlocks = top.has('blocks');
+    const hasControls = top.has('controls');
     for (const key of ['title', 'file'] as const) {
       const property = top.get(key);
+      if (key === 'file' && !hasControls) {
+        if (property) issue('warning', property, 'A page without controls does not need a value file.');
+        continue;
+      }
       try {
         const value = property && literal(property.initializer, ts);
         if (typeof value !== 'string' || !value.trim()) throw new Error(`${key} must be a nonempty literal string.`);
@@ -160,8 +101,14 @@ export function parseInterfaceSource(source: string): ParsedInterface {
       } catch (error) { issue('error', property, (error as Error).message); }
     }
     const controlsNode = top.get('controls')?.initializer;
-    if (!controlsNode || !ts.isArrayLiteralExpression(controlsNode) || !controlsNode.elements.length) issue('error', top.get('controls') ?? object, 'controls must contain 1-24 objects.');
-    else {
+    if (!hasControls && !hasBlocks) {
+      issue('error', object, 'controls must contain 1-24 objects.');
+      result.fatal = true;
+    } else if (hasControls && (!controlsNode || !ts.isArrayLiteralExpression(controlsNode) || !controlsNode.elements.length)) {
+      issue('error', top.get('controls') ?? object, 'controls must contain 1-24 objects.');
+      if (!hasBlocks) result.fatal = true;
+    }
+    if (controlsNode && ts.isArrayLiteralExpression(controlsNode) && controlsNode.elements.length) {
       const seen = new Set<string>();
       for (const [index, element] of controlsNode.elements.entries()) {
         const node = element;
@@ -219,6 +166,14 @@ export function parseInterfaceSource(source: string): ParsedInterface {
       }
       if (result.controls.length === 0 && controlsNode.elements.length === 0) result.fatal = true;
     }
+    if (hasBlocks) {
+      result.page = parsePage(ts, file, top, result.controls.map(entry => entry.control.id), result.issues);
+    } else if (top.has('filters') || top.has('data')) {
+      for (const key of ['filters', 'data'] as const) {
+        const field = top.get(key);
+        if (field) issue('warning', field, `${key} needs blocks to make a page.`);
+      }
+    }
   }
   let firstLooseSyntaxIssue: InterfaceIssue | undefined;
   for (const diagnostic of diagnostics) {
@@ -226,7 +181,11 @@ export function parseInterfaceSource(source: string): ParsedInterface {
     const control = object && propertiesSafely(object, ts).get('controls')?.initializer;
     const element = control && ts.isArrayLiteralExpression(control) && control.elements.find(item => item.pos <= position && position < item.end);
     // A syntax error inside a control object was already reported on that control.
-    if (element && ts.isObjectLiteralExpression(element)) {
+    const pageElement = object && ['filters', 'data', 'blocks'].some(key => {
+      const array = propertiesSafely(object, ts).get(key)?.initializer;
+      return array && ts.isArrayLiteralExpression(array) && array.elements.some(item => item.pos <= position && position < item.end);
+    });
+    if ((element && ts.isObjectLiteralExpression(element)) || pageElement) {
       continue;
     }
     const syntaxIssue: InterfaceIssue = { severity: 'error', line: line(position), message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ') };
@@ -275,14 +234,6 @@ function condenseCascade(issues: InterfaceIssue[], firstLooseSyntaxIssue: Interf
   return kept.sort((a, b) => a.line - b.line);
 }
 
-function propertiesSafely(node: TypeScript.ObjectLiteralExpression, ts: typeof TypeScript) {
-  try { return properties(node, ts); } catch { return new Map<string, TypeScript.PropertyAssignment>(); }
-}
-function readableId(node: TypeScript.ObjectLiteralExpression, ts: typeof TypeScript): string | undefined {
-  const property = propertiesSafely(node, ts).get('id');
-  return property && ts.isStringLiteral(property.initializer) ? property.initializer.text : undefined;
-}
-
 /** Replace only value initializer spans, preserving all unrelated source bytes. */
 export function patchInterfaceValues(source: string, values: Record<string, TuningValue>): string {
   const parsed = parseInterfaceSource(source);
@@ -322,56 +273,3 @@ export function patchInterfaceValues(source: string, values: Record<string, Tuni
   }
   return patched;
 }
-
-/** Editor declarations written beside a project's interface files. */
-export function interfaceTypesSource(): string {
-  return `/** One project-owned, data-only interface. */
-export interface UnifyInterface {
-  /** Title displayed in the Interfaces pane. */ title: string;
-  /** Optional explanatory text. */ description?: string;
-  /** Project-relative generated value file (.json, .luau, .lua, .js, .mjs, .ts, .cjs). */ file: string;
-  /** Optional toolpack tool called after changes. */ tool?: string;
-  /** Tool arguments; {{id}} inserts a ready literal. */ arguments?: Record<string, unknown>;
-  /** One to 24 durable controls. */ controls: UnifyControl[];
-}
-/** Shared control fields. */
-interface BaseControl<T extends string, V> {
-  /** Unique identifier and generated value-file key. */ id: string;
-  /** Control type. */ type: T;
-  /** Visible label. */ label: string;
-  /** Current value. */ value: V;
-  /** Optional Reset target. */ default?: V;
-  /** Help text. */ description?: string;
-  /** Heading for grouped controls. */ group?: string;
-}
-/** Available discriminated control types. */
-export type UnifyControl =
-  | (BaseControl<'slider', number> & { /** Lower bound. */ min: number; /** Upper bound. */ max: number; /** Tick size. */ step?: number; /** Display suffix. */ unit?: string })
-  | (BaseControl<'number', number> & { /** Optional lower bound. */ min?: number; /** Optional upper bound. */ max?: number; /** Increment. */ step?: number; /** Display suffix. */ unit?: string })
-  | (BaseControl<'dropdown', string> & { /** Two to fifty choices. */ options: (string | { value: string; label?: string })[] })
-  | BaseControl<'checkbox', boolean>
-  | BaseControl<'color', string>
-  | BaseControl<'text', string>;
-`;
-}
-
-export const INTERFACE_FORMAT_HELP = `// .unify/interfaces/data-test-mode.ts
-import type { UnifyInterface } from "./unify"
-export default {
-  title: "Data test mode",
-  description: "Studio only. Applies from the next playtest.",
-  file: "src/Shared/DataService/Data/TestModeSettings.luau",
-  controls: [
-    { id: "Enabled", type: "checkbox", label: "Test mode", value: true, default: true },
-    { id: "Selected", type: "dropdown", label: "Layout", options: ["Unlimited", "Rich"], value: "Unlimited", default: "Unlimited" },
-  ],
-} satisfies UnifyInterface
-
-Use a lowercase-hyphenated filename inside .unify/interfaces/.
-Use only literal values; calls, variables, spreads and computed keys are not executed.
-Provide a title, project-relative value file, and 1-24 controls.
-Control IDs are unique identifiers; supported types: slider, number, dropdown, checkbox, color, text.
-A slider needs min and max; dropdown needs 2-50 options.
-Add default to allow Reset; without it Reset leaves the control unchanged.
-Supported value file extensions: .json, .luau, .lua, .js, .mjs, .ts, .cjs.
-After editing, call read_interfaces to inspect any issues.`;

@@ -1,0 +1,23 @@
+.block-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10px * var(--space-scale, 1));
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: calc(12px * var(--space-scale, 1));
+  color: var(--text2);
+  text-align: center;
+}
+
+.block-notice-text {
+  max-width: 44ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.block-notice.error {
+  color: var(--del);
+}

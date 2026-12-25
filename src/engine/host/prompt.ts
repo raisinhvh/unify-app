@@ -574,11 +574,13 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     // The chat stays busy while automatic checks run, so nothing reads the turn as finished yet.
     const checkFix = await this.finishCheckTurn(chat, { completed, continueTask, job: options.job });
     chat.running = false;
+    chat.unannounced = { reply: reply.trim(), cancelled };
     this.postRun(record.id, 'idle', 'Ready');
     options.onFinish?.(reply, cancelled);
-    if ((!options.internal || options.checkFix) && !options.job && !checkFix) this.notifyDesktop(record.name, cancelled ? 'Turn cancelled.' : reply.trim() ? reply.trim().slice(0, 300) : 'Turn finished.');
     const next = chat.jobActive ? undefined : chat.queue.shift();
     if (next) this.postQueue(chat);
+    // After a checkpoint or an interrupting message the task goes on, so the queued message's turn announces the end.
+    if (next && !continueTask && !cancelled) this.announceFinished(chat);
     // A queued message carries the checkpoint handoff itself; background results join the continued turn.
     if (next && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id));
     else if (!next && continueTask && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(CONTINUE_AFTER_CHECKPOINT, undefined, [], record.id, 'queue', { internal: true }));

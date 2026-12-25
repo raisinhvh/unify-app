@@ -1,0 +1,169 @@
+<!doctype html>
+<!--
+  The page inside the sandboxed iframe of a custom block (docs/contracts/interface-pages.md, "Custom blocks").
+  The app sends it the block's html and one end of a message channel; it writes the html as its own document, which
+  keeps this policy, and gives the html `window.unify`. The other side is screens/interfaces/page/charts/blockFrame.ts.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
+<script>
+  (() => {
+    // Changes are collected and sent together, so a block that sets a value on every mouse move stays within the limits.
+    const sendDelay = 40;
+    const mostPerMessage = 500;
+
+    let port;
+    let data;
+    let style;
+    let sendTimer;
+    let wantsRefresh = false;
+    const listeners = [];
+    const controls = new Map();
+    const cells = new Map();
+
+    const tell = listener => {
+      try {
+        listener(data);
+      } catch (error) {
+        reportError(error);
+      }
+    };
+
+    /** Takes up to `mostPerMessage` waiting entries out of a map. */
+    const take = map => {
+      const entries = [...map].slice(0, mostPerMessage);
+      entries.forEach(([key]) => map.delete(key));
+      return entries.map(([, value]) => value);
+    };
+
+    const send = () => {
+      sendTimer = undefined;
+      const calls = {
+        type: 'calls',
+        controls: take(controls),
+        cells: take(cells),
+        refresh: wantsRefresh,
+      };
+      wantsRefresh = false;
+      if (controls.size || cells.size) {
+        sendSoon();
+      }
+      port.postMessage(calls);
+    };
+
+    const sendSoon = () => {
+      sendTimer ??= setTimeout(send, sendDelay);
+    };
+
+    const unify = Object.freeze({
+      onData(listener) {
+        if (typeof listener !== 'function') {
+          throw new TypeError('unify.onData needs a function.');
+        }
+        listeners.push(listener);
+        tell(listener);
+      },
+      setControl(id, value) {
+        controls.set(String(id), [String(id), value]);
+        sendSoon();
+      },
+      editCell(source, row, field, value) {
+        const cell = [String(source), String(row), String(field)];
+        cells.set(JSON.stringify(cell), [...cell, value]);
+        sendSoon();
+      },
+      refresh() {
+        wantsRefresh = true;
+        sendSoon();
+      },
+    });
+
+    /** `update.sources` holds only the sources that changed; `update.sourceIds` names all there are. */
+    const takeData = update => {
+      const sources = {};
+      for (const id of update.sourceIds) {
+        sources[id] = Object.hasOwn(update.sources, id) ? update.sources[id] : data?.sources[id];
+      }
+      data = {
+        sources,
+        filters: update.filters,
+        controls: update.controls,
+        theme: update.theme,
+      };
+    };
+
+    /**
+     * The policy does not cover WebRTC, which can reach the net. It is taken away here, and so are frames inside the
+     * block, because each would bring its own copy. What this needs is kept from before the block's scripts ran.
+     */
+    const closeWebRtc = () => {
+      const call = method => Function.prototype.call.bind(method);
+      const remove = call(Element.prototype.remove);
+      const findAll = call(DocumentFragment.prototype.querySelectorAll);
+      const observe = call(MutationObserver.prototype.observe);
+      const attachShadow = call(Element.prototype.attachShadow);
+      const what = Object.freeze({ childList: true, subtree: true });
+
+      delete window.RTCPeerConnection;
+      delete window.webkitRTCPeerConnection;
+      delete Element.prototype.setHTMLUnsafe;
+      delete ShadowRoot.prototype.setHTMLUnsafe;
+      delete Document.parseHTMLUnsafe;
+
+      const frames = document.getElementsByTagName('iframe');
+      observe(new MutationObserver(() => {
+        while (frames[0]) {
+          remove(frames[0]);
+        }
+      }), document, what);
+      Element.prototype.attachShadow = function (options) {
+        const root = attachShadow(this, options);
+        observe(new MutationObserver(() => {
+          const inside = findAll(root, 'iframe');
+          for (let index = 0; inside[index]; index++) {
+            remove(inside[index]);
+          }
+        }), root, what);
+        return root;
+      };
+    };
+
+    const styleText = scheme => {
+      const variables = Object.entries(data.theme).map(([name, value]) => `${name}: ${value};`).join(' ');
+      return `:root { color-scheme: ${scheme}; ${variables} }
+        body { margin: 0; font: 13px/1.5 var(--font-ui); color: var(--text); }`;
+    };
+
+    const start = message => {
+      takeData(message.data);
+      Object.defineProperty(window, 'unify', { value: unify });
+      document.open();
+      // Only after open(), which drops the listeners of the page before it.
+      window.addEventListener('pagehide', () => port.postMessage({ type: 'left' }));
+      closeWebRtc();
+      document.write(`<!doctype html><style>${styleText(message.data.scheme)}</style>`);
+      style = document.querySelector('style');
+      document.write(message.html.replace(/shadowrootmode/gi, 'data-shadowrootmode'));
+      document.close();
+    };
+
+    window.addEventListener('message', event => {
+      if (port || event.source !== parent || event.data?.type !== 'start') {
+        return;
+      }
+      port = event.ports[0];
+      port.onmessage = ({ data: update }) => {
+        takeData(update);
+        style.textContent = styleText(update.scheme);
+        listeners.forEach(tell);
+      };
+      start(event.data);
+    });
+    parent.postMessage({ type: 'ready' }, '*');
+  })();
+</script>
+</head>
+<body></body>
+</html>

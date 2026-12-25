@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderValueFile, checkValueFileType } from '../dist/unify/valueFiles.mjs';
-import { checkInterfaceId } from '../dist/unify/interfaces.mjs';
+import { checkInterfaceId, INTERFACE_TOOLS } from '../dist/unify/interfaces.mjs';
 import { parseInterfaceSource, patchInterfaceValues, interfaceTypesSource } from '../dist/unify/interfaceSource.mjs';
 
 const source = `export default { title: "Test", file: "settings.json", controls: [
@@ -32,4 +32,14 @@ test('data-only source patches just one value and supplies editor types', () => 
   assert.match(updated, /value: false, default: false/);
   assert.equal(parseInterfaceSource(updated).controls[0].control.value, false);
   assert.match(interfaceTypesSource(), /UnifyInterface/);
+});
+
+test('a page without controls needs no generated value file', () => {
+  const parsed = parseInterfaceSource('export default { title: "Stats", blocks: [{ id: "help", type: "text", text: "Hello" }] }');
+  assert.equal(parsed.fatal, false);
+  assert.equal(parsed.file, undefined);
+  assert.equal(parsed.controls.length, 0);
+  assert.equal(parsed.page.blocks[0].type, 'text');
+  assert.deepEqual(parsed.issues, []);
+  assert.ok(INTERFACE_TOOLS[0].inputSchema.properties.format);
 });

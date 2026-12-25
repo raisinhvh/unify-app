@@ -15,9 +15,9 @@
  *
  * `?browser=live|loading|dialog|closed|blank|signin` adds a chat with built-in browser cards (a canvas-drawn frame, a
  * fake BrowserState; setBounds only logs) and shows it in a single pane. `?vault=empty|unavailable` changes the
- * in-memory login vault (default: three sample logins, two for the mock page's host). The Interfaces pane gets three
- * sample interfaces per project from mockInterfaces.ts; `?interfaces=empty` shows its empty state, `?interfaces=stale`
- * makes one of them stale. The To-do pane gets a sample board from mockTodo.ts; `?todo=empty` empties it, and any
+ * in-memory login vault (default: three sample logins, two for the mock page's host). The Interfaces pane gets
+ * sample interfaces and pages per project from mockInterfaces.ts; `?interfaces=empty` shows its empty state, `?interfaces=stale`
+ * makes one of them stale, `nodata`, `approval` and `error` are the states of a page's data. The To-do pane gets a sample board from mockTodo.ts; `?todo=empty` empties it, and any
  * `?todo=` (or `?pane=todo`) adds a "things for you to check" note to the active chat.
  *
  * `?timed=0` skips the timed messages (the first frame), `?timed=end` sends them all straight away (the end
@@ -35,7 +35,7 @@
  */
 import { setBridge, type UnifyBridge } from '../bridge';
 import { createMockChecks } from './mockChecks';
-import { createMockInterfaces } from './mockInterfaces';
+import { createMockInterfaces, mockInterfacesModes } from './mockInterfaces';
 import { createMockTodo } from './mockTodo';
 import type { WorkflowRun } from '@engine/workflows/types';
 import type { UsageKind, UsageStats, UsageStatsDay, UsageStatsKind, UsageStatsModel } from '@engine/unify/requests/stats';
@@ -839,6 +839,7 @@ export async function installMockBridge(): Promise<void> {
   const schemeOverride = params.get('scheme');
   if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
   // `?pane=interfaces` (or todo, files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
+  // `&page=<interfaceId>` opens that interface in it.
   const paneOverride = params.get('pane');
   if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces', 'todo'].includes(paneOverride)) {
     state = {
@@ -847,7 +848,7 @@ export async function installMockBridge(): Promise<void> {
       panelOpen: false,
       layout: {
         root: { type: 'leaf', key: 'k-mock-pane', paneId: 'p-mock-pane' },
-        panes: { 'p-mock-pane': { kind: paneOverride } },
+        panes: { 'p-mock-pane': { kind: paneOverride, interfaceId: params.get('page') ?? undefined } },
         focused: 'k-mock-pane',
       },
     };
@@ -1201,7 +1202,7 @@ export async function installMockBridge(): Promise<void> {
   const interfacesMode = params.get('interfaces');
   const handleInterfaces = createMockInterfaces(
     emit,
-    interfacesMode === 'empty' || interfacesMode === 'stale' ? interfacesMode : undefined,
+    mockInterfacesModes.find(mode => mode === interfacesMode),
   );
 
   const todoMode = params.get('todo');

@@ -30,6 +30,16 @@ export interface ThemeTokens {
   onAccent: string;
   /** The unlit cells of the wood loaders. */
   loaderDim: string;
+  /**
+   * Chart series colours, given out in this fixed order. Neighbours stay apart for colour-blind readers against the
+   * design's own `surface`; check a change with the dataviz skill's validate_palette.js.
+   */
+  'chart-1': string;
+  'chart-2': string;
+  'chart-3': string;
+  'chart-4': string;
+  'chart-5': string;
+  'chart-6': string;
 }
 
 /** Light or dark. The user picks Dark, Light or System (follows the OS). */

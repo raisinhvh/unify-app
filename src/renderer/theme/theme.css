@@ -23,6 +23,12 @@
   --wood-light: #C9A465;
   --wood-dark: #8B6A35;
   --loader-dim: #4A3A28;
+  --chart-1: #5087CC;
+  --chart-2: #CC6A3C;
+  --chart-3: #2F9C7C;
+  --chart-4: #BE8630;
+  --chart-5: #C4618C;
+  --chart-6: #5C8A2C;
 
   /*
    * Design tokens. theme/index.ts writes them per design (theme/designs/*.ts); these defaults are Walnut's.

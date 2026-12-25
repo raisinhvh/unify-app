@@ -7,6 +7,7 @@ import type { AgentInfo, AgentMessage } from '../unify/agentBus';
 import type { LocalHostMessage, LocalRequest } from '../local/types';
 import type { WorkflowRequest, WorkflowRun } from '../workflows/types';
 import type { CheckRequest } from '../checks/types';
+import type { BlockLayout, FilterValues, InterfacePage, PageSourceState, TableConflict, TableEdit } from '../unify/interfacePage';
 
 export interface SidebarImage { name: string; mimeType: string; data: string }
 
@@ -145,6 +146,15 @@ type SidebarWebviewPayload =
   | { type: 'interfaceChange'; project: string; interfaceId: string; values: Record<string, TuningValue> }
   /** reset: every control back to its default. delete: remove the definition (the value file stays). */
   | { type: 'interfaceAction'; project: string; interfaceId: string; action: 'reset' | 'delete' }
+  /** Unify: a page came on screen. Answered with an `interfaceDataEvent` holding every source and an `interfaceBlockEvent` per custom block. */
+  | { type: 'interfaceOpen'; project: string; interfaceId: string }
+  /** Runs workflow sources (all of them without `sources`) and re-reads table sources. `approve`: the hash of the workflow the user just allowed. */
+  | { type: 'interfaceRefresh'; project: string; interfaceId: string; sources?: string[]; filters: FilterValues; approve?: string }
+  | { type: 'interfaceCancel'; project: string; interfaceId: string; sourceId: string }
+  /** Blocks the user moved or resized, by block id; written into the definition file. */
+  | { type: 'interfaceLayout'; project: string; interfaceId: string; layouts: Record<string, BlockLayout> }
+  /** Writes table edits into the data file. Answered with `interfaceApplyResult`. */
+  | { type: 'interfaceTableApply'; project: string; interfaceId: string; sourceId: string; edits: TableEdit[] }
   /** Unify: To-do board edits; each is answered with a fresh `todoState`. Ticking an item ticks everything under it. */
   | { type: 'todoTick'; project: string; sectionId: string; itemId: string; done: boolean }
   /** Adds an item to the user's own section (id 'user'). `itemId` (a UUID) names it, so a phone can go on editing an item it added offline. */
@@ -370,6 +380,10 @@ export interface InterfaceIssue {
   message: string;
   /** Set when the issue belongs to one control; the rest of the interface keeps working. */
   controlId?: string;
+  /** Set when the issue belongs to one block, data source or filter of a page. */
+  blockId?: string;
+  sourceId?: string;
+  filterId?: string;
 }
 
 /** One thing the user has to check or do. An item with children is done exactly when all of them are. */
@@ -413,7 +427,9 @@ export interface ProjectInterface {
   description?: string;
   /** Usable controls, in file order. Controls whose definition is broken are left out (see issues). */
   controls: TuningControl[];
-  /** file: absolute path of the value file. tool/arguments: optional live apply, same rules as tuning. */
+  /** Blocks, data and filters. Absent for a file that only has controls; it shows as one list of controls. */
+  page?: InterfacePage;
+  /** file: absolute path of the value file, '' for a page without controls. tool/arguments: optional live apply, same rules as tuning. */
   apply: TuningApply;
   applyState?: { state: 'idle' | 'applying' | 'error'; error?: string; appliedAt?: number };
   /** Errors and warnings from the definition file, sorted by line. */
@@ -748,9 +764,20 @@ type SidebarHostPayload =
   | { type: 'tuningEvent'; sessionId: string; panel: TuningPanel }
   /** Unify: every interface of one project (docs/contracts/interfaces.md), sorted by title. */
   | { type: 'interfacesEvent'; project: string; interfaces: ProjectInterface[] }
+  /** Unify: live state of some of a page's sources; sources not listed are unchanged. */
+  | { type: 'interfaceDataEvent'; project: string; interfaceId: string; sources: PageSourceState[] }
+  /** Answers `interfaceTableApply`: how many cells were written and which ones no longer matched. The new rows arrive in an `interfaceDataEvent` first. */
+  | { type: 'interfaceApplyResult'; project: string; interfaceId: string; sourceId: string; applied: number; conflicts: TableConflict[]; error?: string }
+  /** The HTML of a custom block, sent when the page opens and whenever the file changes. */
+  | { type: 'interfaceBlockEvent'; project: string; interfaceId: string; blockId: string; html?: string; error?: string }
   /** Unify: every project's To-do board, posted on `ready` and whenever one changes. Projects with nothing on theirs are left out. */
   | { type: 'todoState'; boards: TodoBoard[] }
   | { type: 'runState'; sessionId: string; state: 'idle' | 'thinking' | 'tool' | 'cancelling'; label?: string }
+  /**
+   * Unify: the agent is done and waits for the user. A chat also goes idle between turns Unify chains itself (after a
+   * checkpoint, to collect background subagents, job steps); those do not post this. The companion push reads it; the desktop notification is sent with it.
+   */
+  | { type: 'turnFinished'; sessionId: string }
   | { type: 'toolEvent'; event: SidebarToolEvent; sessionId?: string; entryId?: string }
   | { type: 'toolState'; tools: SidebarToolEvent[] }
   /** Unify: the full list of one chat's background processes, posted whenever it changes and on `ready`. */

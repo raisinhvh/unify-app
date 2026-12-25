@@ -156,6 +156,8 @@ export interface Chat {
   cli: OAuthCliRuntime;
   codexCli: CodexCliRuntime;
   running: boolean;
+  /** How the last turn ended, until `announceFinished` tells the user about it. */
+  unannounced?: { reply: string; cancelled: boolean };
   cancelRequested: boolean;
   jobActive: boolean;
   jobCancelled: boolean;

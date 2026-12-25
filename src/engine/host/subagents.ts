@@ -346,6 +346,16 @@ export async function cancelSubagent(this: ExtensionHost, chat: Chat, args: Reco
   return { text: `${heading}\n\n${report}` };
 }
 
+/** Tells the user, on the desktop and the companion, that the chat's last turn is over: once per turn end and never while its background subagents still work. */
+export function announceFinished(this: ExtensionHost, chat: Chat): void {
+  const id = chat.record.id;
+  const end = chat.unannounced;
+  if (!end || this.deletedSessions.has(id) || [...chat.background.values()].some(task => !task.done)) return;
+  chat.unannounced = undefined;
+  this.sidebar.postMessage({ type: 'turnFinished', sessionId: id });
+  this.notifyDesktop(chat.record.name, end.cancelled ? 'Turn cancelled.' : end.reply.slice(0, 300) || 'Turn finished.');
+}
+
 /** Called when a background subagent finishes: once every "resume" task of an idle chat is done, their results start a new turn. */
 export function backgroundSettled(this: ExtensionHost, chat: Chat): void {
   const id = chat.record.id;
@@ -355,7 +365,7 @@ export function backgroundSettled(this: ExtensionHost, chat: Chat): void {
   this.postRun(id, 'idle', 'Ready');
   const ready = tasks.filter(task => task.afterTurn === 'resume');
   // Messages that arrived during the turn and were not read wake the chat again.
-  if (!ready.length) { this.wakeForMessages(chat); return; }
+  if (!ready.length) { if (!this.wakeForMessages(chat)) this.announceFinished(chat); return; }
   void this.guarded(() => this.sendPrompt(`Background subagent results (your earlier turn ended before you collected them). Continue the task with them.\n\n${this.takeBackgroundResults(chat, ready.map(task => task.id))}`,
     undefined, [], id, 'queue', { internal: true }));
 }

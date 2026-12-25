@@ -626,7 +626,7 @@ export class CompanionBridge {
 			return;
 		}
 		const message = value as SidebarHostMessage;
-		const previous = this.cache.record(message);
+		this.cache.record(message);
 		if (this.capture && isChatMessage(message, this.capture.chatId)) {
 			this.capture.messages.push(message);
 			if (message.type === 'chatLoaded') this.capture.done();
@@ -640,11 +640,9 @@ export class CompanionBridge {
 			sessionId?: string;
 			title?: string;
 			detail?: string;
-			state?: string;
 		};
-		const kind = message.type === 'approvalRequest' ? 'approval' : message.type === 'questionRequest' ? 'question' : message.type === 'runState' && routed.state === 'idle' && previous && (previous as {
-			state?: string;
-		}).state !== 'idle' ? 'done' : undefined;
+		// Not every idle runState is the end: a checkpoint or finished subagents continue the task in a new turn.
+		const kind = message.type === 'approvalRequest' ? 'approval' : message.type === 'questionRequest' ? 'question' : message.type === 'turnFinished' ? 'done' : undefined;
 		if (kind && routed.sessionId && this.data.phoneChats.includes(routed.sessionId) && ![...this.phones].some(phone => phone.authenticated && phone.visible && phone.chatId === routed.sessionId)) {
 			void this.push({ title: kind === 'done' ? 'Unify turn finished' : routed.title || `Unify ${kind}`, body: routed.detail || 'Open Unify to respond.', chatId: routed.sessionId, kind });
 		}

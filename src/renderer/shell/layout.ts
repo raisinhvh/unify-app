@@ -1,6 +1,7 @@
 /**
  * Pane layout model for the workspace: a split tree whose leaves hold pane instances (chat, files, knowledge,
- * workflows, terminal, image, git, interfaces, todo). Files, knowledge, workflows, interfaces and todo are singletons. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
+ * workflows, terminal, image, git, interfaces, todo). Files, knowledge, workflows and todo are singletons; several
+ * interfaces panes can show different pages, but opening the kind again focuses one that is there. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
  * under the `layout` key (persist.ts). Older chat-grid layouts (preset + cells + splits) migrate on load.
  *
  *   leafRects / gutters          geometry for the UI (fractions of the workspace)
@@ -30,6 +31,8 @@ export interface PaneInstance {
    * interfaces or to-do list are shown. Unset = the default folder for that kind.
    */
   cwd?: string;
+  /** Only for kind 'interfaces': the open page. Unset = the list. */
+  interfaceId?: string;
   title?: string;
 }
 
@@ -121,7 +124,7 @@ export const presetNames: Record<PresetId, string> = {
 };
 
 const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces', 'todo'];
-const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'interfaces', 'todo'];
+const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'todo'];
 /** Kinds that keep a folder of their own (`cwd`). */
 const folderKinds: PaneKind[] = ['terminal', 'git', 'interfaces', 'todo'];
 
@@ -427,6 +430,9 @@ function parsePane(id: string, raw: unknown): PaneInstance | null {
     pane.src = value.src;
   }
   if (folderKinds.includes(pane.kind) && typeof value.cwd === 'string' && value.cwd) pane.cwd = value.cwd;
+  if (pane.kind === 'interfaces' && typeof value.interfaceId === 'string' && value.interfaceId) {
+    pane.interfaceId = value.interfaceId;
+  }
   if (typeof value.title === 'string') pane.title = value.title;
   return pane;
 }
@@ -623,12 +629,39 @@ export function openChat(chatId: string, options: { beside?: boolean } = {}): vo
   commit(placeInState(state, pane, !!options.beside));
 }
 
+export interface OpenPaneOptions {
+  beside?: boolean;
+  cwd?: string;
+  /** Only for kind 'interfaces': the page to show. */
+  interfaceId?: string;
+}
+
+/** The interfaces pane to reuse: one that shows this page already, else one of this project, else the focused one. */
+function interfacesPaneFor(options: OpenPaneOptions): PaneInstance | undefined {
+  const open = panes().filter(pane => pane.kind === 'interfaces');
+  const sameProject = open.filter(pane => options.cwd !== undefined && pane.cwd === options.cwd);
+  const samePage = (options.cwd === undefined ? open : sameProject)
+    .find(pane => options.interfaceId !== undefined && pane.interfaceId === options.interfaceId);
+  const focused = open.find(pane => pane.id === focusedPane()?.id);
+  return samePage ?? sameProject[0] ?? focused ?? open[0];
+}
+
 /**
- * Opens a non-chat pane; files, knowledge, workflows, interfaces and todo are singletons and focus the existing
- * instance (switched to `cwd` when one is given). Returns its id.
+ * Opens a non-chat pane; files, knowledge, workflows and todo are singletons and focus the existing instance
+ * (switched to `cwd` when one is given). Interfaces does the same, unless `beside` is asked for with a page:
+ * then that page gets a pane of its own. Returns the pane's id.
  */
-export function openPane(kind: Exclude<PaneKind, 'chat'>, options: { beside?: boolean; cwd?: string } = {}): string {
+export function openPane(kind: Exclude<PaneKind, 'chat'>, options: OpenPaneOptions = {}): string {
   const state = layout();
+  if (kind === 'interfaces' && !(options.beside && options.interfaceId)) {
+    const existing = interfacesPaneFor(options);
+    if (existing) {
+      if (options.cwd) setPaneCwd(existing.id, options.cwd);
+      if (options.interfaceId) setPaneInterface(existing.id, options.interfaceId);
+      focusLeaf(leafOfPane(existing.id) ?? '');
+      return existing.id;
+    }
+  }
   if (singletonKinds.includes(kind)) {
     const existing = panes().find(pane => pane.kind === kind);
     if (existing) {
@@ -639,6 +672,7 @@ export function openPane(kind: Exclude<PaneKind, 'chat'>, options: { beside?: bo
   }
   const pane: PaneInstance = { id: newPaneId(state.panes), kind };
   if (folderKinds.includes(kind) && options.cwd) pane.cwd = options.cwd;
+  if (kind === 'interfaces' && options.interfaceId) pane.interfaceId = options.interfaceId;
   commit(placeInState(state, pane, options.beside ?? true));
   return pane.id;
 }
@@ -744,13 +778,21 @@ export function setPaneTitle(paneId: string, title: string): void {
 
 /**
  * Sets a terminal pane's shell folder (the shell restarts there), the repository a Source Control pane shows or the
- * project an Interfaces or To-do pane shows.
+ * project an Interfaces or To-do pane shows (an open page belongs to the old project, so the list shows).
  */
 export function setPaneCwd(paneId: string, cwd: string): void {
   const state = layout();
   const pane = state.panes[paneId];
   if (!pane || !folderKinds.includes(pane.kind) || pane.cwd === cwd) return;
-  commit({ ...state, panes: { ...state.panes, [paneId]: { ...pane, cwd } } });
+  commit({ ...state, panes: { ...state.panes, [paneId]: { ...pane, cwd, interfaceId: undefined } } });
+}
+
+/** Opens a page in an interfaces pane; undefined goes back to the list. */
+export function setPaneInterface(paneId: string, interfaceId: string | undefined): void {
+  const state = layout();
+  const pane = state.panes[paneId];
+  if (pane?.kind !== 'interfaces' || pane.interfaceId === interfaceId) return;
+  commit({ ...state, panes: { ...state.panes, [paneId]: { ...pane, interfaceId } } });
 }
 
 // ---------------------------------------------------------------------------------------------

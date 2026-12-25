@@ -109,6 +109,7 @@ export async function startJob(this: ExtensionHost, spec: string, images?: Sideb
       chat.queue.unshift(...chat.jobNotes.splice(0));
       if (!this.deletedSessions.has(record.id)) {
         this.postJob(record);
+        this.announceFinished(chat);
         const next = chat.queue.shift();
         if (next) {
           this.postQueue(chat);

@@ -84,7 +84,7 @@ export function listWorkflows(projectRoot?: string): WorkflowSummary[] {
   return items;
 }
 
-/** Resolve a workflow id, folder, relative project path, or manifest path. */
+/** Resolve a workflow id (`global:roblox/analytics`), its plain name (the project's own first), a folder, a relative project path, or a manifest path. */
 export function resolveWorkflow(pathOrId: string, projectRoot?: string): WorkflowSummary | undefined {
   if (!pathOrId) return undefined;
   const items = listWorkflows(projectRoot);
@@ -92,7 +92,9 @@ export function resolveWorkflow(pathOrId: string, projectRoot?: string): Workflo
   if (byId) return byId;
   const folder = resolve(isAbsolute(pathOrId) ? pathOrId : join(projectRoot ?? process.cwd(), pathOrId));
   const target = basename(folder) === 'workflow.json' ? dirname(folder) : folder;
-  return items.find(item => resolve(item.path) === target);
+  return items.find(item => resolve(item.path) === target)
+    ?? items.find(item => item.id === `project:${pathOrId}`)
+    ?? items.find(item => item.id === `global:${pathOrId}`);
 }
 
 /** Validate and normalize all supplied inputs, reporting errors together. */

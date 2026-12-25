@@ -39,6 +39,7 @@ test('workflow store lists, resolves, validates, hashes and persists', async () 
     assert.equal(store.resolveWorkflow(created.id, project)?.path, created.path);
     assert.equal(store.resolveWorkflow(join(created.path, 'workflow.json'), project)?.id, created.id);
     assert.equal(store.resolveWorkflow('.unify/memory/workflows/art/blender/render-scene', project)?.id, created.id);
+  assert.equal(store.resolveWorkflow('art/blender/render-scene', project)?.id, created.id);
     const invalid = join(root, 'bad');
     await mkdir(invalid);
     await writeFile(join(invalid, 'workflow.json'), '{"name":"bad","runtime":"python","entry":"missing.py"}');

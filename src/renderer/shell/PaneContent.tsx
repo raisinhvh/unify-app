@@ -8,8 +8,8 @@
  * at a time behind a small Tree | Editor (Tree | Document) toggle, which switches to the content half when the
  * selected file or item changes. Wider, a divider between the halves drags the tree's width (persisted per kind,
  * double-click resets); under 280px the tree keeps its full-size layout and scales down so its text still fits.
- * Terminal, Source Control, Interfaces and To-do follow the same text-size rule (shell/paneScale.tsx); the terminal through its
- * font size. Source Control, Interfaces and To-do show a ProjectSwitch bound to the pane's cwd (the last two
+ * Terminal, Source Control and To-do follow the same text-size rule (shell/paneScale.tsx); the terminal through its
+ * font size. Interfaces lays its pages out for the pane's real width instead. Source Control, Interfaces and To-do show a ProjectSwitch bound to the pane's cwd (the last two
  * default to the focused chat's project).
  * Styles: pane-content.css.
  */
@@ -27,11 +27,12 @@ import { WorkflowsContent, WorkflowsPanel } from '../screens/workflows/Workflows
 import { workflowSelection } from '../screens/workflows/state';
 import { GitView } from '../screens/git/GitView';
 import { InterfacesView } from '../screens/interfaces/InterfacesPane';
+import { openInterfaceFullWidth } from '../screens/interfaces/InterfacesScreen';
 import { openCountFor } from '../screens/todo/state';
 import { TodoView } from '../screens/todo/TodoPane';
 import { viewState } from '../store';
 import { TerminalView } from '../screens/terminal/TerminalView';
-import { fillSlot, openPane, setPaneCwd, setPaneTitle, type PaneInstance } from './layout';
+import { fillSlot, openPane, setPaneCwd, setPaneInterface, setPaneTitle, type PaneInstance } from './layout';
 import { createElementSize, paneFullWidth, scaleFor, ScaleToWidth } from './paneScale';
 import type { EmptySlotContext, PaneContext } from './PaneGrid';
 import { paneChoices } from './PaneMenu';
@@ -373,14 +374,26 @@ function InterfacesPane(props: { context: PaneContext }): JSX.Element {
     <div class="chat-pane pane-frame">
       <PaneHeader context={props.context} title="Interfaces" />
       <div class="pane-body pane-interfaces">
-        <ScaleToWidth fullWidth={paneFullWidth.interfaces}>
-          <ProjectSwitch
-            class="pane-git-repo"
-            path={project()}
-            onSelect={choice => setPaneCwd(props.context.paneId, choice.path)}
-          />
-          <InterfacesView project={project()} />
-        </ScaleToWidth>
+        <InterfacesView
+          project={project()}
+          interfaceId={pane()?.interfaceId}
+          onOpen={interfaceId => setPaneInterface(props.context.paneId, interfaceId)}
+          onProject={path => setPaneCwd(props.context.paneId, path)}
+          elsewhere={[
+            {
+              id: 'beside',
+              label: 'Open beside',
+              icon: 'layout',
+              run: (folder, interfaceId) => openPane('interfaces', { beside: true, cwd: folder, interfaceId }),
+            },
+            {
+              id: 'full',
+              label: 'Open full width',
+              icon: 'maximize',
+              run: openInterfaceFullWidth,
+            },
+          ]}
+        />
       </div>
     </div>
   );

@@ -9,7 +9,10 @@ import { queueUnifyNote } from '../delegate/messaging';
 import type { InterfaceIssue, ProjectInterface, SidebarWebviewMessage, TuningValue } from '../sidebar/view';
 import type { Chat } from './types';
 import { checkInterfaceId, interfaceValues } from '../unify/interfaces';
-import { INTERFACE_FORMAT_HELP, interfaceTypesSource, parseInterfaceSource, patchInterfaceValues, type ParsedInterface } from '../unify/interfaceSource';
+import { INTERFACE_FORMAT_HELP, interfaceTypesSource, parseInterfaceSource, patchInterfaceValues, patchInterfaceLayout, type ParsedInterface } from '../unify/interfaceSource';
+import { checkPage } from '../unify/pageScope';
+import { outlineData, outlineRows } from '../unify/dataOutline';
+import { filterValues, type PageSourceState } from '../unify/interfacePage';
 import { LatestWinsApplier, normaliseValue, substituteArguments } from '../unify/tuning';
 import { checkValueFileType, renderValueFile } from '../unify/valueFiles';
 
@@ -41,7 +44,7 @@ function storagePath(host: ExtensionHost, project: string, id: string): string {
   return join(host.context.globalStorageUri.fsPath, 'interfaces', hash, `${id}.json`);
 }
 
-async function atomicWrite(path: string, content: string): Promise<void> {
+export async function atomicWrite(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomBytes(6).toString('hex')}.tmp`;
   try {
@@ -78,6 +81,7 @@ export function retainedValues(parsed: ParsedInterface, previous?: ProjectInterf
 }
 
 async function syncValueFile(item: ProjectInterface, values: Record<string, TuningValue>): Promise<boolean> {
+  if (!item.apply.file) return false;
   const content = renderValueFile(item.apply.file, item.title, values);
   if (await readFile(item.apply.file, 'utf8').catch(() => undefined) === content) return false;
   await atomicWrite(item.apply.file, content);
@@ -133,6 +137,7 @@ function fromSource(host: ExtensionHost | undefined, project: string, id: string
   const item: ProjectInterface = {
     interfaceId: id, project, definitionFile: path, title: parsed.title!, description: parsed.description,
     controls: parsed.controls.map(({ control, hasDefault }) => ({ ...control, initial: hasDefault ? control.initial : control.value })),
+    ...(parsed.page ? { page: parsed.page } : {}),
     apply: { file, tool: parsed.tool, arguments: parsed.arguments }, issues: parsed.issues,
     updatedAt: Date.now(), applyState: applyStates.get(key(project, id)),
   };
@@ -155,9 +160,11 @@ export function projectInterfaces(project: string, host?: ExtensionHost): Projec
 }
 
 export function interfaceInstructions(project: string): string {
-  const prefix = 'Durable user switches live in .unify/interfaces/<id>.ts (data-only TS; read_interfaces shows the format). Edit those files to add or change them; use add_tuning_panel only for temporary feel-tuning.';
+  const prefix = 'Project interfaces (switches, live statistics, balance sheets) live in .unify/interfaces/<id>.ts (data-only TS; read_interfaces { format: true } shows how). Build one for a persistent user-facing page; edit the file to change it. Use add_tuning_panel only for temporary feel-tuning.';
   const items = projectInterfaces(project);
-  const current = items.map(item => `${item.title} (${relativePath(project, item.apply.file)}): ${Object.entries(interfaceValues(item)).map(([id, value]) => `${id}=${JSON.stringify(value)}`).join(', ')}`).join('; ');
+  const current = items.map(item => item.apply.file
+    ? `${item.title} (${relativePath(project, item.apply.file)}): ${Object.entries(interfaceValues(item)).map(([id, value]) => `${id}=${JSON.stringify(value)}`).join(', ')}`
+    : item.title).join('; ');
   const line = current ? `${prefix} Current: ${current}` : prefix;
   return line.length > 600 ? `${line.slice(0, 599)}…` : line;
 }
@@ -166,6 +173,7 @@ export function postInterfaces(this: ExtensionHost, project: string, immediate =
   const post = (): void => {
     timers.delete(project);
     this.sidebar.postMessage({ type: 'interfacesEvent', project, interfaces: projectInterfaces(project, this) });
+    this.interfacePagesChanged(project);
   };
   if (immediate) {
     const timer = timers.get(project);
@@ -301,15 +309,46 @@ export function disposeInterfaceWatchers(): void {
   timers.clear();
 }
 
-export function readInterfaces(this: ExtensionHost, chat: Chat, args: Record<string, unknown>): DelegateResult {
+/** A source for agents: how it is doing and what its data looks like, never the data itself. */
+function describeState(state: PageSourceState): Record<string, unknown> {
+  let shape = 'No data yet. Run the workflow with run_workflow to see its outputs, or ask the user to press Refresh.';
+  if (state.rows) {
+    shape = outlineRows(state.rows);
+  } else if (state.data !== undefined) {
+    shape = outlineData(state.data);
+  }
+  return {
+    id: state.sourceId,
+    state: state.state,
+    ...(state.fetchedAt ? { updated: new Date(state.fetchedAt).toISOString() } : {}),
+    ...(state.error ? { error: state.error } : { shape }),
+  };
+}
+
+export async function readInterfaces(this: ExtensionHost, chat: Chat, args: Record<string, unknown>): Promise<DelegateResult> {
   const project = chat.mirror.cwd;
   watchInterfaces.call(this, project);
   const items = projectInterfaces(project, this);
   const selected = args.interface_id === undefined ? items : items.filter(item => item.interfaceId === args.interface_id);
   if (!selected.length) return { text: `${args.interface_id === undefined ? 'No interfaces yet.' : `Unknown interface id: ${String(args.interface_id)}.`}\n\n${INTERFACE_FORMAT_HELP}`, isError: args.interface_id !== undefined };
-  return { text: JSON.stringify(selected.map(item => ({ interfaceId: item.interfaceId, title: item.title,
-    definitionFile: relativePath(project, item.definitionFile), valueFile: item.apply.file ? relativePath(project, item.apply.file) : '',
-    values: interfaceValues(item), issues: item.issues, ...(item.stale ? { stale: true } : {}) }))) };
+  const details = await Promise.all(selected.map(async item => {
+    const states = item.page ? await this.readPageStates(project, item.interfaceId, item.page) : [];
+    return {
+      interfaceId: item.interfaceId,
+      title: item.title,
+      definitionFile: relativePath(project, item.definitionFile),
+      ...(item.apply.file ? { valueFile: relativePath(project, item.apply.file) } : {}),
+      values: interfaceValues(item),
+      issues: item.issues,
+      ...(item.page ? {
+        blocks: item.page.blocks,
+        sources: states.map(describeState),
+        problems: checkPage(item.page, states, filterValues(item.page.filters), interfaceValues(item)),
+      } : {}),
+      ...(item.stale ? { stale: true } : {}),
+    };
+  }));
+  return { text: JSON.stringify(details) + (args.format === true ? `\n\n${INTERFACE_FORMAT_HELP}` : '') };
 }
 
 export function handleInterfacesWatch(this: ExtensionHost, message: Extract<SidebarWebviewMessage, { type: 'interfacesWatch' }>): void {
@@ -345,6 +384,24 @@ async function changeValues(this: ExtensionHost, project: string, id: string, in
 
 export async function handleInterfaceChange(this: ExtensionHost, message: Extract<SidebarWebviewMessage, { type: 'interfaceChange' }>): Promise<void> {
   await changeValues.call(this, message.project, message.interfaceId, message.values);
+}
+
+/** Patch layout in the freshly read definition, then restart if another edit overtook it. */
+export async function handleInterfaceLayout(this: ExtensionHost, message: Extract<SidebarWebviewMessage, { type: 'interfaceLayout' }>): Promise<void> {
+  try { checkInterfaceId(message.interfaceId); } catch { return; }
+  const path = definitionPath(message.project, message.interfaceId);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const source = await readFile(path, 'utf8').catch(() => undefined);
+    if (!source) return;
+    let updated: string;
+    try { updated = patchInterfaceLayout(source, message.layouts); }
+    catch (error) { this.output.appendLine(`Could not patch layout of ${message.interfaceId}: ${errorText(error)}`); return; }
+    if (updated === source) return;
+    if (await readFile(path, 'utf8').catch(() => undefined) !== source) continue;
+    await atomicWrite(path, updated);
+    await scan.call(this, message.project);
+    return;
+  }
 }
 
 export async function handleInterfaceAction(this: ExtensionHost, message: Extract<SidebarWebviewMessage, { type: 'interfaceAction' }>): Promise<void> {

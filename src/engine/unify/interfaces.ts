@@ -3,8 +3,8 @@ import type { ProjectInterface, TuningValue } from '../sidebar/view';
 export const INTERFACE_TOOLS = [
   {
     name: 'read_interfaces',
-    description: "List the project's durable switches (.unify/interfaces/<id>.ts files the user changes from the Interfaces pane) with their current values and any problems. Call it after creating or editing an interface file to check it. With no interfaces yet, it returns the file format and an example.",
-    inputSchema: { type: 'object', properties: { interface_id: { type: 'string' } } },
+    description: "List the project's interfaces (.unify/interfaces/<id>.ts): switches, live statistics dashboards and balance sheets, with values and problems including blocks without data. Call after editing a definition. format: true returns every block type and examples; so does an empty project.",
+    inputSchema: { type: 'object', properties: { interface_id: { type: 'string' }, format: { type: 'boolean' } } },
   },
 ] as const;
 
