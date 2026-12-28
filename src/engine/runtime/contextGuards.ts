@@ -255,10 +255,12 @@ export function setContextHookRuntime(runtime: { nodePath: string; scriptPath: s
 /**
  * The shell command a Claude Code or Codex hook runs, e.g. `"C:/…/node.exe" "C:/…/dist/context-hook.js" claude`.
  * Forward slashes and double quotes, so it works in bash, cmd and PowerShell. Undefined until setContextHookRuntime ran,
- * or when both guards are off; then the route adds no hooks.
+ * or when the route has nothing to hook: both guards off, except Claude Code on Windows, which always needs the hook for
+ * long commands (longCommands.ts).
  */
 export function contextHookCommand(route: 'claude' | 'codex'): string | undefined {
-  if (!hookRuntime || (!readGuardEnabled() && !outputSpillEnabled())) return undefined;
+  const longCommands = route === 'claude' && process.platform === 'win32';
+  if (!hookRuntime || (!longCommands && !readGuardEnabled() && !outputSpillEnabled())) return undefined;
   const quote = (value: string) => `"${value.replace(/\\/g, '/')}"`;
   // Codex on Windows runs hook commands through PowerShell, where a leading quoted path needs the call operator.
   const call = route === 'codex' && process.platform === 'win32' ? '& ' : '';

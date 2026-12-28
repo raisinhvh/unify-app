@@ -12,6 +12,7 @@ import { CLAUDE_MULTI_AGENT_TOOLS, CLAUDE_NATIVE_AGENT_TOOLS, nativeAgentsBlocke
 import { errorText as toolErrorText, isEditTool, parsePartialJson } from './editPreview';
 import { activeGlobalMemory } from './memory';
 import { contextHookCommand, outputSpillEnabled, spillDir } from './contextGuards';
+import { originalCommandInput } from './longCommands';
 
 /** Streamed edit input is parsed and reported at most this often per call. */
 const TOOL_INPUT_INTERVAL_MS = 50;
@@ -538,8 +539,10 @@ export class ClaudeCliRuntime {
                   () => respond({ behavior: 'deny', message: 'Could not show the questions to the user.' }));
                 continue;
               }
-              const description = `${String(request.tool_name || 'Tool')}: ${typeof input.command === 'string' ? input.command : JSON.stringify(input).slice(0, 1500)}`;
-              const info = { tool: String(request.tool_name || ''), input, autoAllowEdits: true };
+              // A long Bash command arrives as a short one that runs a saved file; judge and show the original.
+              const shown = request.tool_name === 'Bash' ? originalCommandInput(input) : input;
+              const description = `${String(request.tool_name || 'Tool')}: ${typeof shown.command === 'string' ? shown.command : JSON.stringify(shown).slice(0, 1500)}`;
+              const info = { tool: String(request.tool_name || ''), input: shown, autoAllowEdits: true };
               void (turn.onApproval ? turn.onApproval(description, info) : Promise.resolve(false)).then(
                 allowed => respond(allowed === true ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: typeof allowed === 'string' ? allowed : 'The user rejected this action.' }),
                 () => respond({ behavior: 'deny', message: 'Approval failed.' }));

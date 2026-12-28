@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { checkRead, shellWholeFileReads, spillOutput } from './contextGuards';
+import { shortenLongCommand } from './longCommands';
 
 /** Returns only actionable hook feedback; malformed input must never interrupt a tool. */
 export function handleContextHook(route: 'claude' | 'codex', input: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -23,6 +24,9 @@ export function handleContextHook(route: 'claude' | 'codex', input: Record<strin
         const verdict = checkRead(path.resolve(cwd, file), { ranged: false }, file);
         if (verdict.block) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.message } };
       }
+      // No permissionDecision: the shortened command still goes through Unify's approval, which reads the original back.
+      const short = route === 'claude' && tool === 'Bash' && typeof details.command === 'string' ? shortenLongCommand(details.command) : undefined;
+      if (short) return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...details, command: short } } };
       return undefined;
     }
     if (event !== 'PostToolUse' || (tool !== 'Bash' && tool !== 'PowerShell')) return undefined;

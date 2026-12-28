@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { handleContextHook } from '../dist/runtime/contextHookLogic.mjs';
+import { originalCommandInput, shortenLongCommand } from '../dist/runtime/longCommands.mjs';
 import { checkRead, shellWholeFileReads, spillOutput } from '../dist/runtime/contextGuards.mjs';
 
 const root = mkdtempSync(resolve('test/.tmp/context-hook-'));
@@ -57,4 +58,22 @@ test('unrelated, small and malformed calls make no decision', () => {
   assert.equal(handleContextHook('claude', post({ stdout: 'ok', stderr: '' })), undefined);
   assert.equal(handleContextHook('codex', post('ok')), undefined);
   assert.equal(handleContextHook('claude', null), undefined);
+});
+
+test('a long Bash command runs from a file and approvals get the original back', () => {
+  const command = [`cat > "out.txt" <<'E'`, ...Array(900).fill("it's $HOME"), 'E', ''].join('\n');
+  const short = shortenLongCommand(command, undefined, 'win32');
+  assert.match(short, /^\. '.*long-command-.*\.sh'$/);
+  assert.deepEqual(originalCommandInput({ command: short, timeout: 5 }), { command, timeout: 5 });
+  assert.equal(shortenLongCommand('echo ok', undefined, 'win32'), undefined);
+  assert.equal(shortenLongCommand(command, undefined, 'linux'), undefined);
+  const other = { command: ". 'C:/elsewhere/long-command-1.sh'" };
+  assert.equal(originalCommandInput(other), other);
+  if (process.platform !== 'win32') return;
+  const hook = handleContextHook('claude', pre('Bash', { command, description: 'write' })).hookSpecificOutput;
+  assert.equal(hook.updatedInput.description, 'write');
+  assert.equal(hook.permissionDecision, undefined);
+  assert.equal(originalCommandInput(hook.updatedInput).command, command);
+  assert.equal(handleContextHook('codex', pre('Bash', { command })), undefined);
+  assert.equal(handleContextHook('claude', pre('PowerShell', { command })), undefined);
 });
