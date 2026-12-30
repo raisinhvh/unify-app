@@ -216,7 +216,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
       case 'mediaMessage': {
         const timeline = this.state.timeline[message.sessionId] ||= [];
         const entry = { id: message.entryId, kind: 'media' as const, caption: message.caption, items: message.items,
-          ...(message.generated ? { generated: true } : {}), ...(message.status ? { status: message.status } : {}) };
+          ...(message.generated ? { generated: true } : {}), ...(message.sound ? { sound: true } : {}), ...(message.status ? { status: message.status } : {}) };
         const index = timeline.findIndex(item => item.id === message.entryId);
         if (index < 0) timeline.push(entry); else timeline[index] = entry;
         break;

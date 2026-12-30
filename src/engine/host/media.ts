@@ -1,12 +1,13 @@
-/** Images and media: storing, sending, showing and generating them for chats and subagents. */
+/** Images, sounds and other media: storing, sending, showing and generating them for chats and subagents. */
 import type { Host as ExtensionHost } from '../extension';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, resolve as resolvePath } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path';
 import * as vscode from 'vscode';
 import { DelegateResult } from '../delegate/host';
 import { linkedImagePaths, MAX_MEDIA_BYTES, MAX_MEDIA_FILES } from '../runtime/media';
 import { generateImage, imageFileName, inputImageProblem, MAX_INPUT_BYTES, parseImageRequest, pngSize } from '../runtime/imageGen';
+import { generateSound, listSoundVoices, MAX_STATE_BYTES, parseSoundRequest } from '../runtime/soundGen';
 import { MediaRecord } from '../unify/media';
 import { SidebarImage } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
@@ -138,7 +139,7 @@ export async function saveImages(this: ExtensionHost, images: SidebarImage[] | u
  * Stores files an agent sent in the media store and shows them in the chat.
  * A subagent's media appears in its own feed and, when agents.imagesToParent is on, reaches the
  * parent as image content blocks instead of a `**label:**` message.
- * into is the entry id of a generated image's box, already in the chat; the files fill it.
+ * into is the entry id of a generated image's or sound's box, already in the chat; the files fill it.
  */
 export async function sendMedia(this: ExtensionHost, chat: Chat, args: Record<string, unknown>, from?: ChildRun, into?: string): Promise<DelegateResult> {
   const paths = (Array.isArray(args.paths) ? args.paths : typeof args.path === 'string' ? [args.path] : []).filter((item): item is string => typeof item === 'string' && !!item.trim());
@@ -238,20 +239,32 @@ export async function linkedImageFiles(this: ExtensionHost, chat: Chat, text: st
   return [...new Set(found)].slice(0, MAX_MEDIA_FILES);
 }
 
+/** The chat's own ChatGPT (Codex) account, or the default one. */
+function chatGptAccount(host: ExtensionHost, chat: Chat) {
+  const own = host.oauthAccounts.get(chat.record.accountId);
+  return own?.provider === 'codex-cli' ? own : host.oauthAccounts.getDefault('codex-cli');
+}
+
+/** An existing file an agent named, looked up in its working copy, then in the real workspace. */
+async function inputFile(host: ExtensionHost, chat: Chat, raw: string): Promise<string | undefined> {
+  const candidates = isAbsolute(raw) ? [raw] : [resolvePath(chat.mirror.cwd, raw), resolvePath(host.projectRoot(chat.record).uri.fsPath, raw)];
+  for (const candidate of candidates) {
+    if ((await stat(candidate).catch(() => undefined))?.isFile()) return candidate;
+  }
+  return undefined;
+}
+
 /** Generates an image with the chat's ChatGPT (Codex) account, or the default one, saves it under .unify/images in the real workspace and shows it in the chat. */
 async function generateImageMethod(this: ExtensionHost, chat: Chat, args: Record<string, unknown>, from?: ChildRun): Promise<DelegateResult> {
   const request = parseImageRequest(args);
   if (typeof request === 'string') return { text: request, isError: true };
-  const own = this.oauthAccounts.get(chat.record.accountId);
-  const account = own?.provider === 'codex-cli' ? own : this.oauthAccounts.getDefault('codex-cli');
+  const account = chatGptAccount(this, chat);
   if (!account) return { text: 'Image generation needs a ChatGPT (Codex) account. Connect one in Accounts.', isError: true };
   // Relative input paths resolve in the agent's working copy first, then in the real workspace, where .unify/images is in mirror mode.
   const inputs: Buffer[] = [];
   const problems: string[] = [];
   for (const raw of request.images) {
-    const candidates = isAbsolute(raw) ? [raw] : [resolvePath(chat.mirror.cwd, raw), resolvePath(this.projectRoot(chat.record).uri.fsPath, raw)];
-    let found: string | undefined;
-    for (const candidate of candidates) if (!found && (await stat(candidate).catch(() => undefined))?.isFile()) found = candidate;
+    const found = await inputFile(this, chat, raw);
     if (!found) { problems.push(`${raw}: file not found`); continue; }
     if ((await stat(found)).size > MAX_INPUT_BYTES) { problems.push(`${raw}: larger than ${MAX_INPUT_BYTES / 1024 / 1024} MB`); continue; }
     const bytes = await readFile(found);
@@ -286,6 +299,70 @@ async function generateImageMethod(this: ExtensionHost, chat: Chat, args: Record
   }
 }
 
+const NO_SOUND_ACCOUNT = 'Sound generation needs a ChatGPT (Codex) account on a paid plan. Connect one in Accounts.';
+
+/**
+ * Generates a sound with the chat's ChatGPT (Codex) account, or the default one, saves it under .unify/sounds in the
+ * real workspace and shows it in the chat. The clip's signed state is saved beside it (same name, .dat) so it can be extended.
+ */
+async function generateSoundMethod(this: ExtensionHost, chat: Chat, args: Record<string, unknown>, from?: ChildRun): Promise<DelegateResult> {
+  const request = parseSoundRequest(args);
+  if (typeof request === 'string') return { text: request, isError: true };
+  const account = chatGptAccount(this, chat);
+  if (!account) return { text: NO_SOUND_ACCOUNT, isError: true };
+  let state: Buffer | undefined;
+  if (request.extend) {
+    const stateName = `${request.extend.slice(0, request.extend.length - extname(request.extend).length)}.dat`;
+    const found = await inputFile(this, chat, stateName);
+    if (!found) return { text: `No sound was generated. ${request.extend} cannot be extended: only clips from generate_sound can, while the .dat file saved beside them is there.`, isError: true };
+    if ((await stat(found)).size > MAX_STATE_BYTES) return { text: `No sound was generated. ${stateName} is too large to be a clip's saved state.`, isError: true };
+    state = await readFile(found);
+  }
+  const entryId = `media:${randomUUID()}`;
+  const box = (status: 'pending' | 'failed'): void => {
+    this.sidebar.postMessage({ type: 'mediaMessage', sessionId: chat.record.id, entryId, items: [], generated: true, sound: true, status });
+  };
+  // A subagent's sound belongs in its own feed, so it gets no box in the parent chat.
+  if (!from) {
+    if (chat.running) chat.segment++;
+    box('pending');
+  }
+  try {
+    const sound = await generateSound({ home: account.directory }, request, state);
+    const dir = join(this.projectRoot(chat.record).uri.fsPath, '.unify', 'sounds');
+    await mkdir(dir, { recursive: true });
+    const path = join(dir, imageFileName(args.name, request.prompt, 'wav'));
+    await writeFile(path, sound.wav, { flag: 'wx' });
+    if (sound.state) await writeFile(`${path.slice(0, -4)}.dat`, sound.state);
+    const shown = await this.sendMedia(chat, { paths: [path] }, from, from ? undefined : entryId);
+    if (shown.isError && !from) box('failed');
+    return {
+      text: [
+        `Sound saved to ${path}${sound.seconds ? ` (${sound.seconds} s)` : ''}.`,
+        request.extend ? 'It holds only the new part, to follow the clip it extends.' : '',
+        sound.state ? '' : 'It cannot be extended later.',
+        shown.isError ? `It could not be shown in the chat: ${shown.text}` : 'It is already shown to the user in the chat.',
+      ].filter(Boolean).join(' '),
+    };
+  } catch (error) {
+    if (!from) box('failed');
+    return { text: error instanceof Error ? error.message : String(error), isError: true };
+  }
+}
+
+/** Voices for speech, matched against the agent's search words. */
+async function listSoundVoicesMethod(this: ExtensionHost, chat: Chat, args: Record<string, unknown>): Promise<DelegateResult> {
+  const account = chatGptAccount(this, chat);
+  if (!account) return { text: NO_SOUND_ACCOUNT, isError: true };
+  try {
+    const { total, voices } = await listSoundVoices({ home: account.directory }, typeof args.search === 'string' ? args.search : '');
+    if (!voices.length) return { text: `None of the ${total} voices match. Try other words.` };
+    return { text: `${voices.length} of ${total} voices:\n${voices.map(voice => `${voice.id}: ${voice.description}`).join('\n')}` };
+  } catch (error) {
+    return { text: error instanceof Error ? error.message : String(error), isError: true };
+  }
+}
+
 export async function openMedia(this: ExtensionHost, file: string): Promise<void> {
   // New media carries the store hash in its protocol URL. Older saved chats still carry a path
   // relative to the legacy media folder, which is kept for them.
@@ -303,4 +380,4 @@ export async function openMedia(this: ExtensionHost, file: string): Promise<void
   await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path));
 }
 
-export { generateImageMethod as generateImage };
+export { generateImageMethod as generateImage, generateSoundMethod as generateSound, listSoundVoicesMethod as listSoundVoices };

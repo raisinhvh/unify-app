@@ -692,9 +692,10 @@ export type SidebarTimelineItem =
   | { id: string; kind: 'question'; questions: SidebarQuestion[]; status: 'pending' | 'answered' | 'skipped'; answers?: string[] }
   /**
    * Generated media shows as a small thumbnail that expands into a full view, instead of inline at full width.
-   * Its box appears with status pending while the image is made, and the same entry is updated when it is ready or failed.
+   * Its box appears with status pending while it is made, and the same entry is updated when it is ready or failed.
+   * sound marks the box of a sound, which has no items to tell it by until it is ready.
    */
-  | { id: string; kind: 'media'; caption?: string; items: SidebarMedia[]; generated?: boolean; status?: SidebarMediaStatus }
+  | { id: string; kind: 'media'; caption?: string; items: SidebarMedia[]; generated?: boolean; sound?: boolean; status?: SidebarMediaStatus }
   /** A short line from Unify itself, such as the model Smart Auto picked. */
   | { id: string; kind: 'note'; icon?: string; text: string }
   /** Unify: an agent-to-agent message that involves this chat's agents ("who → who"). Shown behind agents.messaging.showInChat. */
@@ -756,7 +757,7 @@ type SidebarHostPayload =
   | { type: 'assistantMessage'; sessionId: string; text: string; timestamp?: number }
   | { type: 'userMessage'; sessionId: string; text: string; entryId?: string }
   /** Adds a media entry, or replaces the items and status of the entry with this id. */
-  | { type: 'mediaMessage'; sessionId: string; entryId: string; caption?: string; items: SidebarMedia[]; generated?: boolean; status?: SidebarMediaStatus }
+  | { type: 'mediaMessage'; sessionId: string; entryId: string; caption?: string; items: SidebarMedia[]; generated?: boolean; sound?: boolean; status?: SidebarMediaStatus }
   | { type: 'noteMessage'; sessionId: string; entryId: string; icon?: string; text: string }
   /** Unify: a workflow run's full snapshot. Adds the `workflow:${runId}` timeline entry, or replaces its run. Throttled by the engine. */
   | { type: 'workflowEvent'; sessionId: string; run: WorkflowRun }

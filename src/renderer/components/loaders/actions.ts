@@ -25,7 +25,8 @@ export type AgentAction =
   | 'needsYou'
   | 'compacting'
   | 'remembering'
-  | 'imaging';
+  | 'imaging'
+  | 'sounding';
 
 export const actionLoader: Record<AgentAction, LoaderId> = {
   planning: 'quad',
@@ -43,6 +44,7 @@ export const actionLoader: Record<AgentAction, LoaderId> = {
   compacting: 'press',
   remembering: 'shelve',
   imaging: 'develop',
+  sounding: 'develop',
 };
 
 export const actionLabel: Record<AgentAction, string> = {
@@ -61,6 +63,7 @@ export const actionLabel: Record<AgentAction, string> = {
   compacting: 'Compacting',
   remembering: 'Remembering',
   imaging: 'Imaging',
+  sounding: 'Making sound',
 };
 
 const testPattern = /\b(test|tests|vitest|jest|pytest|mocha|selene|lint|tsc|typecheck|cargo test|go test)\b/i;
@@ -68,6 +71,7 @@ const downloadPattern = /\b(download|fetch|curl|wget|install|npm i|pip install|c
 const writePattern = /^(create|creating|write|writing|wrote|created)\b/i;
 const memoryPattern = /\b(memory|remember|save_memory|note)\b/i;
 const imagePattern = /\b(image|imaging|generate_image|screenshot|render)\b/i;
+const soundPattern = /\bgenerate_sound\b/i;
 const compactPattern = /\bcompact/i;
 const planPattern = /\b(plan|todo|todowrite)\b/i;
 const delegatePattern = /\b(delegate|delegate_task)\b/i;
@@ -78,6 +82,7 @@ export function toolAction(event: Pick<SidebarToolEvent, 'kind' | 'title' | 'det
   if (compactPattern.test(text)) return 'compacting';
   if (memoryPattern.test(event.title)) return 'remembering';
   if (imagePattern.test(event.title)) return 'imaging';
+  if (soundPattern.test(event.title)) return 'sounding';
   if (delegatePattern.test(event.title)) return 'delegating';
   if (planPattern.test(event.title)) return 'planning';
   switch (event.kind) {

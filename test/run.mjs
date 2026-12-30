@@ -47,6 +47,7 @@ await import('./provider-models.test.mjs');
 await import('./account-dedup.test.mjs');
 await import('./limits.test.mjs');
 await import('./image-gen.test.mjs');
+await import('./sound-gen.test.mjs');
 await import('./browser-tool.test.mjs');
 await import('./companion-browser.test.mjs');
 await import('./companion-mailbox.test.mjs');

@@ -760,6 +760,49 @@
   color: var(--del);
 }
 
+/* The size of the audio player that replaces it. */
+.media-status.sound {
+  width: 100%;
+  max-width: 420px;
+  height: 56px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.media-player {
+  --wf-meta: calc(11px * var(--text-scale, 1));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+}
+
+.media-player .wf-audio,
+.media-player .wf-well {
+  width: 100%;
+}
+
+.media-player-name {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wf-meta);
+  line-height: 16px;
+  color: var(--text3);
+  cursor: pointer;
+}
+
+.media-player-name:hover {
+  color: var(--text);
+}
+
 /* Notes and subagents */
 .feed-note {
   color: var(--text3);

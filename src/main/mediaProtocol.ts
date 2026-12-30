@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DiskMediaStore, isMediaHash, mediaFilePath, readMediaIndex } from '../engine/unify/media/store';
 import { unifyHome } from '../engine/unify/settings';
+import { parseByteRange } from './byteRange';
 
 const MEDIA_SCHEME = 'unify-media';
 
@@ -67,7 +68,7 @@ function safeContentType(mimeType: string): string | undefined {
   return SAFE_MEDIA_TYPES.has(type) ? type : undefined;
 }
 
-function responseFor(bytes: Buffer, mimeType: string): Response {
+function responseFor(bytes: Buffer, mimeType: string, range?: string | null): Response {
   const contentType = safeContentType(mimeType);
   const headers: Record<string, string> = {
     ...SECURITY_HEADERS,
@@ -78,6 +79,18 @@ function responseFor(bytes: Buffer, mimeType: string): Response {
     'cache-control': 'public, max-age=31536000, immutable',
   };
   if (!contentType) headers['content-disposition'] = 'attachment';
+  if (contentType && SAFE_MEDIA_TYPES.has(contentType)) {
+    headers['accept-ranges'] = 'bytes';
+    const part = parseByteRange(range, bytes.length);
+    if (part === 'unsatisfiable') {
+      return new Response(null, { status: 416, headers: { ...SECURITY_HEADERS, 'content-range': `bytes */${bytes.length}` } });
+    }
+    if (part) {
+      headers['content-length'] = String(part.end - part.start + 1);
+      headers['content-range'] = `bytes ${part.start}-${part.end}/${bytes.length}`;
+      return new Response(bytes.subarray(part.start, part.end + 1), { status: 206, headers });
+    }
+  }
   return new Response(bytes, { status: 200, headers });
 }
 
@@ -110,7 +123,7 @@ async function serve(request: Request): Promise<Response> {
   }
   const path = mediaFilePath(home, entry);
   try {
-    return responseFor(await readFile(path), entry.mimeType || 'application/octet-stream');
+    return responseFor(await readFile(path), entry.mimeType || 'application/octet-stream', request.headers.get('range'));
   } catch {
     return notFound();
   }

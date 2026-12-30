@@ -78,6 +78,20 @@ test('audio and video keep their real content type inline', async () => {
   assert.equal((await serve(video.hash)).type, 'video/mp4');
 });
 
+test('audio and video answer byte ranges, so players can seek', async () => {
+  const audio = await store.put(Buffer.from('0123456789'), 'audio/wav', 'chat');
+  const part = async range => {
+    const response = await handle(new Request(`unify-media://${audio.hash}`, { headers: { range } }));
+    return [response.status, response.headers.get('content-range'), await response.text()];
+  };
+  assert.deepEqual(await part('bytes=0-'), [206, 'bytes 0-9/10', '0123456789']);
+  assert.deepEqual(await part('bytes=4-6'), [206, 'bytes 4-6/10', '456']);
+  assert.deepEqual(await part('bytes=8-99'), [206, 'bytes 8-9/10', '89']);
+  assert.deepEqual(await part('bytes=-3'), [206, 'bytes 7-9/10', '789']);
+  assert.deepEqual(await part('bytes=10-'), [416, 'bytes */10', '']);
+  assert.deepEqual(await part('lines=1-2'), [200, null, '0123456789']);
+});
+
 test('svg shows inline under a CSP that blocks script and outside loads', async () => {
   const svg = await store.put(Buffer.from('<svg onload="alert(1)"></svg>'), 'image/svg+xml', 'chat');
   const response = await serve(svg.hash);

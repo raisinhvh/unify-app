@@ -9,6 +9,7 @@ import QRCode from 'qrcode';
 import webpush from 'web-push';
 import type { BrowserState, BrowserUserCommand, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../engine/sidebar/view';
+import { parseByteRange } from '../byteRange';
 import { CompanionCache, allowedPost, isChatMessage, shouldForward } from './cache';
 import { COMPANION_APP_URL, COMPANION_PROTOCOL_VERSION, type CompanionClientEnvelope, type CompanionPushPayload, type CompanionServerEnvelope, type CompanionStatus } from './protocol';
 import { QuickTunnel } from './tunnel';
@@ -373,7 +374,20 @@ export class CompanionBridge {
 					response.setHeader('Content-Type', entry.mimeType);
 					response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
 					response.setHeader('X-Content-Type-Options', 'nosniff');
-					createReadStream(path).pipe(response);
+					response.setHeader('Accept-Ranges', 'bytes');
+					const size = statSync(path).size;
+					const range = parseByteRange(request.headers.range, size);
+					if (range === 'unsatisfiable') {
+						response.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+						return;
+					}
+					if (range) {
+						response.writeHead(206, {
+							'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
+							'Content-Length': range.end - range.start + 1,
+						});
+					}
+					createReadStream(path, range).pipe(response);
 				}
 				catch {
 					response.writeHead(404).end();

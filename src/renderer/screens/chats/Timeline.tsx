@@ -45,6 +45,7 @@ import { ExplorerRow } from './ExplorerRow';
 import { EditRow, LiveEditDetail } from './EditPreview';
 import { InternalIcon, internalLoader } from './internalTools';
 import { SubagentStrip, ToolMediaLine } from './MediaLines';
+import { AudioPlayer, VideoPlayer } from './MediaPlayers';
 import { QuestionRow } from './QuestionRow';
 import { TuningPanelCard } from './TuningPanelCard';
 import { WorkflowCard } from './workflow/WorkflowCard';
@@ -616,7 +617,32 @@ function ApprovalRow(props: { item: Extract<FeedItem, { kind: 'approval' }> }): 
 
 /* Media, notes, subagents */
 
-/** Images open the full viewer from where they sit; other files open with the OS. */
+function mediaKind(media: MediaItem): 'audio' | 'video' | 'other' {
+  if (media.mimeType.startsWith('audio/')) return 'audio';
+  if (media.mimeType.startsWith('video/')) return 'video';
+  return 'other';
+}
+
+/** Sound and video play in place; the file name under the player opens the file with the OS. */
+function MediaPlayer(props: { media: MediaItem; onOpen: () => void }): JSX.Element {
+  return (
+    <div class="media-player">
+      <Show when={mediaKind(props.media) === 'audio'} fallback={<VideoPlayer media={props.media} />}>
+        <AudioPlayer media={props.media} />
+      </Show>
+      <button
+        type="button"
+        class="media-player-name"
+        title={props.media.name}
+        onClick={() => props.onOpen()}
+      >
+        {props.media.name}
+      </button>
+    </div>
+  );
+}
+
+/** Images open the full viewer from where they sit, sound and video play in place; other files open with the OS. */
 function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?: string }): JSX.Element {
   const thumbs = new Map<string, HTMLElement>();
   const open = (media: MediaItem) => {
@@ -646,32 +672,37 @@ function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?
         <Show
           when={!props.item.status}
           fallback={
-            <div class="media-status" classList={{ failed: props.item.status === 'failed' }}>
-              <Show when={props.item.status === 'pending'} fallback={<span class="type-caption">Could not make the image</span>}>
-                <Loader id={actionLoader.imaging} size={16} />
+            <div class="media-status" classList={{ failed: props.item.status === 'failed', sound: !!props.item.sound }}>
+              <Show
+                when={props.item.status === 'pending'}
+                fallback={<span class="type-caption">{props.item.sound ? 'Could not make the sound' : 'Could not make the image'}</span>}
+              >
+                <Loader id={props.item.sound ? actionLoader.sounding : actionLoader.imaging} size={16} />
               </Show>
             </div>
           }
         >
           <For each={props.item.items}>
             {media => (
-              <Presence when>
-                <button
-                  type="button"
-                  class="media-thumb"
-                  title={media.name}
-                  ref={element => thumbs.set(mediaKey(media), element)}
-                  onClick={() => open(media)}
-                >
-                  <Show when={isImage(media)} fallback={<span class="media-file"><Icon name="file" size={14} />{media.name}</span>}>
-                    <img
-                      src={props.item.generated ? thumbSource(media) : media.file}
-                      alt={media.name}
-                      {...imageDragProps(() => media.file, () => media.name)}
-                    />
-                  </Show>
-                </button>
-              </Presence>
+              <Show when={mediaKind(media) === 'other'} fallback={<MediaPlayer media={media} onOpen={() => open(media)} />}>
+                <Presence when>
+                  <button
+                    type="button"
+                    class="media-thumb"
+                    title={media.name}
+                    ref={element => thumbs.set(mediaKey(media), element)}
+                    onClick={() => open(media)}
+                  >
+                    <Show when={isImage(media)} fallback={<span class="media-file"><Icon name="file" size={14} />{media.name}</span>}>
+                      <img
+                        src={props.item.generated ? thumbSource(media) : media.file}
+                        alt={media.name}
+                        {...imageDragProps(() => media.file, () => media.name)}
+                      />
+                    </Show>
+                  </button>
+                </Presence>
+              </Show>
             )}
           </For>
         </Show>

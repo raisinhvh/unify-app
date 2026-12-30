@@ -10,6 +10,7 @@ import { registerSubagentAgent, setSubagentState, takeUserMessages, unregisterSu
 import { SEND_MEDIA } from '../runtime/media';
 import { BROWSER_TOOL } from '../browser/contract';
 import { GENERATE_IMAGE } from '../runtime/imageGen';
+import { GENERATE_SOUND, LIST_SOUND_VOICES } from '../runtime/soundGen';
 import { withExplorer, explorerPromptNote, formatExplorerRanges, parseExplorerRanges } from '../runtime/explorer';
 import { AfterTurn, CANCEL_SUBAGENT, delegationInstructions, messageByNameHint, TOOLPACK_SCOPE, WAIT_SUBAGENTS } from '../runtime/delegation';
 import { OAuthCliRuntime } from '../runtime/oauthCli';
@@ -107,8 +108,10 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
     if (tool === CHECKS_TOOL) return this.checksTool(child.parent, { owner: child.owner, label: child.label, readOnly: child.readOnly }, args);
     if (tool === BROWSER_TOOL) return this.runBrowser(child.parent, args, child);
     if (tool === GENERATE_IMAGE) return this.generateImage(child.parent, args, child);
+    if (tool === GENERATE_SOUND) return this.generateSound(child.parent, args, child);
+    if (tool === LIST_SOUND_VOICES) return this.listSoundVoices(child.parent, args);
     if (tool === 'edit_range') return this.editRange(child.parent, owner, args);
-    return this.packCall(child.parent, tool, args, false, owner) ?? { text: `Subagents may only use browser, toolpack, file summary, media and image tools, not "${tool}".`, isError: true };
+    return this.packCall(child.parent, tool, args, false, owner) ?? { text: `Subagents may only use browser, toolpack, file summary, media, image and sound tools, not "${tool}".`, isError: true };
   }
   const chat = [...this.chats.values()].find(item => item.ownerId === owner);
   if (!chat) return { text: 'This chat is no longer active.', isError: true };
@@ -159,6 +162,8 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
   if (tool === SEND_MEDIA) return this.sendMedia(chat, args);
   if (tool === BROWSER_TOOL) return this.runBrowser(chat, args);
   if (tool === GENERATE_IMAGE) return this.generateImage(chat, args);
+  if (tool === GENERATE_SOUND) return this.generateSound(chat, args);
+  if (tool === LIST_SOUND_VOICES) return this.listSoundVoices(chat, args);
   return this.packCall(chat, tool, args, true, chat.ownerId) ?? { text: `Unknown tool "${tool}".`, isError: true };
 }
 

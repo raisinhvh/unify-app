@@ -503,6 +503,7 @@ export function applyHostMessage(message: SidebarHostMessage): void {
             caption: message.caption,
             items: message.items || [],
             ...(message.generated ? { generated: true } : {}),
+            ...(message.sound ? { sound: true } : {}),
             ...(message.status ? { status: message.status } : {}),
           };
           const index = timeline.findIndex(item => item.id === message.entryId);
