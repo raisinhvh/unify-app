@@ -17,6 +17,7 @@ import { CHECK_ACTIONS, type CheckAction } from '../checks/tool';
 import {
   CHECK_LIMITS, type CheckDefinition, type CheckOutcome, type CheckReply, type CheckRequest, type CheckRunRecord, type CheckScope, type CheckState, type CheckSummary,
 } from '../checks/types';
+import { featureOn } from '../unify/optionalFeatures';
 import type { Actor, Chat } from './types';
 
 const PARALLEL = 3;
@@ -179,7 +180,7 @@ interface TurnEnd { completed: boolean; continueTask: boolean; job?: boolean }
 export async function finishCheckTurn(this: ExtensionHost, chat: Chat, turn: TurnEnd): Promise<string | undefined> {
   let watch: ReturnType<typeof setInterval> | undefined;
   try {
-    if (chat.record.noFolder) return undefined;
+    if (chat.record.noFolder || !featureOn('features.checks')) return undefined;
     const id = chat.record.id;
     const state = chatChecks(this, id);
     for (const file of chat.mirror.turnChanges?.() ?? []) state.changed.add(file.replaceAll('\\', '/'));

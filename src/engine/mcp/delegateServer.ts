@@ -76,16 +76,15 @@ async function inboxBlock(): Promise<string> {
     }
 }
 
-/** Whether the last tools/list included the messaging tools; used to announce a toggle change. */
-let messagingToolsShown: boolean | undefined;
+/** The settings that decide which tools exist, as the last answer had them; used to announce a change. */
+let shownToolSettings: string | undefined;
 
-/** Tells the client to fetch the tool list again after agents.messaging was switched. */
-function noteMessagingTools(messaging: boolean): void {
-    if (messagingToolsShown === undefined || messagingToolsShown === messaging) {
-        messagingToolsShown = messaging;
-        return;
-    }
-    messagingToolsShown = messaging;
+/** Tells the client to fetch the tool list again after agent messaging or an optional feature was switched. */
+function noteToolSettings(described: Json): void {
+    const settings = `${described.messaging === true}|${typeof described.off === 'string' ? described.off : ''}`;
+    const changed = shownToolSettings !== undefined && shownToolSettings !== settings;
+    shownToolSettings = settings;
+    if (!changed) return;
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n');
 }
 
@@ -120,9 +119,9 @@ async function tools(): Promise<Json[]> {
         custom = Array.isArray(described.tools) ? described.tools as Json[] : [];
         batching = described.batching === true;
         messaging = described.messaging === true;
-        noteMessagingTools(messaging);
+        noteToolSettings(described);
     } catch { /* the host may be unavailable; fall back to a generic description */ }
-    const customTools = custom.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool._meta ? { _meta: tool._meta } : {}) }));
+    const customTools = custom.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(tool.annotations ? { annotations: tool.annotations } : {}), ...(tool._meta ? { _meta: tool._meta } : {}) }));
     const messagingTools = messaging ? agentMessagingTools() as Json[] : [];
     const rangeEdits = getUnifyFeature('tools.rangeEdits');
     if (toolpacksOnly) return [...(rangeEdits ? [EDIT_RANGE_TOOL as unknown as Json] : []), ...messagingTools, ...customTools];
@@ -157,7 +156,7 @@ async function tools(): Promise<Json[]> {
         },
         {
             name: WAIT_SUBAGENTS,
-            description: 'Wait for background subagents and return their reports (each only once).',
+            description: 'Wait for background subagents and return their reports (each only once). Send it in a message of its own: shell commands sent along with it cannot start until it returns.',
             annotations: readOnly,
             // Loaded with delegate_task, so a background task can always be collected.
             _meta: { 'anthropic/alwaysLoad': true },
@@ -180,6 +179,7 @@ async function tools(): Promise<Json[]> {
         {
             name: 'ask_questions',
             description: 'Ask the user 1-4 multiple-choice questions in the chat and wait for the answers. Only for decisions that are theirs. Put your recommended option first; the user can always type their own answer, so add no "Other".',
+            annotations: readOnly,
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -260,21 +260,20 @@ async function handle(message: Json): Promise<void> {
     }
 }
 
-// Settings can turn agent messaging off while a session is open; announce the new tool list then.
-let checkingMessaging = false;
-const messagingWatch = setInterval(async () => {
-    if (checkingMessaging) return;
-    checkingMessaging = true;
+// Settings can turn agent messaging and optional features off while a session is open; announce the new tool list then.
+let checkingSettings = false;
+const settingsWatch = setInterval(async () => {
+    if (checkingSettings) return;
+    checkingSettings = true;
     try {
-        const described = await post('/describe', {});
-        noteMessagingTools(described.messaging === true);
+        noteToolSettings(await post('/describe', {}));
     } catch {
         // The bridge is gone; the session is ending.
     } finally {
-        checkingMessaging = false;
+        checkingSettings = false;
     }
 }, MESSAGING_TOGGLE_POLL_MS);
-messagingWatch.unref();
+settingsWatch.unref();
 
 createInterface({ input: process.stdin }).on('line', line => {
     let message: Json;

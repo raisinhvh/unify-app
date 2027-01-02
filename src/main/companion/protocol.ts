@@ -192,6 +192,8 @@ export type CompanionClientEnvelope =
    */
   | { type: 'push'; subscription: { endpoint: string; keys: { p256dh: string; auth: string } } | null }
   | { type: 'ping' }
+  /** The app on the phone's screen (see Apps below), null for none or while the phone is hidden. */
+  | { type: 'watchApp'; app: string | null }
   /**
    * Built-in browser (src/engine/browser/contract.ts), see "Browser" below. chatId at most 128 chars; the bridge
    * drops anything malformed. Stopping, disconnecting or a new hello undoes this phone's watch and viewport.
@@ -218,7 +220,7 @@ export interface CompanionPushPayload {
 /** Desktop -> phone. */
 export type CompanionServerEnvelope =
   /** Sent after a valid hello. `snapshot` replays the latest global state (see below) in order. */
-  | { type: 'welcome'; host: { name: string; version: string }; snapshot: SidebarHostMessage[]; mediaBase: string; vapidPublicKey: string }
+  | { type: 'welcome'; host: { name: string; version: string }; snapshot: SidebarHostMessage[]; mediaBase: string; vapidPublicKey: string; apps?: string[] }
   | { type: 'host'; message: SidebarHostMessage }
   /** These ops are done (or refused); the phone forgets them. */
   | { type: 'outboxAck'; ids: string[] }
@@ -246,13 +248,22 @@ export type CompanionServerEnvelope =
  */
 
 /**
+ * Apps (Creatives, ...): appChannels.ts lists each one, and both sides read that list.
+ * - `welcome.apps` names the apps this PC can show on a phone. Missing on a Unify from before apps.
+ * - Requests go in ordinary `post` envelopes with a `requestId`. The answer goes to the phone that asked and nobody else.
+ * - An app's own messages go only to phones that sent `watchApp` for it, as `host` envelopes.
+ * - Files: GET ${tunnel}/apps/<token>/creatives/<creative id>/<media or layers>/<name>, with ranges. The token is in
+ *   the path because the app builds more addresses from a folder's address.
+ */
+
+/**
  * What the bridge forwards (`host` envelopes):
  * - Always (every chat): sessionState, sessionDeleted, runState, queueState, approvalRequest, approvalResolved,
  *   questionRequest, questionResolved, usageState, agentRoster, approvalState, modelState, scheduledPromptsState,
  *   todoState, error.
  * - Only for the subscribed chat (matched by sessionId / chatId): timelineState, chatLoaded, userMessage,
  *   assistantDelta, assistantMessage, toolEvent (with sessionId), subagentEvent, mediaMessage, noteMessage,
- *   workflowEvent, jobState, backgroundProcesses, chatDiffState (read-only on the phone), agentMessage.
+ *   workflowEvent, appEvent, jobState, backgroundProcesses, chatDiffState (read-only on the phone), agentMessage.
  *   Goal: everything a Unify chat shows on the desktop also shows on the phone.
  * - Never: anything else (editor, diff, settings, voice, uiRequest, ...).
  *

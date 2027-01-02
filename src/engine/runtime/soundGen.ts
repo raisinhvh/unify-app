@@ -50,6 +50,8 @@ const TIMED_PROPERTIES = {
 
 export const GENERATE_SOUND_TOOL: DelegateToolInfo = {
   name: GENERATE_SOUND,
+  // Lets Claude Code run it beside other calls of the same message instead of holding them back.
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   description: `Generate a WAV with ChatGPT Sound (the user's ChatGPT account, paid plans): sound effects, ambience, instrumental music, or speech with a voice from ${LIST_SOUND_VOICES}. No singing, artist imitation or voice cloning. It is saved under .unify/sounds, its path returned, and shown with a player in the chat (no ${SEND_MEDIA} needed). Can take minutes. After an error, do not try again unless the message says the request itself was wrong.`,
   inputSchema: {
     type: 'object',

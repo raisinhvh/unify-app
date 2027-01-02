@@ -9,6 +9,7 @@ One folder per route. `screens/index.tsx` maps each route to its screen.
 | interfaces | `interfaces/` | `InterfacesScreen` (full width) and `InterfacesPane` (pane), both showing `InterfacesView`: the list, or one page. See Interfaces below | none |
 | toolpacks | `toolpacks/` | `ToolpacksScreen` | 22 |
 | hub | `hub/` | `HubScreen` | 23 |
+| apps | `apps/` | `AppsScreen`: the list of apps in `apps/registry.ts`, or the open one. Apps are off until enabled there (`appEnabled(id)`, feature `apps.<id>`). Creatives is in `creatives/`, mocked in `dev/mockCreatives.ts` | none |
 | providers | `providers/` | `ProvidersScreen` (+ `ProvidersPanel`) | 24, 24b, 24c |
 | stats | `stats/` | `StatsScreen`; token usage from the engine's usage log (`stats/adapter.ts`, `usageStats`), mocked in `dev/mockBridge.ts` | — |
 | settings | `settings/` | `SettingsScreen` (+ `SettingsPanel`); rows come from `settings/catalog.ts` | 25, 25b |
@@ -26,6 +27,11 @@ the setup wizard. Drop it from a fixture to capture the wizard.
 2. In `screens/index.tsx`, point the route at it: `files: () => <FilesScreen />`.
 3. A new route also needs its id in `router.ts` (`RouteId`, `routeIds`) and, if it has a rail button,
    an entry in `railRoutes` (order matches Figma Rail 306:785).
+
+## Add an app
+
+Apps share one rail entry. Put the app in its own folder with a default-exported screen, add it to `apps/registry.ts`
+(name, one-line description, icon, lazy import), and give its header a back button that calls `closeApp()`.
 
 The Shell draws the screen inside `.content-screen` (a surface card under the title bar). Home and its
 backdrop stay underneath; never draw your own backdrop.

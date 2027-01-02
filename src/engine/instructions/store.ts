@@ -46,7 +46,7 @@ const homeOf = (roots: InstructionRoots): string => {
 const baseDir = (roots: InstructionRoots, base: Base): string | undefined =>
   base === 'ws' ? roots.workspace : base === 'unify' ? homeOf(roots) : roots.agentsHome;
 
-function skillDescription(text: string): string | undefined {
+export function skillDescription(text: string): string | undefined {
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
   const raw = frontmatter ? /^description:[ \t]*(.+)$/m.exec(frontmatter)?.[1]?.trim() : undefined;
   if (!raw) return undefined;

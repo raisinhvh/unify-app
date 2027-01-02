@@ -1,0 +1,91 @@
+/* Creatives in a workspace pane (CreativesPane.tsx): one tab at a time. The tab strip is the file editor's (files.css). */
+.creatives-pane {
+  flex: 1;
+  min-width: 0;
+}
+
+.creatives-pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.creatives-pane-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Out of sight but still laid out, so the picture keeps its size and need not be drawn again. */
+.creatives-pane-picture.away,
+.creatives-pane-picture.away * {
+  visibility: hidden;
+}
+
+/* A short pane scrolls instead of squeezing the picture away. */
+.creatives-pane-picture {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.creatives-pane .creatives-stage {
+  flex: 1 0 auto;
+  height: 100%;
+  min-height: 380px;
+  padding: 0 14px 12px;
+}
+
+/* As high as the tabs beside it */
+.creatives-pane .files-tabs-actions .button {
+  height: 28px;
+  min-height: 0;
+  padding: 0 10px;
+}
+
+.creatives-pane .creative-actions {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+
+/* One line between the picture and the note box, so the picture keeps its height. */
+.creatives-pane .creative-now {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 7px 12px 8px;
+}
+
+.creatives-pane .creative-now-text {
+  flex: 1;
+  min-width: 0;
+  -webkit-line-clamp: 1;
+}
+
+.creatives-pane .creative-layer-tools {
+  padding-top: 8px;
+}
+
+.creatives-pane .creative-process {
+  display: none;
+}
+
+/* Library: as many cards side by side as fit */
+.creatives-pane .creative-list {
+  flex: 1;
+  width: auto;
+  border-right: 0;
+}
+
+.creatives-pane .creative-list-heading {
+  display: none;
+}
+
+.creatives-pane .creative-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  align-content: start;
+  padding: 10px;
+}

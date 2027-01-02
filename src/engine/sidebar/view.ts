@@ -1,12 +1,16 @@
 import { randomBytes } from 'node:crypto';
+import type { AppCard } from '../apps/types';
 import type { CriterionStatus, JobPhase } from '../goal/types';
 import { SLASH_COMMANDS } from '../slash/registry';
 import { RAIL_FALLBACK_ICONS } from '../runtime/naming';
 import { defaultVoiceCommands, VoiceCommand, VoicePart } from '../voice/dictation';
+import type { VoiceModel } from '../voice/voiceModel';
 import type { AgentInfo, AgentMessage } from '../unify/agentBus';
 import type { LocalHostMessage, LocalRequest } from '../local/types';
 import type { WorkflowRequest, WorkflowRun } from '../workflows/types';
 import type { CheckRequest } from '../checks/types';
+import type { CreativeRequest } from '../creatives/types';
+import type { SchedulerRequest } from '../scheduler/types';
 import type { BlockLayout, FilterValues, InterfacePage, PageSourceState, TableConflict, TableEdit } from '../unify/interfacePage';
 
 export interface SidebarImage { name: string; mimeType: string; data: string }
@@ -248,6 +252,7 @@ type SidebarWebviewPayload =
   | { type: 'voiceCut'; session: string; target: number }
   | { type: 'voiceStop'; session: string }
   | { type: 'saveVoiceCommands'; commands: VoiceCommand[] }
+  | { type: 'saveVoiceModel'; model: VoiceModel }
   /** Unify pop-out: re-send one chat's timeline, run state, queue and job without selecting it. */
   | { type: 'loadChat'; sessionId: string }
   /** Unify schedule: drop a pending scheduled prompt, or send it right away. */
@@ -264,7 +269,11 @@ type SidebarWebviewPayload =
   /** Workflows: Run button and run-card actions (see docs/contracts/workflows.md). */
   | Extract<WorkflowRequest, { type: 'askAgentToRunWorkflow' | 'cancelWorkflowRun' | 'rerunWorkflow' | 'openWorkflowRunFolder' }>
   /** Automatic checks screen (engine/checks/types.ts), answered with CheckReply messages. */
-  | CheckRequest;
+  | CheckRequest
+  /** Creatives screen (engine/creatives/types.ts), answered with CreativeReply messages. */
+  | (CreativeRequest & { requestId?: string })
+  /** Scheduler screen (engine/scheduler/types.ts), answered with SchedulerReply messages. */
+  | (SchedulerRequest & { requestId?: string });
 
 /**
  * UI → engine messages. `chatId` names the chat a message concerns; omitted means the active chat.
@@ -458,6 +467,8 @@ export interface SidebarSession {
   messageCount?: number;
   contextTokens?: number;
   explorerTokens?: number;
+  /** The chat behind a creative. It lives in the Creatives screen, so chat lists leave it out. */
+  creative?: boolean;
 }
 
 /** A file an agent sent into the chat; `file` is relative to the sidebar's media base. */
@@ -558,6 +569,11 @@ export interface SidebarToolEvent {
   edit?: SidebarEditPreview;
   /** Unify: progress of a long running call (builds, installs, tests), set by the engine on its own. See SidebarToolProgress. */
   progress?: SidebarToolProgress;
+  /**
+   * Unify: shown name of the earlier call this one is queued behind. Claude Code announces all calls of a message at
+   * once but runs most of them in order, so a running call with this set has not started yet. '' when it has started.
+   */
+  waitingFor?: string;
 }
 
 /**
@@ -635,6 +651,8 @@ export interface SidebarSubagentTool {
    * every tool have no state; the renderer treats those as complete (or settles them when the agent stops).
    */
   state?: SidebarToolEvent['state'];
+  /** Unify: see SidebarToolEvent.waitingFor. */
+  waitingFor?: string;
 }
 
 /** Unify: one code range the explorer returned (1-based, inclusive). Overlaps are merged, about 12 at most. */
@@ -702,6 +720,8 @@ export type SidebarTimelineItem =
   | { id: string; kind: 'agentMessage'; message: AgentMessage }
   /** Unify: one workflow run's live card (docs/contracts/workflows.md). The id is `workflow:${run.runId}`; every workflowEvent replaces `run`. */
   | { id: string; kind: 'workflow'; run: WorkflowRun }
+  /** Unify: work an agent started in an app (docs/contracts/apps.md). The id is `appEntryId(card)`; every appEvent replaces `card`. */
+  | { id: string; kind: 'app'; card: AppCard }
   /** Unify: a live tuning panel (docs/contracts/tuning.md). The id is `tuning:${panel.panelId}`; every tuningEvent replaces `panel`. */
   | { id: string; kind: 'tuning'; panel: TuningPanel }
   /**
@@ -740,7 +760,7 @@ type SidebarHostPayload =
   | { type: 'subagentProfilesState'; profiles: SidebarSubagentProfile[] }
   | { type: 'subagentSaved' }
   | { type: 'memoryState'; memory: SidebarMemory }
-  | { type: 'customizeState'; features: SidebarFeatures; nameModel: SidebarNameModel; reviewModel: SidebarNameModel; summaryModel: SidebarNameModel; explorerModel: SidebarNameModel; smartAutoRanks: SidebarSmartAutoRank[]; smartAutoModel?: SidebarSmartAutoModel; accessibility: SidebarAccessibility; autoCompactTokens: number; voiceCommands: VoiceCommand[]; voiceAvailable: boolean; processPriority: SidebarProcessPriority; /** Unify feature values; omitted pushes leave them unchanged. */ unifyFeatures?: Record<string, boolean | number | string> }
+  | { type: 'customizeState'; features: SidebarFeatures; nameModel: SidebarNameModel; reviewModel: SidebarNameModel; summaryModel: SidebarNameModel; explorerModel: SidebarNameModel; smartAutoRanks: SidebarSmartAutoRank[]; smartAutoModel?: SidebarSmartAutoModel; accessibility: SidebarAccessibility; autoCompactTokens: number; voiceCommands: VoiceCommand[]; voiceAvailable: boolean; voiceModel: VoiceModel; processPriority: SidebarProcessPriority; /** Unify feature values; omitted pushes leave them unchanged. */ unifyFeatures?: Record<string, boolean | number | string> }
   /** A dictation session changed. 'off' comes last, after everything already said was delivered. */
   | { type: 'voiceState'; session: string; state: 'downloading' | 'listening' | 'off'; error?: string }
   /** The phrase so far, while it is spoken. Replaces the earlier text of the same utterance. */
@@ -761,6 +781,8 @@ type SidebarHostPayload =
   | { type: 'noteMessage'; sessionId: string; entryId: string; icon?: string; text: string }
   /** Unify: a workflow run's full snapshot. Adds the `workflow:${runId}` timeline entry, or replaces its run. Throttled by the engine. */
   | { type: 'workflowEvent'; sessionId: string; run: WorkflowRun }
+  /** Unify: a full snapshot of work an agent started in an app. Adds the card's timeline entry, or replaces its card. Throttled by the engine. */
+  | { type: 'appEvent'; sessionId: string; card: AppCard }
   /** Unify: a tuning panel's full snapshot. Adds the `tuning:${panelId}` timeline entry, or replaces its panel. */
   | { type: 'tuningEvent'; sessionId: string; panel: TuningPanel }
   /** Unify: every interface of one project (docs/contracts/interfaces.md), sorted by title. */
@@ -873,8 +895,9 @@ export interface SidebarViewState {
   smartAutoModel?: SidebarSmartAutoModel;
   autoCompactTokens: number;
   voiceCommands: VoiceCommand[];
-  /** Voice input runs a Windows build of Whisper. */
+  /** Voice input runs Windows builds of its speech models. */
   voiceAvailable: boolean;
+  voiceModel: VoiceModel;
   processPriority: SidebarProcessPriority;
   slashCommands: SidebarSlashCommand[];
   jobs: Record<string, SidebarJob>;
@@ -900,7 +923,7 @@ export function normalizeCompactTokens(value: unknown): number {
 }
 
 export const initialSidebarState = (): SidebarViewState => ({
-  page: 'chat', approvalMode: 'ask', subagentProfiles: [], instructions: [], toolpacks: [], features: defaultFeatures(), unifyFeatures: {}, nameModel: {}, reviewModel: {}, summaryModel: {}, explorerModel: {}, smartAutoRanks: [], autoCompactTokens: DEFAULT_COMPACT_TOKENS, voiceCommands: defaultVoiceCommands(), voiceAvailable: process.platform === 'win32', processPriority: 'normal', slashCommands: SLASH_COMMANDS.map(command => ({ ...command })), jobs: {}, accessibility: defaultAccessibility(), sync: { connected: false, auto: true }, railIcons: [...RAIL_FALLBACK_ICONS], sessions: [], models: [], providerLabel: 'No provider', accountLabel: 'No account connected',
+  page: 'chat', approvalMode: 'ask', subagentProfiles: [], instructions: [], toolpacks: [], features: defaultFeatures(), unifyFeatures: {}, nameModel: {}, reviewModel: {}, summaryModel: {}, explorerModel: {}, smartAutoRanks: [], autoCompactTokens: DEFAULT_COMPACT_TOKENS, voiceCommands: defaultVoiceCommands(), voiceAvailable: process.platform === 'win32', voiceModel: 'auto', processPriority: 'normal', slashCommands: SLASH_COMMANDS.map(command => ({ ...command })), jobs: {}, accessibility: defaultAccessibility(), sync: { connected: false, auto: true }, railIcons: [...RAIL_FALLBACK_ICONS], sessions: [], models: [], providerLabel: 'No provider', accountLabel: 'No account connected',
   accountConnected: false, accounts: [], usage: {}, dependencies: [], cursor: { connected: false, label: 'Not connected' },
   timeline: {}, tools: [], subagents: {}, diffs: [], runStates: {}, queues: {},
 });

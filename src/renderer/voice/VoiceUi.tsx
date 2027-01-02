@@ -6,7 +6,8 @@
  *   <VoiceButton field={() => input} />   a mic with its own place (the composer). Put data-dictation="own" on that
  *   <VoiceHint field={() => input} />     input so the floating mic stays away; the hint is its status line
  *
- * `data-dictation="off"` on a box or a parent keeps the mic out.
+ * `data-dictation="off"` on a box or a parent keeps the mic out. Put `data-text-mirror` on a sibling that redraws the
+ * box's text, so both make the same room for the mic.
  */
 import { createEffect, createSignal, on, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
@@ -115,12 +116,18 @@ function findSpot(field: TextField, padding: number): Spot | undefined {
   return free ? { left, top, below: box.top < 44 } : undefined;
 }
 
-/** Keeps text from running under the mic; undone when the mic leaves. */
+/**
+ * Keeps text from running under the mic; undone when the mic leaves. A layer that redraws the box's text gets the same
+ * space, or its lines would break elsewhere and the caret would stand away from the words.
+ */
 function reserveSpace(field: TextField, padding: number): () => void {
   if (getComputedStyle(field).boxSizing !== 'border-box') return () => undefined;
-  const previous = field.style.paddingRight;
-  field.style.paddingRight = `${Math.max(padding, micInset) + micSize + 2}px`;
-  return () => { field.style.paddingRight = previous; };
+  const mirrors = field.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-text-mirror]') ?? [];
+  const layers = [field, ...mirrors].map(element => ({ element, previous: element.style.paddingRight }));
+  for (const { element } of layers) element.style.paddingRight = `${Math.max(padding, micInset) + micSize + 2}px`;
+  return () => {
+    for (const { element, previous } of layers) element.style.paddingRight = previous;
+  };
 }
 
 function FloatingMic(props: { field: TextField | undefined }): JSX.Element {

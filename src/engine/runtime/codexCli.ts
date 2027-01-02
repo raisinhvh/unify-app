@@ -10,6 +10,7 @@ import { isUsageLimitText, UsageLimitError } from './limits';
 import { agentEnv } from './agentShell';
 import { applyAgentPriority } from './priority';
 import { codexNativeAgentArgs } from './nativeAgents';
+import { activeStylesFolder } from '../creatives/stylesFolder';
 import { activeGlobalMemory } from './memory';
 import { contextHookCommand } from './contextGuards';
 
@@ -29,6 +30,13 @@ export interface CodexTurn {
   delegate?: { command: string; args: string[]; env: Record<string, string> };
   readOnly?: boolean;
   fullAccess?: boolean;
+  /**
+   * An agent in Creatives: no AGENTS.md files and no skills, and the memory and styles folders are not writable.
+   * Codex cannot be kept from reading them with a shell command.
+   */
+  isolated?: boolean;
+  /** Names of skills this agent may not use (instructions/skillScopes.ts). */
+  hiddenSkills?: string[];
   /** Codex executable for this turn; overrides the configured/detected command. */
   command?: string;
   onText(text: string): void;
@@ -155,8 +163,12 @@ export function codexArgs(turn: CodexTurn): string[] {
     const group = `[{ matcher = "Bash", hooks = [${handler}] }]`;
     args.push('-c', `hooks.PreToolUse=${group}`, '-c', `hooks.PostToolUse=${group}`);
   }
-  const vault = activeGlobalMemory();
-  if (vault && codexSandboxMode(turn) === 'workspace-write') args.push('-c', `sandbox_workspace_write.writable_roots=${tomlArray([vault])}`);
+  const writable = turn.isolated ? [] : [activeGlobalMemory(), activeStylesFolder()].filter(folder => folder !== undefined);
+  if (writable.length && codexSandboxMode(turn) === 'workspace-write') args.push('-c', `sandbox_workspace_write.writable_roots=${tomlArray(writable)}`);
+  if (turn.isolated) args.push('-c', 'project_doc_max_bytes=0', '-c', 'skills.include_instructions=false');
+  else if (turn.hiddenSkills?.length) {
+    args.push('-c', `skills.config=[${turn.hiddenSkills.map(name => `{ name = ${tomlString(name)}, enabled = false }`).join(', ')}]`);
+  }
   if (turn.backend && turn.backend !== 'default') args.push('-m', turn.backend);
   if (turn.effort) args.push('-c', `model_reasoning_effort=${tomlString(turn.effort)}`);
   if (turn.system) args.push('-c', `developer_instructions=${tomlString(turn.system)}`);

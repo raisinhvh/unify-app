@@ -12,8 +12,8 @@ export const SYNCED_SETTINGS = [
   'updates.check', 'updates.repository', 'runtime.mirror', 'runtime.maxWorkspaceFiles', 'runtime.maxWorkspaceBytes',
 ] as const;
 
-/** `unify.*` settings that stay on each PC because they hold paths to programs installed on it. */
-export const LOCAL_SETTINGS = ['runtime.nodePath', 'runtime.cursorAgentPath', 'runtime.claudePath', 'runtime.codexPath', 'runtime.gitPath', 'runtime.processPriority', 'runtime.powershellSpeedups', 'runtime.rustTools', 'memory.enabled'] as const;
+/** `unify.*` settings that stay on each PC because they depend on its hardware or the programs installed on it. */
+export const LOCAL_SETTINGS = ['runtime.nodePath', 'runtime.cursorAgentPath', 'runtime.claudePath', 'runtime.codexPath', 'runtime.gitPath', 'runtime.processPriority', 'runtime.powershellSpeedups', 'runtime.rustTools', 'memory.enabled', 'voice.model'] as const;
 
 export const GIST_FILE = 'unify-config.json';
 export const GIST_DESCRIPTION = 'Unify config (synced by Unify; API keys and MCP secrets are not included)';

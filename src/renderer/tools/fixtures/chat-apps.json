@@ -1,0 +1,291 @@
+{
+ "extends": "base",
+ "persisted": {
+  "unifyFeatures": {
+   "apps.creatives": true
+  },
+  "panelOpen": false,
+  "layout": {
+   "preset": "single",
+   "cells": [
+    "s-apps"
+   ],
+   "splits": {
+    "y": 0.5,
+    "x": 0.5
+   },
+   "focused": 0
+  }
+ },
+ "messages": [
+  {
+   "type": "sessionState",
+   "activeSessionId": "s-apps",
+   "sessions": [
+    {
+     "id": "s-apps",
+     "name": "Golem update pictures",
+     "updatedAt": -1,
+     "project": {
+      "name": "Golem Game",
+      "path": "C:/Users/You/Documents/Games/Golem Game"
+     }
+    }
+   ]
+  },
+  {
+   "type": "runState",
+   "sessionId": "s-apps",
+   "state": "tool",
+   "label": "Working"
+  },
+  {
+   "type": "timelineState",
+   "sessionId": "s-apps",
+   "subagents": {},
+   "timeline": [
+    {
+     "id": "u1",
+     "kind": "message",
+     "role": "user",
+     "text": "make a thumbnail for the golem update, and a short teaser for it"
+    },
+    {
+     "id": "a1",
+     "kind": "message",
+     "role": "assistant",
+     "text": "I started both in Creatives. I will look at them when they are ready."
+    },
+    {
+     "id": "app:creatives:golem-fight",
+     "kind": "app",
+     "card": {
+      "id": "golem-fight",
+      "app": "creatives",
+      "state": "running",
+      "title": "Golem fight",
+      "status": "Lighting the golem from behind",
+      "startedAt": -6,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1280,
+       "height": 720,
+       "format": "Thumbnail 16:9",
+       "style": "Clay giants",
+       "frame": "s1",
+       "revision": 4,
+       "steps": 7
+      }
+     }
+    },
+    {
+     "id": "app:creatives:teaser",
+     "kind": "app",
+     "card": {
+      "id": "teaser",
+      "app": "creatives",
+      "state": "running",
+      "title": "Golem update teaser",
+      "status": "Starting",
+      "startedAt": -6,
+      "data": {
+       "kind": "video",
+       "width": 1080,
+       "height": 1920,
+       "format": "Short video 9:16",
+       "revision": 0,
+       "steps": 0
+      }
+     }
+    },
+    {
+     "id": "app:creatives:sword-icon",
+     "kind": "app",
+     "card": {
+      "id": "sword-icon",
+      "app": "creatives",
+      "state": "waiting",
+      "title": "Sword icon for the shop",
+      "status": "Should the blade be gold or steel? The brief names both.",
+      "startedAt": -6,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1024,
+       "height": 1024,
+       "format": "Square 1:1",
+       "style": "Flat and bright",
+       "frame": "s5",
+       "revision": 3,
+       "steps": 5
+      }
+     }
+    },
+    {
+     "id": "a2",
+     "kind": "message",
+     "role": "assistant",
+     "text": "These are ready from before."
+    },
+    {
+     "id": "app:creatives:farm",
+     "kind": "app",
+     "card": {
+      "id": "farm",
+      "app": "creatives",
+      "state": "done",
+      "title": "Farm at sunrise",
+      "status": "The picture is ready",
+      "startedAt": -6,
+      "endedAt": -1,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1280,
+       "height": 720,
+       "format": "Thumbnail 16:9",
+       "style": "Flat and bright",
+       "frame": "s2",
+       "revision": 9,
+       "steps": 14
+      }
+     }
+    },
+    {
+     "id": "app:creatives:climb",
+     "kind": "app",
+     "card": {
+      "id": "climb",
+      "app": "creatives",
+      "state": "done",
+      "title": "Climb to the top",
+      "status": "The video is ready",
+      "startedAt": -6,
+      "endedAt": -1,
+      "data": {
+       "kind": "video",
+       "width": 1080,
+       "height": 1920,
+       "format": "Short video 9:16",
+       "style": "Quick cuts",
+       "frame": "v1",
+       "revision": 6,
+       "steps": 22
+      }
+     }
+    },
+    {
+     "id": "app:creatives:kept-copy",
+     "kind": "app",
+     "card": {
+      "id": "kept-copy",
+      "app": "creatives",
+      "state": "done",
+      "title": "Sword turntable",
+      "status": "The picture is ready",
+      "startedAt": -6,
+      "endedAt": -1,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1920,
+       "height": 1080,
+       "format": "Thumbnail 16:9",
+       "revision": 1,
+       "steps": 3,
+       "preview": {
+        "name": "turntable_0077.png",
+        "mimeType": "image/svg+xml",
+        "file": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NjAiIGhlaWdodD0iNTQwIiB2aWV3Qm94PSIwIDAgOTYwIDU0MCI+CjxkZWZzPjxyYWRpYWxHcmFkaWVudCBpZD0iZyIgY3g9IjAuNSIgY3k9IjAuNDUiIHI9IjAuNiI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNGEzNjI2Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMGYwYzBhIi8+PC9yYWRpYWxHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJzIiB4MT0iMCIgeDI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzhkODc4MCIvPjxzdG9wIG9mZnNldD0iMC41IiBzdG9wLWNvbG9yPSIjZjFlY2U2Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjN2M3NjZmIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+CjxyZWN0IHdpZHRoPSI5NjAiIGhlaWdodD0iNTQwIiBmaWxsPSIjMGIwOTA4Ii8+PHJlY3QgeD0iMTYwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjU0MCIgZmlsbD0idXJsKCNnKSIvPgo8ZWxsaXBzZSBjeD0iNDgwIiBjeT0iNDMwIiByeD0iMTUwIiByeT0iMTYiIGZpbGw9IiMwNzA2MDUiIG9wYWNpdHk9IjAuOCIvPgo8Zz48cmVjdCB4PSI0NjcuOSIgeT0iMTIwIiB3aWR0aD0iMjQuMyIgaGVpZ2h0PSIyMzAiIHJ4PSIzIiBmaWxsPSJ1cmwoI3MpIi8+CjxyZWN0IHg9IjQ0NC4zIiB5PSIzNTAiIHdpZHRoPSI3MS41IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iI2I4OTI1YSIvPgo8cmVjdCB4PSI0NzQiIHk9IjM2MCIgd2lkdGg9IjEyIiBoZWlnaHQ9IjQwIiBmaWxsPSIjNWE0MzMwIi8+PC9nPjwvc3ZnPg==",
+        "hash": "0f63923ca194325ac1fbd99ebbc46f3dd78245531bb1a14c726c0588ae5856a8",
+        "width": 1920,
+        "height": 1080
+       }
+      }
+     }
+    },
+    {
+     "id": "app:creatives:dragon",
+     "kind": "app",
+     "card": {
+      "id": "dragon",
+      "app": "creatives",
+      "state": "failed",
+      "title": "Dragon over the old castle with a very long name that does not fit",
+      "status": "Blender closed before the picture was finished. Open it again and resume.",
+      "startedAt": -6,
+      "endedAt": -1,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1280,
+       "height": 720,
+       "format": "Thumbnail 16:9",
+       "style": "Clay giants",
+       "frame": "c1",
+       "revision": 2,
+       "steps": 4
+      }
+     }
+    },
+    {
+     "id": "app:creatives:old-map",
+     "kind": "app",
+     "card": {
+      "id": "old-map",
+      "app": "creatives",
+      "state": "stopped",
+      "title": "Map with the new islands",
+      "status": "Paused",
+      "startedAt": -6,
+      "endedAt": -1,
+      "data": {
+       "kind": "thumbnail",
+       "width": 1280,
+       "height": 720,
+       "format": "Thumbnail 16:9",
+       "revision": 0,
+       "steps": 0
+      }
+     }
+    },
+    {
+     "id": "app:music:song-1",
+     "kind": "app",
+     "card": {
+      "id": "song-1",
+      "app": "music",
+      "state": "done",
+      "title": "Theme for the boss fight",
+      "status": "The song is ready",
+      "startedAt": -9,
+      "endedAt": -2
+     }
+    }
+   ]
+  }
+ ],
+ "timed": [
+  {
+   "after": 3000,
+   "message": {
+    "type": "appEvent",
+    "sessionId": "s-apps",
+    "card": {
+     "id": "golem-fight",
+     "app": "creatives",
+     "state": "running",
+     "title": "Golem fight",
+     "status": "Making the title bigger",
+     "startedAt": -6,
+     "data": {
+      "kind": "thumbnail",
+      "width": 1280,
+      "height": 720,
+      "format": "Thumbnail 16:9",
+      "style": "Clay giants",
+      "frame": "s3",
+      "revision": 5,
+      "steps": 8
+     }
+    }
+   }
+  }
+ ]
+}

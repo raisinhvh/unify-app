@@ -61,6 +61,17 @@ const NAMED_TOOLS: Record<string, { title: string; kind: ToolKind; field?: strin
   todowrite: { title: 'Todo', kind: 'other' },
   updateplan: { title: 'Plan', kind: 'other' },
   skill: { title: 'Skill', kind: 'other' },
+  creativeshow: { title: 'Show', kind: 'other', field: 'label' },
+  creativefinal: { title: 'Final picture', kind: 'other' },
+  creativestage: { title: 'Stage', kind: 'other', field: 'label' },
+  creativelook: { title: 'Look', kind: 'read', field: 'view' },
+  creativemilestone: { title: 'Milestone', kind: 'other', field: 'name' },
+  creativerestore: { title: 'Go back', kind: 'other', field: 'name' },
+  creativerender: { title: 'Render', kind: 'other' },
+  creativefinish: { title: 'Finish', kind: 'other' },
+  creativestyle: { title: 'Style', kind: 'other' },
+  creativesuggeststyle: { title: 'Style change', kind: 'other', field: 'title' },
+  useapp: { title: 'App', kind: 'other', field: 'action' },
   compactcontext: { title: 'Compact', kind: 'other' },
 };
 
@@ -203,7 +214,7 @@ export function displayTool(rawTitle: string, rawDetail?: string): ToolDisplay {
   }
   let detail: string | undefined;
   if (args) {
-    const field = DETAIL_FIELDS.find(item => typeof args[item] === 'string' && (args[item] as string).trim());
+    const field = [...(named?.field ? [named.field] : []), ...DETAIL_FIELDS].find(item => typeof args[item] === 'string' && (args[item] as string).trim());
     if (field) {
       const value = args[field] as string;
       detail = /path$/.test(field) ? shortPath(value) : oneLine(value);

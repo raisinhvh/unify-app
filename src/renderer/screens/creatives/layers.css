@@ -1,0 +1,456 @@
+/*
+ * The layer list and what opens under a layer. Dense on purpose: rows of 44 px and values of 28 px on one grid,
+ * so the eye can run down a column of numbers. The pick glides behind the rows, which stay transparent themselves.
+ */
+.creative-layers {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.creative-layer-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+
+.creative-layer-travel {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.creative-glyph-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  color: var(--text2);
+  transition: background-color 140ms ease-out, color 140ms ease-out, opacity 140ms ease-out;
+}
+
+.creative-glyph-button:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.creative-glyph-button.active {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+
+.creative-glyph-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.creative-layer-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 8px 20px;
+  border-top: var(--line-divider);
+  scrollbar-gutter: stable;
+}
+
+.creative-layer-list.sorting {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.creative-row-glide {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  border-radius: var(--radius-row);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.creative-row-glide.mine {
+  background: var(--fill-selected);
+}
+
+.creative-row-glide.theirs {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.creative-layer-place,
+.creative-layer {
+  position: relative;
+}
+
+.creative-layer.dragged {
+  z-index: 2;
+  border-radius: var(--radius-row);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+}
+
+.creative-layer.whole {
+  border-top: var(--line-divider);
+}
+
+.creative-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-row);
+  outline-offset: -2px;
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+
+.creative-layer-row.hidden .creative-thumb,
+.creative-layer-row.hidden .creative-layer-name {
+  opacity: 0.45;
+}
+
+.creative-layer-eye {
+  flex: none;
+  width: 26px;
+  height: 28px;
+  color: var(--text3);
+}
+
+.creative-layer-name {
+  flex: 1;
+  color: var(--text2);
+  transition: color 140ms ease-out;
+}
+
+.creative-layer-start {
+  flex: none;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+
+.creative-layer-row:hover .creative-layer-name,
+.creative-layer-row[aria-selected='true'] .creative-layer-name {
+  color: var(--text);
+}
+
+.creative-layer-row .creative-rename {
+  flex: 1;
+  width: auto;
+  margin: 0 0 0 -5px;
+  user-select: text;
+}
+
+.creative-thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: #2a2826;
+  /* The ground is dark in both themes. */
+  color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* Fixed greys: a cutout has to read the same whatever the theme is. */
+.creative-thumb.checker {
+  background: repeating-conic-gradient(#a9a6a1 0 25%, #8f8c87 0 50%) 0 0 / 8px 8px;
+}
+
+.creative-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.creative-thumb img.covers {
+  object-fit: cover;
+}
+
+.creative-thumb-fill {
+  width: 100%;
+  height: 100%;
+}
+
+.creative-thumb-letter {
+  font: 700 17px/1 var(--font-ui);
+}
+
+/* Under the picked layer. Space comes from padding only, because Collapse measures the height without margins. */
+.creative-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 6px 14px 8px;
+}
+
+.creative-value {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.creative-value-label {
+  overflow: hidden;
+  color: var(--text2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.creative-value > .button,
+.creative-value-color > .color-swatch {
+  grid-column: 2 / -1;
+}
+
+.creative-blend {
+  justify-content: space-between;
+  height: 28px;
+}
+
+.creative-number {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.creative-number.lettered {
+  border: var(--line-box);
+  background: var(--bg);
+}
+
+.creative-number:hover {
+  border-color: var(--border);
+}
+
+.creative-number:focus-within {
+  border-color: var(--text3);
+  background: var(--bg);
+}
+
+.creative-number-letter {
+  flex: none;
+  padding: 0 0 0 7px;
+  color: var(--text3);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.creative-number-letter[hidden] {
+  display: none;
+}
+
+.creative-number input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.creative-place {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.creative-place-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+.creative-place-buttons .creative-glyph-button {
+  height: 26px;
+}
+
+.creative-mix {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.creative-words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.creative-words-input {
+  width: 100%;
+  min-height: 56px;
+  padding: 7px 9px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--bg);
+  resize: vertical;
+}
+
+.creative-words-input:focus {
+  border-color: var(--text3);
+}
+
+.creative-words-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.creative-words-row .creative-number {
+  flex: 1;
+}
+
+.creative-font {
+  flex: 1;
+  justify-content: space-between;
+  min-width: 0;
+  height: 28px;
+}
+
+.creative-bold {
+  flex: none;
+  height: 28px;
+}
+
+.creative-fill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+/* Effects */
+.creative-effects {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+  border-top: var(--line-divider);
+}
+
+.creative-inspector > .creative-effects:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Reaches past the column, so the fill of the one being worked on has air round its contents. */
+.creative-effect {
+  margin: 0 -7px;
+  padding: 0 7px;
+  border-radius: var(--radius-control);
+  transition: background-color 200ms ease-out;
+}
+
+.creative-effect.agent {
+  background: var(--accent-tint);
+}
+
+.creative-effect-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding-right: 2px;
+}
+
+.creative-effect-name {
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-effect.off .creative-effect-name,
+.creative-effect.off .creative-effect-body {
+  color: var(--text3);
+}
+
+.creative-effect-remove {
+  opacity: 0;
+}
+
+.creative-effect:hover .creative-effect-remove,
+.creative-effect:focus-within .creative-effect-remove {
+  opacity: 1;
+}
+
+.creative-effect-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 10px;
+}
+
+.creative-add-effect {
+  align-self: flex-start;
+  margin-left: -6px;
+}
+
+.creative-quiet-menu {
+  max-height: min(320px, 60vh);
+  overflow-y: auto;
+}
+
+/* A clip ------------------------------------------------------------------------------------------------------- */
+
+.creative-clip-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.creative-clip-fields .creative-place {
+  grid-template-columns: minmax(0, 89fr) minmax(0, 97fr) minmax(0, 82fr);
+}
+.creative-clip-fields .creative-place input {
+  padding-left: 2px;
+}
+.creative-clip-fields .creative-mix:last-child {
+  padding-bottom: 2px;
+}
+.creative-passage > .button {
+  grid-column: 2;
+}
+.creative-passage > .button:last-of-type:nth-last-child(1) {
+  grid-column: 2 / -1;
+}
+/* The column is narrower here: two numbers a row, and the whole name of a passage. */
+.creatives[data-layout='medium'] .creative-clip-fields .creative-place {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.creatives[data-layout='medium'] .creative-passage {
+  grid-template-columns: 60px minmax(0, 1fr) 42px;
+  gap: 6px;
+}
+.creative-moves {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text2);
+}

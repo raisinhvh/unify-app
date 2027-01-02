@@ -22,8 +22,14 @@ import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, ResolvedRoute, TranscriptItem, Chat } from './types';
+import { audienceOf } from './creativeAgents';
+import type { CreativeMessage } from '../creatives/ports';
+import { noteCreativeTurn } from './creatives';
 import { ACTIVE_SESSION_KEY } from './constants';
 import { isOAuthProvider, isCodexCliChat, lowestEffort } from './helpers';
+
+/** How long clearing the context of a creative waits for its agent to stop. */
+const STOP_WAIT_MS = 15_000;
 
 /** The chat a UI message concerns: the named one, else the active chat. */
 export function chatForMessage(this: ExtensionHost, chatId?: string): Chat | undefined {
@@ -55,13 +61,14 @@ export function postRun(this: ExtensionHost, chatId: string, state: 'idle' | 'th
   this.sidebar.postMessage({ type: 'runState', sessionId: chatId, state, label });
   // Keep the agent roster's state in step with the chat's turn.
   if (this.chats.has(chatId)) agentBus.update(chatId, { state: state === 'idle' ? 'idle' : 'running' });
+  noteCreativeTurn(this, chatId, state !== 'idle');
   // A turn may have written rules or notes the watchers missed (e.g. a folder created mid-turn).
   if (state === 'idle') this.pushKnowledge();
 }
 
 export function rid(this: ExtensionHost, record: SessionRecord): string { return record.runtimeId || record.id; }
 
-export async function newChat(this: ExtensionHost, project?: SidebarProject, noFolder = false, options?: { id?: string; background?: boolean }): Promise<void> {
+export async function newChat(this: ExtensionHost, project?: SidebarProject, noFolder = false, options?: { id?: string; background?: boolean; creative?: boolean }): Promise<void> {
   if (!noFolder) this.root();
   // A Smart Auto chat starts on its top range's model; the first message's complexity score replaces it.
   const auto = this.selectedModel === SMART_AUTO;
@@ -80,6 +87,7 @@ export async function newChat(this: ExtensionHost, project?: SidebarProject, noF
     // A no-folder chat's scratch folder has nothing to protect, so it is edited directly.
     direct: noFolder || !vscode.workspace.getConfiguration('unify').get<boolean>('runtime.mirror', true) ? true : undefined,
     ...(noFolder ? { noFolder: true } : {}),
+    ...(options?.creative ? { creative: true } : {}),
     modelName: model.name, provider: model.provider, backend: model.backend,
     codexRuntime: getUnifyFeature('agents.codexRuntime'),
     effort: auto ? first?.effort : this.choiceFor(selected).effort, accountId: account?.id || 'cursor-login', updatedAt: Date.now(),
@@ -151,7 +159,7 @@ export function createReview(this: ExtensionHost, root: vscode.Uri, mirror: Work
 
 export async function continueChat(this: ExtensionHost, id?: string): Promise<void> {
   this.root();
-  const record = this.sessions().find(item => item.id === (id || this.context.workspaceState.get<string>(ACTIVE_SESSION_KEY))) || this.sessions()[0];
+  const record = this.sessions().find(item => item.id === (id || this.context.workspaceState.get<string>(ACTIVE_SESSION_KEY))) || this.sessions().find(item => !item.creative);
   if (!record) { await this.newChat(); return; }
   if (this.active?.id === record.id) { this.restoreJob(this.active); this.postJob(this.active); return; }
   this.active = this.chats.get(record.id)?.record || record;
@@ -214,7 +222,7 @@ export async function prepareChat(this: ExtensionHost, record: SessionRecord): P
   let needsHandoff = false;
   try {
     if (this.deletedSessions.has(record.id)) throw new Error('This chat was deleted.');
-    slot = await this.ensureRuntime(route, mirror.cwd, ownerId, { kind: 'main' }, isCodexCliChat(record));
+    slot = await this.ensureRuntime(route, mirror.cwd, ownerId, audienceOf(record), isCodexCliChat(record));
     let runtimeId = fresh && slot ? await slot.runtime.newSession(mirror.cwd, this.mcpServers(ownerId)) : this.rid(record);
     if (slot && !fresh) {
       try {
@@ -269,7 +277,18 @@ export async function prepareChat(this: ExtensionHost, record: SessionRecord): P
  * transcript. The feed is cleared down to a note marking the fresh session. The system prompt and
  * tools are the same as before, so the next turn reuses their cached prefix.
  */
-export async function clearContext(this: ExtensionHost, chatId?: string): Promise<void> {
+export async function clearContext(this: ExtensionHost, chatId?: string, message?: CreativeMessage): Promise<void> {
+  const creative = chatId ? this.sessions().find(item => item.id === chatId && item.creative) : undefined;
+  if (!creative) return clearChat.call(this, chatId);
+  // The agent of a creative is stopped first and told its brief, style and state again after.
+  await (await this.creativesManager()).clearContext(creative.id, async () => {
+    const chat = await this.loadChat(creative);
+    for (let waited = 0; chat.running && waited < STOP_WAIT_MS; waited += 100) await new Promise(done => setTimeout(done, 100));
+    await clearChat.call(this, creative.id);
+  }, message);
+}
+
+async function clearChat(this: ExtensionHost, chatId?: string): Promise<void> {
   const chat = this.chatForMessage(chatId);
   if (!chat) return;
   if (chat.running || chat.jobActive) throw new Error('Stop this chat or wait for it to finish before clearing its context.');
@@ -280,6 +299,7 @@ export async function clearContext(this: ExtensionHost, chatId?: string): Promis
   record.checkpoint = undefined;
   record.idleHandoff = undefined;
   record.resumeNotice = undefined;
+  record.stoppedPrompts = undefined;
   record.contextTokens = undefined;
   // Archived parts belong to the cleared conversation; the fresh one writes its own if it compacts.
   if (record.parts) await rm(join(chat.mirror.cwd, ...partsDir(record.id).split('/')), { recursive: true, force: true }).catch(() => undefined);

@@ -10,6 +10,7 @@ import {
   SidebarToolEvent,
 } from './view';
 import { SidebarDeltaCoalescer } from './deltaCoalescer';
+import { appEntryId } from '../apps/types';
 
 export type SidebarMessageHandler = (message: SidebarWebviewMessage) => void | Promise<void>;
 
@@ -165,6 +166,7 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
       case 'customizeState': this.state.features = message.features; this.state.nameModel = message.nameModel; this.state.reviewModel = message.reviewModel; this.state.summaryModel = message.summaryModel;
         this.state.explorerModel = message.explorerModel; this.state.smartAutoRanks = message.smartAutoRanks; this.state.smartAutoModel = message.smartAutoModel; this.state.accessibility = message.accessibility;
         this.state.autoCompactTokens = message.autoCompactTokens; this.state.voiceCommands = message.voiceCommands; this.state.voiceAvailable = message.voiceAvailable;
+        this.state.voiceModel = message.voiceModel;
         this.state.processPriority = message.processPriority;
         if (message.unifyFeatures) this.state.unifyFeatures = { ...message.unifyFeatures };
         break;
@@ -210,6 +212,14 @@ export class UnifySidebarProvider implements vscode.WebviewViewProvider {
         const id = `workflow:${message.run.runId}`;
         const index = timeline.findIndex(item => item.id === id);
         const entry = { id, kind: 'workflow' as const, run: message.run };
+        if (index < 0) timeline.push(entry); else timeline[index] = entry;
+        break;
+      }
+      case 'appEvent': {
+        const timeline = this.state.timeline[message.sessionId] ||= [];
+        const id = appEntryId(message.card);
+        const index = timeline.findIndex(item => item.id === id);
+        const entry = { id, kind: 'app' as const, card: message.card };
         if (index < 0) timeline.push(entry); else timeline[index] = entry;
         break;
       }

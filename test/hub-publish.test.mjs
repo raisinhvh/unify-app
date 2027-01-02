@@ -29,7 +29,7 @@ await build({
   target: 'node20',
   outfile: requestsFile,
   external: ['esbuild'],
-  loader: { '.sh': 'text' },
+  loader: { '.sh': 'text', '.py': 'text' },
 });
 await build({
   entryPoints: [join(here, '../src/engine/hub/index.ts')],
@@ -39,7 +39,7 @@ await build({
   target: 'node20',
   outfile: hubFile,
   external: ['esbuild'],
-  loader: { '.sh': 'text' },
+  loader: { '.sh': 'text', '.py': 'text' },
 });
 
 const { handleUnifyRequest } = await import(pathToFileURL(requestsFile).href);

@@ -196,13 +196,19 @@ export function mediaThumbnailPath(home: string, hash: string): string {
 
 type SharpModule = {
   (input: Buffer | string): {
-    metadata(): Promise<{ width?: number; height?: number; format?: string }>;
+    /** Turns the picture upright the way its camera data says. */
+    rotate(): ReturnType<SharpModule>;
+    metadata(): Promise<{ width?: number; height?: number; format?: string; orientation?: number }>;
     resize(options: { width: number; height: number; fit: 'inside'; withoutEnlargement: boolean }): {
       png(): { toBuffer(): Promise<Buffer> };
       jpeg(options: { quality: number }): { toBuffer(): Promise<Buffer> };
       webp(options: { quality: number }): { toBuffer(): Promise<Buffer> };
       toBuffer(): Promise<Buffer>;
     };
+    resize(options: { width: number; height: number; fit: 'cover' }): ReturnType<SharpModule>;
+    flatten(options: { background: string }): ReturnType<SharpModule>;
+    jpeg(options: { quality: number }): { toBuffer(): Promise<Buffer> };
+    png(): { toBuffer(): Promise<Buffer> };
     toBuffer(): Promise<Buffer>;
   };
 };
@@ -214,10 +220,11 @@ let sharpModule: SharpModule | null | undefined;
  * thumbnails and downscaled agent copies use it without adding a dependency. Loading is lazy and
  * guarded: if it is missing, callers fall back to the original image instead of failing a turn.
  */
-function loadSharp(): SharpModule | undefined {
+export function loadSharp(): SharpModule | undefined {
   if (sharpModule !== undefined) return sharpModule || undefined;
   try {
-    const moduleRequire = createRequire(__filename);
+    // The tests bundle this as an ES module, which has no __filename.
+    const moduleRequire = createRequire(typeof __filename === 'string' ? __filename : join(process.cwd(), 'noop.js'));
     sharpModule = moduleRequire('sharp') as SharpModule;
   } catch {
     sharpModule = null;

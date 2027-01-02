@@ -84,5 +84,6 @@ export function audienceLabel(audience: Audience): string {
   if (audience === 'everyone') return 'Everyone';
   if (audience === 'main') return 'Main agent';
   if (audience === 'subagents') return 'Subagents';
+  if (audience === 'creatives') return 'Creatives agents';
   return audience.slice('profile:'.length);
 }

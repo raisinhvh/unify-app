@@ -3,6 +3,8 @@ import { strict as assert } from 'node:assert';
 import { build } from 'esbuild';
 import { Segmenter } from '../dist/voice/segmenter.mjs';
 import { Dictation, defaultVoiceCommands, liveText, splitVoiceCommands } from '../dist/voice/dictation.mjs';
+import { hasRoomForParakeet, parseNvidiaMemory } from '../dist/voice/videoMemory.mjs';
+import { tidyWhisper } from '../dist/voice/whisperText.mjs';
 
 const draftBundle = await build({
   entryPoints: ['src/renderer/voice/draftText.ts'],
@@ -24,13 +26,12 @@ function recordSegments() {
   const segmenter = new Segmenter({
     onStart: () => events.push('start'),
     onEnd: samples => events.push(samples.length / 16_000),
-    onDiscard: () => events.push('discard'),
   });
   return { segmenter, events };
 }
 
 /** A dictation whose transcriber answers only when told to. */
-function recordDictation() {
+function recordDictation(detector) {
   const events = [];
   const requests = [];
   const dictation = new Dictation(commands, (samples, live) => new Promise((resolve, reject) => {
@@ -39,7 +40,7 @@ function recordDictation() {
     onText: (target, utterance, text) => events.push(['text', target, utterance, text]),
     onResult: (target, utterance, parts) => events.push(['result', target, utterance, parts]),
     onStopped: error => events.push(['stopped', error]),
-  });
+  }, detector);
   return { dictation, events, requests };
 }
 
@@ -153,4 +154,74 @@ test('voice: spaces go only where they belong', () => {
   assert.equal(spaced('there', 'hi ', 'you'), 'there ');
   assert.equal(spaced('there', '(', ')'), 'there');
   assert.equal(spaced(', ok', 'hi', ''), ', ok');
+});
+
+/** Answers every frame with the same probability, a moment later. */
+const detectorSaying = probability => () => async samples => {
+  await tick(5);
+  return Array(samples.length / 512).fill(probability);
+};
+
+test('voice: noise the detector rejects is never transcribed, however loud', async () => {
+  const { dictation, events, requests } = recordDictation(detectorSaying(0.05));
+  for (let chunk = 0; chunk < 10; chunk++) dictation.push(loud(0.3));
+  dictation.stop();
+  await tick(150);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(events, [['stopped', undefined]]);
+});
+
+test('voice: soft speech the detector hears is transcribed, and cuts and stops wait for it', async () => {
+  const { dictation, events, requests } = recordDictation(detectorSaying(0.9));
+  dictation.push(quiet(0.3));
+  dictation.cut(1);
+  dictation.push(quiet(0.3));
+  dictation.stop();
+  await tick(60);
+  requests[0].resolve('one');
+  await tick();
+  requests[1].resolve('two');
+  await tick();
+  assert.deepEqual(events, [
+    ['result', 0, 1, [{ text: 'one' }]],
+    ['result', 1, 2, [{ text: 'two' }]],
+    ['stopped', undefined],
+  ]);
+});
+
+test('voice: most of the pause after a detected phrase is trimmed', () => {
+  const { segmenter, events } = recordSegments();
+  const frames = (count, probability) => {
+    for (let index = 0; index < count; index++) segmenter.pushDetected(new Int16Array(512), probability);
+  };
+  frames(10, 0.9);
+  frames(40, 0.01);
+  assert.equal(events.length, 2);
+  assert.ok(Math.abs(events[1] - (10 * 512 / 16_000 + 0.2)) < 0.001, `${events[1]} s`);
+});
+
+test('voice: when the detector fails, loudness takes over without losing audio', async () => {
+  const { dictation, requests } = recordDictation(() => async () => { throw new Error('gone'); });
+  dictation.push(loud(0.6));
+  await tick(10);
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].seconds >= 0.5);
+});
+
+test('voice: Whisper loops collapse, and noise words go only when nothing checked the clip', () => {
+  assert.equal(tidyWhisper('okay okay okay okay okay okay', true), 'okay');
+  assert.equal(tidyWhisper('Fix this. I know. I know. I know. I know. I know.', true), 'Fix this. I know.');
+  assert.equal(tidyWhisper('no no no, stop', true), 'no no no, stop');
+  assert.equal(tidyWhisper(' The.', false), '');
+  assert.equal(tidyWhisper(' You.', true), ' You.');
+  assert.equal(tidyWhisper(' The login page.', false), ' The login page.');
+});
+
+test('voice: Parakeet needs room to start, and less to stay', () => {
+  assert.deepEqual(parseNvidiaMemory('2048, 2000\r\n12288, 6006\r\n'), { total: 12288, free: 6006 });
+  assert.equal(parseNvidiaMemory('[N/A], [N/A]'), undefined);
+  assert.equal(hasRoomForParakeet(undefined, false), false);
+  assert.equal(hasRoomForParakeet({ total: 12288, free: 2000 }, false), false);
+  assert.equal(hasRoomForParakeet({ total: 12288, free: 2000 }, true), true);
+  assert.equal(hasRoomForParakeet({ total: 12288, free: 900 }, true), false);
 });

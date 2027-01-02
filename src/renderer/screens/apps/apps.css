@@ -1,0 +1,83 @@
+/* The list of apps. An open app brings its own styles. */
+.apps {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+}
+
+.apps-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 60px;
+  padding: 0 20px;
+  border-bottom: var(--line-divider);
+}
+
+.apps-header h1 {
+  margin: 0;
+}
+
+.apps-list {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.apps-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 16px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  transition: background-color 120ms ease;
+}
+
+/* Only an enabled app opens, so only its card answers the pointer. */
+.apps-entry-enabled:hover {
+  background: var(--fill-hover);
+}
+
+.apps-entry-body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 16px 0 16px 16px;
+}
+
+.apps-entry-open {
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.apps-entry-icon {
+  flex: none;
+  color: var(--text2);
+}
+
+.apps-entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.apps-entry-about {
+  color: var(--text2);
+}

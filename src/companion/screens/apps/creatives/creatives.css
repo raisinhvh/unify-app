@@ -1,0 +1,636 @@
+/*
+ * Creatives on the phone. The desktop's creatives.css is not loaded here, so the few rules its shared parts rely on
+ * (Picture, PictureCanvas, CreativeChat) are repeated at the top.
+ */
+.phone-creatives {
+  --creative-warn: color-mix(in srgb, var(--warn) 65%, var(--text));
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.creative-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-creatives .creative-image {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.phone-creatives .creative-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.phone-creatives .creative-composed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.phone-creatives .creative-composed.shown {
+  opacity: 1;
+}
+
+/* ---------- shared bits ---------- */
+
+.phone-creatives .icon-button.phone-creative-tap {
+  width: 44px;
+  height: 44px;
+}
+
+.phone-creative-needs {
+  color: var(--creative-warn);
+}
+
+.phone-creative-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 4px calc(var(--safe-right) + 12px) calc(var(--safe-bottom) + 24px) calc(var(--safe-left) + 12px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.phone-creative-notice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 16px;
+  border-bottom: var(--line-divider);
+  background: var(--raised);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.phone-creative-notice[data-tone='error'] .phone-creative-notice-text {
+  color: var(--del);
+}
+
+.phone-creative-notice-text {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.phone-creatives .button.phone-creative-notice-action,
+.phone-creatives .button.phone-creative-note-action,
+.phone-creatives .button.phone-creative-new-button,
+.phone-creatives .button.phone-creative-pause {
+  flex: none;
+  height: 44px;
+  color: var(--text);
+}
+
+/* ---------- list ---------- */
+
+.phone-creative-heading {
+  margin: 0;
+  padding: 14px 4px 8px;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.phone-creative-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 8px;
+}
+
+.phone-creative-heading + .phone-creative-cards {
+  padding-top: 0;
+}
+
+.phone-creative-cards + .phone-creative-heading {
+  padding-top: 26px;
+}
+
+.phone-creative-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  -webkit-touch-callout: none;
+  transition: opacity 120ms ease;
+}
+
+.phone-creative-card.pressed {
+  opacity: 0.72;
+}
+
+.phone-creative-card-picture {
+  position: relative;
+  display: grid;
+  width: 100%;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  color: var(--text3);
+  place-items: center;
+}
+
+.phone-creative-card.needs .phone-creative-card-picture::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--warn);
+  border-radius: inherit;
+  content: '';
+}
+
+.phone-creative-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.phone-creative-card-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.phone-creative-card-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.phone-creative-card.needs .phone-creative-card-state {
+  color: var(--creative-warn);
+}
+
+.phone-creative-empty {
+  gap: 14px;
+  max-width: 300px;
+  margin: 12vh auto 0;
+  color: var(--text2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ---------- one creative ---------- */
+
+.phone-creative-stage {
+  border-bottom: var(--line-divider);
+  background: var(--surface);
+}
+
+.phone-creative-picture {
+  position: relative;
+  margin: 0 auto;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.phone-creative-nothing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 24px;
+  color: var(--text2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.phone-creative-mark-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: background-color 200ms ease;
+}
+
+.phone-creative-mark-layer.marking {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.phone-creative-mark-layer.marking.empty {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* The shadow dims everything around the marked part. */
+.phone-creative-area {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.45);
+}
+
+.phone-creative-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 calc(var(--safe-right) + 16px) 0 calc(var(--safe-left) + 4px);
+  transition: opacity 160ms ease;
+}
+
+.phone-creative-controls.disabled {
+  opacity: 0.45;
+}
+
+.phone-creative-scrubber {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 44px;
+  padding: 0 10px;
+  outline-offset: -6px;
+  touch-action: none;
+}
+
+.phone-creative-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.phone-creative-track-done {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.phone-creative-track-thumb {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.phone-creative-time {
+  display: flex;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-creative-time > span {
+  color: var(--text3);
+}
+
+.phone-creative-talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 14px;
+}
+
+.phone-creative-talk .creative-chat {
+  overscroll-behavior-y: contain;
+}
+
+.phone-creative-talk .creative-chat-rows {
+  padding-top: 14px;
+}
+
+.phone-creative-problem {
+  margin: 0;
+  padding: 12px 16px 0;
+  color: var(--creative-warn);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* The desktop parts are made for a mouse; here every answer is big enough for a thumb. */
+.phone-creative-talk .button,
+.phone-creative-talk .question-option,
+.phone-creative-talk .question-other-input,
+.phone-creative-talk .style-change-head,
+.phone-creative-talk .style-change-more,
+.phone-creative-talk .creative-chat-more {
+  min-height: 44px;
+}
+
+/* The companion puts the description in a grid column, so the desktop's indent is not needed. */
+.phone-creative-talk .question-option .question-option-description {
+  padding-left: 0;
+}
+
+/* Offline the suggestion stays readable, like the questions. */
+.chat-screen.readonly .phone-creative-talk .style-change-actions {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ---------- note box ---------- */
+
+.phone-creative-note {
+  padding: 6px calc(var(--safe-right) + 8px) max(calc(var(--safe-bottom) - 14px), 8px) calc(var(--safe-left) + 8px);
+}
+
+.phone-creative-note-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding-left: 8px;
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.phone-creative-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 4px 10px;
+}
+
+.phone-creative-photo {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.phone-creative-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.phone-creative-photo-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  border-bottom-left-radius: var(--radius-control);
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  place-items: center;
+}
+
+.phone-creative-note-box {
+  display: flex;
+  align-items: flex-end;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.phone-creative-note-box:focus-within {
+  border-color: var(--text3);
+}
+
+.phone-creative-note-box textarea {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 11px 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  line-height: 22px;
+  resize: none;
+}
+
+.phone-creative-note-box textarea::placeholder {
+  color: var(--text3);
+}
+
+.phone-creatives .phone-creative-send:not(:disabled) {
+  color: var(--text);
+}
+
+/* ---------- new creative ---------- */
+
+.phone-creative-form section {
+  padding: 16px 0 8px;
+}
+
+.phone-creative-form h2 {
+  margin: 0;
+  padding: 0 2px 10px;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.phone-creative-brief {
+  display: block;
+  min-height: 112px;
+}
+
+.phone-creative-choices {
+  display: grid;
+  gap: 8px;
+}
+
+.phone-creative-choices.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.phone-creative-choices.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.phone-creative-choice {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.phone-creative-choice:active {
+  background: var(--hover);
+}
+
+.phone-creative-choice[aria-checked='true'] {
+  border-color: var(--text);
+  background: var(--fill-selected, var(--hover));
+}
+
+.phone-creative-choice.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.phone-creative-choice.centered {
+  justify-content: center;
+}
+
+.phone-creative-choice.style {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0 0 10px;
+  overflow: hidden;
+}
+
+.phone-creative-choice.style > :last-child {
+  padding: 0 10px;
+}
+
+.phone-creative-cover {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: var(--raised);
+}
+
+.phone-creative-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.phone-creative-excerpt {
+  position: absolute;
+  inset: 8px 10px auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  color: var(--text2);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.phone-creative-shape {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--text2);
+  place-items: center;
+}
+
+.phone-creative-shape > span {
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+
+.phone-creative-format {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.phone-creative-quiet,
+.phone-creative-warning {
+  margin: 0;
+  color: var(--text2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+p.phone-creative-quiet,
+.phone-creative-warning {
+  padding: 10px 2px 0;
+}
+
+.phone-creative-warning {
+  color: var(--creative-warn);
+  font-size: 13px;
+}
+
+.phone-creative-sizes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.phone-creative-sizes label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text2);
+  font-size: 12px;
+}
+
+.phone-creative-footer {
+  padding: 8px calc(var(--safe-right) + 12px) max(var(--safe-bottom), 12px) calc(var(--safe-left) + 12px);
+  border-top: var(--line-divider);
+}
+
+.phone-creatives .phone-creative-footer .wide-button {
+  height: 48px;
+  margin-top: 0;
+  font-size: 15px;
+}
+
+/* ---------- sheets ---------- */
+
+.action-sheet-meta.phone-creative-facts {
+  gap: 14px;
+}
+
+.phone-creative-row-hint {
+  color: var(--text2);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-creatives .creative-composed,
+  .phone-creative-mark-layer {
+    transition: none;
+  }
+}

@@ -59,7 +59,7 @@ export function ConnectionBanner(props: { compact?: boolean }): JSX.Element {
             <div class="banner-line">
               <Icon name="cloud" size={14} />
               <span class="banner-line-text">
-                Your PC is off{ops().length ? ` · ${ops().length} waiting` : ''}
+                Your PC is off{ops().length ? `, ${ops().length} waiting` : ''}
               </span>
               <Button variant="text" icon="refresh" class="banner-retry" onClick={reconnectNow}>
                 Retry

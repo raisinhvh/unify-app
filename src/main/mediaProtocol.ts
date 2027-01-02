@@ -142,6 +142,9 @@ export function registerMediaSchemes(): void {
       stream: true,
       corsEnabled: true,
     },
+  }, {
+    scheme: 'unify-creative',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
   }]);
 }
 

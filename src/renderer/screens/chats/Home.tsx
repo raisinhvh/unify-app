@@ -16,15 +16,20 @@ import { Button } from '../../components';
 import { createSpring } from '../../motion';
 import type { SidebarImage } from '../../protocol';
 import { onHostMessage, rememberSentImages, viewState } from '../../store';
+import { navigate } from '../../router';
 import { openChat } from '../../shell/layout';
 import { Composer } from './Composer';
+import { setComposerDraft } from './composerDraft';
 import { openProjectFolder, ProjectPicker } from './ProjectPicker';
 import { ScheduleBar } from './ScheduleBar';
 import { isNoFolder, newSessionTarget, parentFolder, selectedProject } from './projects';
 import './home.css';
 
-/** Waits for the session just asked for with `newSession`, then opens it in a new pane beside the others. */
-export function openNextNewSession(images: SidebarImage[] = []): void {
+/**
+ * Waits for the session just asked for with `newSession`, then opens it in a new pane beside the others.
+ * `draft` is typed into its message box for the user to finish.
+ */
+export function openNextNewSession(images: SidebarImage[] = [], draft?: string): void {
   const known = new Set(viewState.sessions.map(session => session.id));
   const stop = onHostMessage(message => {
     if (message.type !== 'sessionState') return;
@@ -33,9 +38,17 @@ export function openNextNewSession(images: SidebarImage[] = []): void {
     stop();
     window.clearTimeout(giveUp);
     if (images.length) rememberSentImages(sessionId, images);
+    if (draft) setComposerDraft(sessionId, draft);
     openChat(sessionId, { beside: true });
   });
   const giveUp = window.setTimeout(stop, 15000);
+}
+
+/** Opens a new chat in the current project with `draft` typed but not sent. */
+export function startChatWithDraft(draft: string): void {
+  navigate('chats');
+  openNextNewSession([], draft);
+  post({ type: 'newSession', ...newSessionTarget(selectedProject()) });
 }
 
 export function Home(props: { covered: boolean }): JSX.Element {

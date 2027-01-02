@@ -8,6 +8,7 @@ import { freshCodexTokens } from '../accounts/codexAuth';
 import { unbindChatAgentOwner } from '../delegate/messaging';
 import { writeAudienceInstructions } from '../instructions/audiences';
 import { builtinSkillsDir, shareInstructions } from '../instructions/share';
+import { unsharedSkills } from '../instructions/skillScopes';
 import { homedir } from 'node:os';
 import type { AudienceTarget } from '../unify/knowledgeAudience';
 import { SELF_HOSTED, SELF_HOSTED_ENV } from '../runtime/selfHosted';
@@ -20,8 +21,10 @@ import { shouldKeepAlive } from '../runtime/keepAlive';
 import { unifyHome } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import type { ResolvedRoute, Chat } from './types';
+import { agentLimits, agentSkillDirs, audienceOf } from './creativeAgents';
 import { CODEX_TOKEN_MARGIN_MS } from './constants';
 import { isCliProvider, usesCliChat } from './helpers';
+import { approvalModeOf } from './scheduler';
 
 export function chatForRuntime(this: ExtensionHost, runtimeId: string, key: string): Chat | undefined {
   return [...this.chats.values()].find(chat => chat.runtimeKey === key && this.rid(chat.record) === runtimeId);
@@ -40,11 +43,21 @@ export function runtimeFor(this: ExtensionHost, key: string): AcpRuntime {
   return runtime;
 }
 
-/** Reports a stuck shell command stopped by the runtime watchdog to every chat using that runtime. */
-export function onStuckCommand(this: ExtensionHost, key: string, command: StuckCommand): void {
+/** Notes in a chat that the watchdog stopped one of its shell commands. */
+export function noteStuckCommand(host: ExtensionHost, sessionId: string, command: StuckCommand): void {
   const minutes = Math.max(1, Math.round(command.idleMs / 60_000));
   const suffix = command.command ? `: ${command.command}` : '';
-  const text = `Stopped a stuck command after ${minutes} min with no activity${suffix}`;
+  host.sidebar.postMessage({
+    type: 'noteMessage',
+    sessionId,
+    entryId: `stuck:${command.runnerPid}:${Date.now()}`,
+    icon: 'timer_off',
+    text: `Stopped a stuck command after ${minutes} min with no activity${suffix}`,
+  });
+}
+
+/** Reports a stuck shell command stopped by the runtime watchdog to every chat using that runtime. */
+export function onStuckCommand(this: ExtensionHost, key: string, command: StuckCommand): void {
   const chatIds = new Set<string>();
   for (const chat of this.chats.values()) {
     if (chat.runtimeKey === key) chatIds.add(chat.record.id);
@@ -52,15 +65,7 @@ export function onStuckCommand(this: ExtensionHost, key: string, command: StuckC
   for (const run of this.childRuns) {
     if (run.runtimeKey === key) chatIds.add(run.parent.record.id);
   }
-  for (const sessionId of chatIds) {
-    this.sidebar.postMessage({
-      type: 'noteMessage',
-      sessionId,
-      entryId: `stuck:${command.runnerPid}:${Date.now()}`,
-      icon: 'timer_off',
-      text,
-    });
-  }
+  for (const sessionId of chatIds) noteStuckCommand(this, sessionId, command);
 }
 
 export async function releaseRuntime(this: ExtensionHost, key: string | undefined): Promise<void> {
@@ -106,6 +111,7 @@ export async function ensureRuntime(this: ExtensionHost, route: ResolvedRoute, c
     await shareInstructions(join(homedir(), '.cursor'), { unifyHome: roots.unifyHome, agentsHome: roots.agentsHome }, this.feature('shareRules'), {
       builtinRoot: builtinSkillsDir(this.context.extensionPath),
       skillsOnly: true,
+      hidden: unsharedSkills({ ...roots, builtinRoot: builtinSkillsDir(this.context.extensionPath) }),
     }).catch(error => this.output.appendLine(`Could not share skills with Cursor: ${error instanceof Error ? error.message : String(error)}`));
     const runtime = this.runtimeFor(key);
     const { command, args } = this.cursorAgentLaunch();
@@ -169,7 +175,7 @@ export async function ensureRuntime(this: ExtensionHost, route: ResolvedRoute, c
   const nodePath = await this.ensureNode();
   const webSearchKey = deepSeekAccount ? await this.accounts.getSecret(deepSeekAccount.id) : undefined;
   await runtime.start({ kind: 'unify', provider: start.agentRuntimeProvider, model: start.model, apiKey: start.secret,
-    webSearchKey, envName: start.envName, efforts: route.model.effortOptions, baseURL: start.baseURL, home, instructionsHome, builtinSkillsDir: builtinSkillsDir(this.context.extensionPath), nodePath, agentRuntimeRoot: await updatedRoot(this.context.globalStorageUri.fsPath) });
+    webSearchKey, envName: start.envName, efforts: route.model.effortOptions, baseURL: start.baseURL, home, instructionsHome, builtinSkillsDir: builtinSkillsDir(this.context.extensionPath), skillDirs: agentSkillDirs(this, cwd, target), nodePath, agentRuntimeRoot: await updatedRoot(this.context.globalStorageUri.fsPath) });
   return { runtime, key };
 }
 
@@ -184,7 +190,7 @@ export async function refreshCodexRuntime(this: ExtensionHost, chat: Chat, force
   if (!account) throw new Error('The ChatGPT account for this chat is missing. Connect it again in Accounts.');
   if (force) await freshCodexTokens(account.directory, { force: true });
   const model: ModelEntry = { name: record.modelName, provider: record.provider, backend: record.backend, enabled: true };
-  const slot = await this.ensureRuntime({ model, oauthAccount: account }, chat.mirror.cwd, chat.ownerId);
+  const slot = await this.ensureRuntime({ model, oauthAccount: account }, chat.mirror.cwd, chat.ownerId, audienceOf(record));
   if (!slot) throw new Error('ChatGPT (Codex) could not start.');
   if (slot.key === chat.runtimeKey && slot.runtime === chat.runtime && slot.runtime.isRunning) return true;
   const previous = chat.runtimeKey;
@@ -226,12 +232,13 @@ export async function keepAliveChats(this: ExtensionHost): Promise<void> {
     record.pingsSent = (record.pingsSent || 0) + 1;
     chat.ping = (async () => {
       try {
-        // The same tool list as the chat's turns, or the ping would miss the cache it is meant to keep warm.
+        // The same tool list and limits as the chat's turns, or the ping would miss the cache it is meant to keep warm.
         await chat.cli.prompt({ account, cwd: chat.mirror.cwd, backend: record.backend, trimTools: this.feature('trimTools'),
           system: this.agentInstructions(chat, !!this.delegateConfig(chat.ownerId)), prompt: '(keep-alive: reply with OK only)',
           sessionId: record.cliSessionId, effort: 'low', speed: record.smartAuto ? undefined : this.choiceFor(this.availableModel(record.modelName)).speed,
+          ...agentLimits(this, chat.mirror.cwd, audienceOf(record)),
           delegate: this.delegateConfig(chat.ownerId), onText: () => {}, onTool: () => {},
-          readOnly: this.jobReadOnly(chat), fullAccess: this.approvalMode === 'full' && !this.jobReadOnly(chat),
+          readOnly: this.jobReadOnly(chat), fullAccess: approvalModeOf(this, chat) === 'full' && !this.jobReadOnly(chat),
           onApproval: async () => false, onUsage: usage => this.logUsage(record.id, 'keepalive', record.modelName, usage),
         });
         record.lastPingAt = Date.now();

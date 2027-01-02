@@ -45,6 +45,11 @@ export function queueUnifyNote(agentId: string, file: string, text: string): voi
     unifyNoteInboxes.set(agentId, notes);
 }
 
+/** Whether a note whose key starts with `prefix` is still unread. */
+export function hasUnifyNote(agentId: string, prefix: string): boolean {
+    return [...(unifyNoteInboxes.get(agentId)?.keys() ?? [])].some(key => key.startsWith(prefix));
+}
+
 export function takeUnifyNotes(agentId: string): string[] {
     const notes = [...(unifyNoteInboxes.get(agentId)?.values() ?? [])];
     unifyNoteInboxes.delete(agentId);

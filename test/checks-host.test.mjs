@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 // Expose the host and the mirror in test bundles only; no extension activation or model calls.
 async function load(entry, extra = '') {
   const bundle = await build({
-    entryPoints: [entry], bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
+    entryPoints: [entry], bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, format: 'esm', platform: 'node',
     external: ['@deepseek-ai/dsh'],
     plugins: [{ name: 'host-test', setup(builder) {
       builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'fake' }));

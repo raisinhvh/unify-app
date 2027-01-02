@@ -18,6 +18,8 @@ export interface ShareOptions {
   builtinRoot?: string;
   rulesFile?: 'CLAUDE.md' | 'AGENTS.md';
   skillsOnly?: boolean;
+  /** Skill folder names no agent that reads this directory may use; earlier copies of them are removed. */
+  hidden?: ReadonlySet<string>;
 }
 
 const START = '<!-- unify:shared-rules:start (managed by Unify; edit global rules in Unify instead) -->';
@@ -109,7 +111,7 @@ async function scan(root: string): Promise<{ files: string[]; directories: strin
   return { files, directories, fingerprint: createHash('sha256').update(stamps.sort().join('\n')).digest('hex') };
 }
 
-async function skills(target: string, sourceRoots: string[]): Promise<string[]> {
+async function skills(target: string, sourceRoots: string[], hidden?: ReadonlySet<string>): Promise<string[]> {
   try {
     const stat = await fs.lstat(target);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
@@ -125,7 +127,7 @@ async function skills(target: string, sourceRoots: string[]): Promise<string[]> 
       if (!await directoryExists(root)) continue;
       try {
         for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-          if (!NAME.test(entry.name) || !entry.isDirectory() || entry.isSymbolicLink() || sources.has(entry.name)) continue;
+          if (!NAME.test(entry.name) || !entry.isDirectory() || entry.isSymbolicLink() || sources.has(entry.name) || hidden?.has(entry.name)) continue;
           const source = join(root, entry.name);
           try {
             if ((await fs.lstat(join(source, 'SKILL.md'))).isFile()) sources.set(entry.name, source);
@@ -185,7 +187,7 @@ export async function shareInstructions(directory: string, roots: ShareRoots, en
   const sources = enabled ? [join(roots.agentsHome, 'skills'), join(homeOf(roots), 'skills')] : [];
   if (options.builtinRoot) sources.push(options.builtinRoot);
   let sharedSkills: string[] = [];
-  try { sharedSkills = await skills(join(directory, 'skills'), sources); }
+  try { sharedSkills = await skills(join(directory, 'skills'), sources, options.hidden); }
   catch { /* only rules failures propagate to the caller */ }
   if (rulesError) throw rulesError;
   return { rules: sharedRules, skills: sharedSkills };

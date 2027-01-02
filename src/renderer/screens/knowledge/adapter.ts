@@ -28,8 +28,8 @@ import { scanText } from '../files/adapter';
 
 export type KnowledgeKind = 'rule' | 'skill' | 'memory';
 export type KnowledgeScope = 'global' | 'project';
-/** 'everyone' | 'main' | 'subagents' | 'profile:<subagent profile name>' */
-export type Audience = 'everyone' | 'main' | 'subagents' | `profile:${string}`;
+/** 'everyone' | 'main' | 'subagents' | 'profile:<subagent profile name>'; 'creatives' (skills only) is not part of everyone. */
+export type Audience = 'everyone' | 'main' | 'subagents' | 'creatives' | `profile:${string}`;
 
 export interface KnowledgeItem {
   id: string;

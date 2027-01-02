@@ -36,7 +36,7 @@ const bundled = await build({
     builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'process', namespace: 'fake' }));
     builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'fake' }));
     builder.onLoad({ filter: /.*/, namespace: 'fake' }, ({ path }) => ({ contents: path === 'process'
-      ? 'export const spawn = (...args) => globalThis.__dshOauthSpawn(...args);'
+      ? 'export const spawn = (...args) => globalThis.__dshOauthSpawn(...args); export const execFile = () => {};'
       : `export const workspace = { getConfiguration: () => ({ get: () => undefined }) };
          export const env = { openExternal: async () => true };
          export const Uri = { parse: value => ({ value }) };` }));

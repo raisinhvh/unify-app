@@ -94,8 +94,9 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
   const liveCwd = this.chats.get(id)?.mirror.cwd;
   const unloaded = this.unloadChat(id);
   const remaining = this.sessions().filter(item => item.id !== id);
+  const next = remaining.find(item => !item.creative)?.id;
   const saved = this.context.workspaceState.update(SESSIONS_KEY, remaining);
-  const selected = wasActive ? this.context.workspaceState.update(ACTIVE_SESSION_KEY, remaining[0]?.id) : Promise.resolve();
+  const selected = wasActive ? this.context.workspaceState.update(ACTIVE_SESSION_KEY, next) : Promise.resolve();
   if (wasActive) this.active = undefined;
   this.transcripts.delete(id);
   delete this.timelines?.[id];
@@ -108,7 +109,7 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
   const filesRemoved = this.chatStore?.delete(id);
   this.sidebar.postMessage({ type: 'sessionDeleted', sessionId: id });
   this.refreshSessions();
-  if (wasActive && remaining.length) await this.continueChat(remaining[0].id);
+  if (wasActive && next) await this.continueChat(next);
   else if (wasActive) { this.syncActiveView(); }
   await Promise.all([saved, selected, unloaded, filesRemoved]);
   await this.saveTranscripts([]);
@@ -135,7 +136,7 @@ export async function deleteSession(this: ExtensionHost, id: string): Promise<vo
 export function refreshSessions(this: ExtensionHost): void {
   this.sidebar.postMessage({
     type: 'sessionState',
-    sessions: this.sessions().map(item => ({ id: item.id, name: item.name, icon: item.icon, modelName: item.selectedModelName || item.modelName, smartAuto: item.selectedModelName === SMART_AUTO || (!item.selectedModelName && item.smartAuto), project: item.noFolder ? undefined : item.project || this.currentProject(), updatedAt: item.updatedAt, contextTokens: item.contextTokens, explorerTokens: item.explorerTokens })),
+    sessions: this.sessions().map(item => ({ id: item.id, name: item.name, icon: item.icon, modelName: item.selectedModelName || item.modelName, smartAuto: item.selectedModelName === SMART_AUTO || (!item.selectedModelName && item.smartAuto), project: item.noFolder ? undefined : item.project || this.currentProject(), updatedAt: item.updatedAt, contextTokens: item.contextTokens, explorerTokens: item.explorerTokens, ...(item.creative ? { creative: true } : {}) })),
     activeSessionId: this.active?.id || this.context.workspaceState.get<string>(ACTIVE_SESSION_KEY),
   });
 }
@@ -143,7 +144,7 @@ export function refreshSessions(this: ExtensionHost): void {
 /**
  * Keeps at most MAX_CHATS_PER_PROJECT chats per project folder: a new chat deletes that folder's oldest
  * chats beyond the limit. Chats still working (turn, job, background agents) or open in the workspace
- * (a pane or pop-out window) are never pruned.
+ * (a pane or pop-out window) are never pruned. Chats of creatives neither count nor go: they are not in the list.
  */
 export async function pruneProjectChats(this: ExtensionHost, created: SessionRecord): Promise<void> {
   const projectPath = (record: SessionRecord): string | undefined => record.noFolder ? undefined : (record.project || this.currentProject())?.path;
@@ -153,7 +154,7 @@ export async function pruneProjectChats(this: ExtensionHost, created: SessionRec
     return !!chat && (chat.running || chat.jobActive || chat.background.size > 0);
   };
   const inProject = this.sessions()
-    .filter(item => projectPath(item) === path)
+    .filter(item => !item.creative && projectPath(item) === path)
     .sort((first, second) => (second.updatedAt || 0) - (first.updatedAt || 0));
   const excess = inProject.slice(MAX_CHATS_PER_PROJECT)
     .filter(item => item.id !== created.id && !busy(item.id) && !this.openChatIds.has(item.id));
@@ -163,9 +164,9 @@ export async function pruneProjectChats(this: ExtensionHost, created: SessionRec
   }
 }
 
-/** Deletes every chat that is not running. */
+/** Deletes every chat that is not running. The chats of creatives stay, because the user does not see them in the list. */
 export async function deleteAllSessions(this: ExtensionHost): Promise<void> {
-  await this.deleteSessions(this.sessions().map(item => item.id));
+  await this.deleteSessions(this.sessions().filter(item => !item.creative).map(item => item.id));
 }
 
 /** Deletes the given chats that are not running. The open chat goes last so earlier deletions never switch to a chat about to be removed. */

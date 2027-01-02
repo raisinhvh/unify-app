@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { OAuthCliAccount } from '../accounts/oauthCli';
 import { InstructionItem, InstructionRoots, listInstructions, removeInstruction, saveInstruction } from '../instructions/store';
 import { builtinSkillsDir, shareInstructions } from '../instructions/share';
+import { unsharedSkills } from '../instructions/skillScopes';
 import { MEDIA_INSTRUCTIONS, SHOW_YOUR_WORK_INSTRUCTIONS } from '../runtime/media';
 import { IMAGE_INSTRUCTIONS } from '../runtime/imageGen';
 import { delegationInstructions } from '../runtime/delegation';
@@ -15,10 +16,12 @@ import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
 import { globalMemoryFolder, memoryInstructions, migrateGlobalMemory, setActiveGlobalMemory } from '../runtime/memory';
 import { chatStorageInstructions } from '../runtime/chatStorage';
 import { interfaceInstructions } from './interfaces';
+import { creativeAgentInstructions } from './creativeAgents';
 import { TODO_INSTRUCTIONS } from '../unify/todo';
 import { CHECK_INSTRUCTIONS } from '../checks/tool';
 import { BATCH_INSTRUCTIONS } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
+import { featureOn } from '../unify/optionalFeatures';
 import { getUnifyFeature, unifyHome } from '../unify/settings';
 import type { Chat } from './types';
 import { SYNC_OFFER_KEY } from './constants';
@@ -111,6 +114,7 @@ export function agentInstructions(this: ExtensionHost, chat: Chat, bridged: bool
   const scope = chat.mirror.direct
     ? 'You edit the user\'s files directly; they and other agents may change files between turns, so re-read before editing.'
     : 'Edits stay in this working copy until the user reviews them.';
+  const { creative } = chat.record;
   return [
     chat.record.noFolder
       ? `Unify IDE, no project folder: this chat works in its own empty scratch folder (${chat.mirror.cwd}). Write any files there.`
@@ -118,14 +122,14 @@ export function agentInstructions(this: ExtensionHost, chat: Chat, bridged: bool
     'End a turn only when everything the user asked for is done, or you are blocked on a question only they can answer. Answering the latest message, a checkpoint, a compaction or a resumed session is not a stopping point: carry on with any unfinished requests in the same turn.',
     BACKGROUND_CLEANUP,
     shellInstructions(),
-    memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global),
+    creative ? creativeAgentInstructions(this, chat) : memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global),
     chatStorageInstructions(chat.mirror.cwd, chat.record.id),
-    interfaceInstructions(chat.mirror.cwd),
+    creative ? '' : interfaceInstructions(chat.mirror.cwd),
     delegationInstructions(bridged, { explorer: this.delegationProfiles().some(profile => profile.name === 'explorer') }),
     bridged && this.feature('batching') ? BATCH_INSTRUCTIONS : '',
     bridged && this.summariesOn() ? SUMMARY_INSTRUCTIONS : '',
-    bridged && !chat.record.noFolder ? TODO_INSTRUCTIONS : '',
-    bridged && !chat.record.noFolder ? CHECK_INSTRUCTIONS : '',
+    bridged && !creative && !chat.record.noFolder && featureOn('features.todo') ? TODO_INSTRUCTIONS : '',
+    bridged && !creative && !chat.record.noFolder && featureOn('features.checks') ? CHECK_INSTRUCTIONS : '',
     bridged ? MEDIA_INSTRUCTIONS : '',
     bridged && getUnifyFeature('chats.showYourWork') ? SHOW_YOUR_WORK_INSTRUCTIONS : '',
     bridged && this.oauthAccounts.list('codex-cli').length ? IMAGE_INSTRUCTIONS : '',
@@ -218,8 +222,10 @@ export async function setMemory(this: ExtensionHost, enabled: boolean): Promise<
 export async function shareGlobalInstructions(this: ExtensionHost, account: OAuthCliAccount): Promise<void> {
   try {
     const { unifyHome, agentsHome } = this.instructionRoots();
+    const builtinRoot = builtinSkillsDir(this.context.extensionPath);
     await shareInstructions(account.directory, { unifyHome, agentsHome }, this.feature('shareRules'), {
-      builtinRoot: builtinSkillsDir(this.context.extensionPath),
+      builtinRoot,
+      hidden: unsharedSkills({ unifyHome, agentsHome, builtinRoot }),
       rulesFile: account.provider === 'codex-cli' ? 'AGENTS.md' : 'CLAUDE.md',
     });
   }

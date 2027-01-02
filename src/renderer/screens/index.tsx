@@ -7,6 +7,7 @@
 import type { JSX } from 'solid-js';
 import type { RouteId } from '../router';
 import { AgentsScreen } from './agents/AgentsScreen';
+import { AppsScreen } from './apps/AppsScreen';
 import { ChecksScreen } from './checks/ChecksScreen';
 import { HubScreen } from './hub/HubScreen';
 import { InterfacesScreen } from './interfaces/InterfacesScreen';
@@ -18,13 +19,14 @@ import { ToolpacksScreen } from './toolpacks/ToolpacksScreen';
 import { UpdatesScreen } from './updates/UpdatesScreen';
 import { WorkflowsScreen } from './workflows/WorkflowsScreen';
 
-type ScreenRoute = 'knowledge' | 'workflows' | 'interfaces' | 'checks' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'stats' | 'settings' | 'updates' | 'setup';
+type ScreenRoute = 'knowledge' | 'workflows' | 'interfaces' | 'checks' | 'apps' | 'toolpacks' | 'hub' | 'agents' | 'providers' | 'stats' | 'settings' | 'updates' | 'setup';
 
 const screens: Record<ScreenRoute, () => JSX.Element> = {
   knowledge: () => <KnowledgeScreen />,
   workflows: () => <WorkflowsScreen />,
   interfaces: () => <InterfacesScreen />,
   checks: () => <ChecksScreen />,
+  apps: () => <AppsScreen />,
   toolpacks: () => <ToolpacksScreen />,
   hub: () => <HubScreen />,
   agents: () => <AgentsScreen />,

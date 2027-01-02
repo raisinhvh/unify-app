@@ -1,7 +1,10 @@
 import type { TuningPanel, TuningValue, TuningControl } from '../sidebar/view';
 
+/** Left out of the tool's description while interfaces are turned off. */
+export const INTERFACES_HINT = ' For durable switches (test mode, debug flags), edit a data-only .unify/interfaces/<id>.ts file instead.';
+
 export const TUNING_TOOLS = [
-  { name: 'add_tuning_panel', description: 'Use temporary live knobs to find values by feel; the panel ends when the user presses Keep. For durable switches (test mode, debug flags), edit a data-only .unify/interfaces/<id>.ts file instead. Value file format follows its extension: .luau writes a return {...} ModuleScript carried into Studio by Script Sync/Rojo for require. Or pass a toolpack tool: {{id}} is a ready literal (strings already double-quoted), so write SetAttribute("Layout", {{layout}}), not SetAttribute("Layout", "{{layout}}"). To fix a broken panel, pass replaces: <panelId>.', inputSchema: { type: 'object', properties: {
+  { name: 'add_tuning_panel', description: `Use temporary live knobs to find values by feel; the panel ends when the user presses Keep.${INTERFACES_HINT} Value file format follows its extension: .luau writes a return {...} ModuleScript carried into Studio by Script Sync/Rojo for require. Or pass a toolpack tool: {{id}} is a ready literal (strings already double-quoted), so write SetAttribute("Layout", {{layout}}), not SetAttribute("Layout", "{{layout}}"). To fix a broken panel, pass replaces: <panelId>.`, inputSchema: { type: 'object', properties: {
     title: { type: 'string' }, description: { type: 'string' }, controls: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'object', properties: {
       id: { type: 'string' }, label: { type: 'string' }, type: { type: 'string', enum: ['slider', 'number', 'dropdown', 'checkbox', 'color', 'text'] },
       value: { oneOf: [{ type: 'number' }, { type: 'boolean' }, { type: 'string' }] }, min: { type: 'number' }, max: { type: 'number' }, step: { type: 'number' }, unit: { type: 'string' },

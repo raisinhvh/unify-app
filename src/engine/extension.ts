@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { ChatStore } from './host/chatStore';
 import * as vscode from 'vscode';
+import { isActiveCard } from './apps/types';
 import { AccountRegistry, ModelEntry, ModelRegistry } from './accounts';
 import { AccountUsageService } from './accounts/usageService';
 import { OAuthCliAccounts } from './accounts/oauthCli';
@@ -26,6 +27,7 @@ import { ProgressHistory, ToolProgressTracker } from './unify/toolProgress';
 import { BackgroundProcessList } from './unify/backgroundProcesses';
 import { UnifySidebarProvider, SidebarHostMessage } from './sidebar/provider';
 import { Dictation } from './voice/dictation';
+import { VoiceEngine } from './voice/voiceEngine';
 import { WhisperEngine } from './voice/whisperInstall';
 import { WhisperServer } from './voice/whisperServer';
 import { ApprovalMode, CursorAccountState } from './sidebar/view';
@@ -66,6 +68,9 @@ import * as interfaces from './host/interfaces';
 import * as interfaceData from './host/interfaceData';
 import * as todo from './host/todo';
 import * as checks from './host/checks';
+import * as creatives from './host/creatives';
+import * as scheduler from './host/scheduler';
+import * as apps from './host/apps';
 import type { TuningPanel } from './sidebar/view';
 import type { LatestWinsApplier } from './unify/tuning';
 import { LocalInferenceManager } from './local/manager';
@@ -95,6 +100,7 @@ class ExtensionHost implements vscode.Disposable {
   dictation?: Dictation;
   whisperInstall?: Promise<WhisperEngine>;
   whisperServer?: WhisperServer;
+  voiceEngine?: VoiceEngine;
   /** The dictation session recording now (one across all windows), also while Whisper still downloads. */
   voiceSession?: string;
   readonly chats = new Map<string, Chat>();
@@ -148,8 +154,8 @@ class ExtensionHost implements vscode.Disposable {
   /** Images a background subagent sent its parent; they ride the parent's next tool result. */
   readonly pendingParentMedia = new Map<string, { item: MediaItem; shownBy: string; run?: ChildRun }[]>();
   readonly disposables: vscode.Disposable[] = [];
-  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; timer: NodeJS.Timeout; project?: string; prefix?: string; onAlways?: () => void | Promise<void> }>();
-  readonly pendingQuestions = new Map<string, { sessionId: string; resolve: (answers: string[] | null) => void; timer: NodeJS.Timeout }>();
+  readonly pendingApprovals = new Map<string, { sessionId: string; background: boolean; resolve: (allow: boolean) => void; /** Missing when it stays open until it is answered. */ timer?: NodeJS.Timeout; project?: string; prefix?: string; onAlways?: () => void | Promise<void> }>();
+  readonly pendingQuestions = new Map<string, { sessionId: string; resolve: (answers: string[] | null) => void; timer?: NodeJS.Timeout }>();
   knowledgeTimer: ReturnType<typeof setTimeout> | undefined;
   /** When each account last reported a usage limit, so later runs try it last. */
   readonly limitedAt = new Map<string, number>();
@@ -188,6 +194,11 @@ class ExtensionHost implements vscode.Disposable {
             item.run.state = 'cancelled';
             item.run.endedAt = Date.now();
             item.run.summary = 'Unify closed during the run';
+          }
+          if (item.kind === 'app' && isActiveCard(item.card)) {
+            item.card.state = 'stopped';
+            item.card.endedAt = Date.now();
+            item.card.status = 'Unify was closed while it was working';
           }
         }
       }
@@ -255,7 +266,7 @@ class ExtensionHost implements vscode.Disposable {
       { dispose: () => interfaces.disposeInterfaceWatchers() },
       { dispose: () => interfaceData.disposeInterfaceData() },
       { dispose: () => this.stopChecks() },
-      { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); this.whisperServer?.dispose(); } },
+      { dispose: () => { for (const runtime of this.runtimes.values()) runtime.dispose(); this.runtimes.clear(); this.delegateHost.dispose(); void this.toolpacks.dispose(); this.fileSummaries?.dispose(); this.dictation?.stop(); this.voiceEngine?.dispose(); this.whisperServer?.dispose(); } },
       this.toolpacks.onChange(() => this.postToolpacks()),
       vscode.window.registerWebviewViewProvider(UnifySidebarProvider.viewType, this.sidebar, { webviewOptions: { retainContextWhenHidden: true } }),
       vscode.workspace.onDidChangeConfiguration(event => {
@@ -263,8 +274,9 @@ class ExtensionHost implements vscode.Disposable {
         if (event.affectsConfiguration('unify.subagents')) this.refreshSubagents();
         if (event.affectsConfiguration('unify.memory')) this.refreshMemory();
         if (event.affectsConfiguration('unify.runtime.processPriority')) setAgentPriority(vscode.workspace.getConfiguration('unify').get('runtime.processPriority'));
+        if (event.affectsConfiguration('unify.voice.model')) this.voiceEngine?.changed();
         if (event.affectsConfiguration('unify.runtime.powershellSpeedups') || event.affectsConfiguration('unify.runtime.rustTools')) this.applyShellSettings();
-        if (['unify.features', 'unify.experimental', 'unify.runtime', 'unify.nameModel', 'unify.reviewModel', 'unify.summaryModel', 'unify.explorerModel', 'unify.smartAutoRanks', 'unify.updates.check', 'unify.accessibility'].some(key => event.affectsConfiguration(key))) this.refreshCustomize();
+        if (['unify.features', 'unify.experimental', 'unify.runtime', 'unify.nameModel', 'unify.reviewModel', 'unify.summaryModel', 'unify.explorerModel', 'unify.smartAutoRanks', 'unify.updates.check', 'unify.accessibility', 'unify.voice.model'].some(key => event.affectsConfiguration(key))) this.refreshCustomize();
         if (['unify.models', 'unify.features.smartAuto', 'unify.smartAutoRanks'].some(key => event.affectsConfiguration(key))) void this.guarded(() => this.dropSmartAuto());
         if (SYNCED_SETTINGS.some(key => event.affectsConfiguration(`unify.${key}`))) this.sync.schedule();
       }),
@@ -280,6 +292,9 @@ class ExtensionHost implements vscode.Disposable {
       vscode.workspace.onDidSaveTextDocument(document => this.adoptSave(document)),
     );
     this.registerCommands();
+    creatives.prepareStylesFolder(this);
+    this.disposables.push({ dispose: creatives.watchCreativesApp(this) });
+    this.disposables.push({ dispose: scheduler.startScheduler(this) });
     this.watchBrowser();
     this.delegateHost.start({
       describe: () => this.subagentInfos(),
@@ -334,7 +349,7 @@ class ExtensionHost implements vscode.Disposable {
     for (const chat of this.chats.values()) { if (chat.ping) chat.cli.cancel(); chat.review.dispose(); chat.mirror.dispose(); agentBus.unregister(chat.record.id); unbindChatAgentOwner(chat.ownerId); }
     for (const disposable of this.disposables) disposable.dispose();
     // Local servers are separate processes: stop them (in parallel, inside the manager) before the app exits.
-    return Promise.all([saved, this.localInference.dispose()]).then(() => undefined);
+    return Promise.all([saved, this.localInference.dispose(), creatives.disposeCreatives(this)]).then(() => undefined);
   }
 
   /** This workspace's file summaries, kept in extension storage. Undefined without a local workspace folder. */
@@ -360,17 +375,19 @@ class ExtensionHost implements vscode.Disposable {
  * The host's methods live in host/*.ts, one module per area, as functions with an explicit `this: ExtensionHost`.
  * They are attached to the prototype here, so `this.foo()` call sites are unchanged.
  */
-type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces & typeof interfaceData & typeof todo & typeof checks;
+type HostParts = typeof lifecycle & typeof runtimes & typeof git & typeof agentBusMethods & typeof sessions & typeof updates & typeof models & typeof cursor & typeof approvals & typeof toolpacks & typeof chats & typeof instructions & typeof media & typeof jobs & typeof prompt & typeof subagents & typeof settings & typeof voice & typeof smartAuto & typeof sidebarMessages & typeof local & typeof workflows & typeof browser & typeof tuning & typeof interfaces & typeof interfaceData & typeof todo & typeof checks & typeof creatives & typeof scheduler & typeof apps;
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
 interface ExtensionHost extends HostParts {}
 /** The host's type for the modules in host/ (the class itself stays unexported: the tests append their own export). */
 export type { ExtensionHost as Host };
-Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces, interfaceData, todo, checks);
+Object.assign(ExtensionHost.prototype, lifecycle, runtimes, git, agentBusMethods, sessions, updates, models, cursor, approvals, toolpacks, chats, instructions, media, jobs, prompt, subagents, settings, voice, smartAuto, sidebarMessages, local, workflows, browser, tuning, interfaces, interfaceData, todo, checks, creatives, scheduler, apps);
 // Keep browser teardown alongside session deletion without changing the session storage module.
 const deleteSessionWithoutBrowser = sessions.deleteSession;
 ExtensionHost.prototype.deleteSession = async function (id: string): Promise<void> {
   await deleteSessionWithoutBrowser.call(this, id);
   await this.closeChatBrowser(id);
+  creatives.noteCreativeDeleted(this, id);
+  scheduler.noteSchedulerDeleted(this, id);
 };
 
 let host: ExtensionHost | undefined;

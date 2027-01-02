@@ -46,6 +46,15 @@ test('built-ins persist when sharing is off, user skills win, and removed built-
   assert.equal(await text(join(r.directory, 'skills', 'shared', 'SKILL.md')), 'built-in');
 });
 
+test('hidden skills are not copied, and a copy made before is removed', async t => {
+  const r = await roots(t);
+  await skill(r.agentsHome, 'one');
+  await skill(r.agentsHome, 'two');
+  assert.deepEqual((await shareInstructions(r.directory, r, true)).skills, ['one', 'two']);
+  assert.deepEqual((await shareInstructions(r.directory, r, true, { hidden: new Set(['two']) })).skills, ['one']);
+  assert.equal(await exists(join(r.directory, 'skills', 'two')), false);
+});
+
 test('Codex writes AGENTS.md and cleans stale managed CLAUDE.md without changing private rules', async t => {
   const r = await roots(t);
   await mkdir(r.directory);

@@ -13,6 +13,7 @@ import { INTERFACE_FORMAT_HELP, interfaceTypesSource, parseInterfaceSource, patc
 import { checkPage } from '../unify/pageScope';
 import { outlineData, outlineRows } from '../unify/dataOutline';
 import { filterValues, type PageSourceState } from '../unify/interfacePage';
+import { featureOn } from '../unify/optionalFeatures';
 import { LatestWinsApplier, normaliseValue, substituteArguments } from '../unify/tuning';
 import { checkValueFileType, renderValueFile } from '../unify/valueFiles';
 
@@ -159,8 +160,11 @@ export function projectInterfaces(project: string, host?: ExtensionHost): Projec
     }).sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/** Empty while the user has interfaces turned off. */
 export function interfaceInstructions(project: string): string {
-  const prefix = 'Project interfaces (switches, live statistics, balance sheets) live in .unify/interfaces/<id>.ts (data-only TS; read_interfaces { format: true } shows how). Build one for a persistent user-facing page; edit the file to change it. Use add_tuning_panel only for temporary feel-tuning.';
+  if (!featureOn('features.interfaces')) return '';
+  const tuning = featureOn('features.tuning') ? ' Use add_tuning_panel only for temporary feel-tuning.' : '';
+  const prefix = `Project interfaces (switches, live statistics, balance sheets) live in .unify/interfaces/<id>.ts (data-only TS; read_interfaces { format: true } shows how). Build one for a persistent user-facing page; edit the file to change it.${tuning}`;
   const items = projectInterfaces(project);
   const current = items.map(item => item.apply.file
     ? `${item.title} (${relativePath(project, item.apply.file)}): ${Object.entries(interfaceValues(item)).map(([id, value]) => `${id}=${JSON.stringify(value)}`).join(', ')}`
@@ -311,7 +315,9 @@ export function disposeInterfaceWatchers(): void {
 
 /** A source for agents: how it is doing and what its data looks like, never the data itself. */
 function describeState(state: PageSourceState): Record<string, unknown> {
-  let shape = 'No data yet. Run the workflow with run_workflow to see its outputs, or ask the user to press Refresh.';
+  let shape = featureOn('features.workflows')
+    ? 'No data yet. Run the workflow with run_workflow to see its outputs, or ask the user to press Refresh.'
+    : 'No data yet. Ask the user to press Refresh.';
   if (state.rows) {
     shape = outlineRows(state.rows);
   } else if (state.data !== undefined) {

@@ -24,17 +24,17 @@ globalThis.__dshClaudeArgsTestSpawn = (command, args, options) => {
 };
 
 const bundled = await build({
-  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts';", resolveDir: 'src/engine', loader: 'ts' },
-  bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
+  stdin: { contents: "export * from './runtime/oauthCli.ts'; export { resetUnifySettingsCache } from './unify/settings.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts'; export { setActiveStylesFolder } from './creatives/stylesFolder.ts';", resolveDir: 'src/engine', loader: 'ts' },
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'fake-cli', setup(builder) {
     builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'process', namespace: 'fake' }));
     builder.onResolve({ filter: /accounts\/oauthCli$/ }, () => ({ path: 'accounts', namespace: 'fake' }));
     builder.onLoad({ filter: /.*/, namespace: 'fake' }, ({ path }) => ({ contents: path === 'process'
-      ? 'export const spawn = (...args) => globalThis.__dshClaudeArgsTestSpawn(...args);'
+      ? 'export const spawn = (...args) => globalThis.__dshClaudeArgsTestSpawn(...args); export const execFile = () => {};'
       : 'export const cliCommand = provider => provider; export const cliEnv = () => ({ HOME: "home" });' }));
   } }],
 });
-const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, setActiveGlobalMemory, setContextHookRuntime, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+const { ClaudeCliRuntime, LEAN_SYSTEM, OAuthCliRuntime, claudeArgs, parseUsage, resetUnifySettingsCache, setActiveGlobalMemory, setActiveStylesFolder, setContextHookRuntime, userContent } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 resetUnifySettingsCache();
 after(async () => {
   if (originalUnifyHome === undefined) delete process.env.UNIFY_HOME;
@@ -56,6 +56,43 @@ test('Claude grants the active vault to normal and read-only explorer turns', ()
     }
   } finally { setActiveGlobalMemory(undefined); }
   assert.ok(!claudeArgs(turn()).includes('--add-dir'));
+});
+
+test('an isolated Claude turn reads no memory, rules or skills and cannot edit styles', async () => {
+  const vault = 'C:\\Users\\Someone\\.unify\\memory';
+  const styles = 'C:\\Users\\Someone\\.unify\\creatives\\styles';
+  setActiveGlobalMemory(vault);
+  setActiveStylesFolder(styles);
+  try {
+    const args = claudeArgs(turn({ isolated: true }));
+    assert.ok(!args.includes(vault));
+    assert.ok(args.includes(styles), 'the style can still be read');
+    assert.ok(args.includes('--disable-slash-commands'));
+    const { deny } = JSON.parse(args[args.indexOf('--settings') + 1]).permissions;
+    for (const rule of ['Read(//c/Users/Someone/.unify/memory/**)', 'Edit(//c/Users/Someone/.unify/memory/**)', 'Edit(//c/Users/Someone/.unify/creatives/styles/**)']) {
+      assert.ok(deny.includes(rule), rule);
+    }
+    assert.ok(!deny.includes('Read(//c/Users/Someone/.unify/creatives/styles/**)'));
+    assert.ok(!claudeArgs(turn()).includes('--disable-slash-commands'));
+  } finally {
+    setActiveGlobalMemory(undefined);
+    setActiveStylesFolder(undefined);
+  }
+});
+
+test('skills an agent may not use are switched off by name', () => {
+  const args = claudeArgs(turn({ hiddenSkills: ['one', 'two'] }));
+  assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]).skillOverrides, { one: 'off', two: 'off' });
+});
+
+test('Claude may write styles in normal turns, not in read-only explorer turns', () => {
+  const styles = 'C:\\Users\\Someone\\.unify\\creatives\\styles';
+  setActiveStylesFolder(styles);
+  try {
+    const args = claudeArgs(turn());
+    assert.equal(args[args.indexOf('--add-dir') + 1], styles);
+    assert.ok(!claudeArgs(turn({ explorer: true })).includes(styles));
+  } finally { setActiveStylesFolder(undefined); }
 });
 
 test('a normal Claude turn keeps the arguments it had before the refactor', () => {
@@ -243,6 +280,27 @@ test('a CLI that exited ends the turn even when its output pipes stay open', asy
   child.emit('exit', 0);
   t.mock.timers.tick(3_000);
   assert.equal(await result, undefined);
+});
+
+test('calls held behind another call of their message are reported, and released when it ends', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = [];
+  const runtime = new ClaudeCliRuntime();
+  const result = runtime.prompt(turn({ onToolHeld: (id, waitingFor) => held.push([id, waitingFor]) }));
+  const { child } = launches.at(-1);
+  const use = (id, name) => ({ type: 'tool_use', id, name, input: { command: 'ls' } });
+  send(child, { type: 'assistant', message: { id: 'm1', content: [use('a', 'Bash')] } });
+  send(child, { type: 'assistant', message: { id: 'm1', content: [use('b', 'Bash')] } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(held, [], 'a short hold is not shown');
+  t.mock.timers.tick(1_500);
+  assert.deepEqual(held, [['b', 'Bash']]);
+  assert.equal(runtime.waitHoldsCalls(), false, 'a command is not a wait tool');
+  send(child, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'done' }] } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(held, [['b', 'Bash'], ['b', undefined]]);
+  child.emit('close', 0);
+  await result;
 });
 
 test('usage parsing ignores objects without token counts', () => {

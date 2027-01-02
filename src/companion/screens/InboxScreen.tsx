@@ -9,12 +9,13 @@ import { createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { Button, Icon } from '../../renderer/components';
 import type { SidebarSession } from '../../renderer/protocol';
 import { scheduledPrompts, unread, viewState } from '../../renderer/store';
+import { feature } from '../../renderer/store/features';
 import { relativeAge } from '../../renderer/screens/chats/projects';
 import { QuestionRow } from '../../renderer/screens/chats/QuestionRow';
 import '../../renderer/screens/chats/timeline.css';
 import { setTodoOpener } from '../../renderer/screens/todo/state';
 import { isOnline, sendPost } from '../bridge/connection';
-import { closeChat, openChat, pendingItems, setActionChatId, setTab, type PendingEntry } from '../nav';
+import { appOfChat, closeApp, closeChat, openChat, pendingItems, setActionChatId, setTab, type PendingEntry } from '../nav';
 import { ApprovalRow } from '../ui/ApprovalRow';
 import { ConnectionBanner } from '../ui/ConnectionBanner';
 import { rowPress } from '../ui/press';
@@ -25,6 +26,7 @@ const chatName = (chatId: string | undefined) => viewState.sessions.find(item =>
 // A chat's "things for you to check" note opens the desktop's To-do pane; here that list is this tab.
 setTodoOpener(() => {
   closeChat();
+  closeApp();
   setTab('inbox');
 });
 
@@ -45,11 +47,12 @@ function FinishedRow(props: { session: SidebarSession }): JSX.Element {
       class="chat-list-row unread"
       ref={element => rowPress(element, {
         onTap: () => openChat(props.session.id),
-        onLongPress: () => setActionChatId(props.session.id),
+        // A creative is renamed and deleted in its app.
+        onLongPress: props.session.creative ? undefined : () => setActionChatId(props.session.id),
       })}
     >
       <span class="row-leading">
-        <Icon name="check" size={14} />
+        <Icon name={props.session.creative ? 'creative' : 'check'} size={14} />
       </span>
       <span class="row-text">
         <span class="row-title">{props.session.name || 'New chat'}</span>
@@ -78,7 +81,7 @@ export function InboxScreen(): JSX.Element {
     const finishedAt = unread();
     const waitingChats = new Set(pendingItems().map(entry => entry.chatId));
     return viewState.sessions
-      .filter(session => session.id in finishedAt)
+      .filter(session => session.id in finishedAt && (!session.creative || !!appOfChat(session.id)))
       .filter(session => !waitingChats.has(session.id))
       .filter(session => (viewState.runStates[session.id]?.state || 'idle') === 'idle')
       .sort((left, right) => finishedAt[right.id] - finishedAt[left.id]);
@@ -90,9 +93,11 @@ export function InboxScreen(): JSX.Element {
     <div class="screen inbox-screen">
       <header class="screen-header">
         <h1 class="screen-title">Inbox</h1>
-        <Button variant="secondary" icon="plus" class="new-chat-button" onClick={() => setAdding(true)}>
-          To-do
-        </Button>
+        <Show when={feature('features.todo')}>
+          <Button variant="secondary" icon="plus" class="new-chat-button" onClick={() => setAdding(true)}>
+            To-do
+          </Button>
+        </Show>
       </header>
       <ConnectionBanner />
 

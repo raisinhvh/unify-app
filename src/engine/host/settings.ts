@@ -15,7 +15,7 @@ export function refreshCustomize(this: ExtensionHost): void {
     explorerModel: this.modelSetting('explorerModel'), smartAutoRanks: this.smartAutoRanks(), smartAutoModel: this.smartAutoModelInfo(),
     accessibility: normalizeAccessibility(vscode.workspace.getConfiguration('unify').get<unknown>('accessibility')),
     autoCompactTokens: normalizeCompactTokens(vscode.workspace.getConfiguration('unify').get<unknown>('experimental.autoCompactTokens')),
-    voiceCommands: this.voiceCommands(), voiceAvailable: process.platform === 'win32',
+    voiceCommands: this.voiceCommands(), voiceAvailable: process.platform === 'win32', voiceModel: this.voiceModel(),
     processPriority: normalizeProcessPriority(vscode.workspace.getConfiguration('unify').get<unknown>('runtime.processPriority')),
     unifyFeatures: allUnifyFeatures() });
 }

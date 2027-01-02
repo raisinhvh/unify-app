@@ -13,7 +13,7 @@ const settingsFile = resolve('src/engine/unify/settings');
 const source = await readFile('src/engine/extension.ts', 'utf8');
 const bundle = await build({
   stdin: { contents: `${source}\nexport { ExtensionHost };\nexport { agentBus } from './unify/agentBusImpl';`, resolveDir: resolve('src/engine'), loader: 'ts' },
-  bundle: true, loader: { '.sh': 'text' }, write: false, platform: 'node', format: 'esm',
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, platform: 'node', format: 'esm',
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [{ name: 'stubs', setup(builder) {
     builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'stub' }));
@@ -40,7 +40,7 @@ function setup(waiting) {
   const chat = {
     running: true, jobActive: false, cancelRequested: false, record: { id: 'chat', name: 'Chat', provider: 'claude-cli' },
     turnReply: 'Started the build.', turnTools: [], background: new Map(), breakMessage() {},
-    cli: { waitingOnBackground: () => waiting, say: text => { said.push(text); return true; } },
+    cli: { waitHoldsCalls: () => false, waitingOnBackground: () => waiting, say: text => { said.push(text); return true; } },
   };
   const host = Object.create(ExtensionHost.prototype);
   Object.assign(host, {
@@ -93,5 +93,18 @@ test('wait_for_subagents stops waiting when another agent messages the chat', as
     assert.match(result.text, /Still running: task-1/);
     // The mail itself rides on the tool result through the MCP server's inbox call.
     assert.equal(agentBus.hasInbox('chat'), true);
+  } finally { cleanup(); }
+});
+
+test('wait_for_subagents gives way to calls of the same message that it holds back', async () => {
+  const { chat, host, cleanup } = setup(false);
+  try {
+    chat.background.set('task-1', { id: 'task-1', label: 'Sonnet', done: false, finished: new Promise(() => {}) });
+    setTimeout(() => { chat.cli.waitHoldsCalls = () => true; }, 50);
+    const started = Date.now();
+    const result = await host.waitSubagents(chat, { timeout_seconds: 30 });
+    assert.ok(Date.now() - started < 5_000, 'the wait ended early');
+    assert.match(result.text, /could not start until this one returned/);
+    assert.match(result.text, /Still running: task-1/);
   } finally { cleanup(); }
 });

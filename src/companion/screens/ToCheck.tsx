@@ -25,6 +25,7 @@ import {
 } from '../../renderer/screens/todo/state';
 import { TodoRow, TodoRows } from '../../renderer/screens/todo/TodoRows';
 import { viewState } from '../../renderer/store';
+import { feature } from '../../renderer/store/features';
 import { openChat } from '../nav';
 import { Sheet } from '../ui/Sheet';
 
@@ -38,9 +39,9 @@ interface ReportTarget {
   text: string;
 }
 
-/** Whether any project has something on its list, open or done. */
+/** Whether any project has something on its list, open or done. Never while the board is turned off. */
 export function hasTodo(): boolean {
-  return allBoards().some(board => board.sections.some(section => section.items.length));
+  return feature('features.todo') && allBoards().some(board => board.sections.some(section => section.items.length));
 }
 
 export function ToCheckSection(): JSX.Element {

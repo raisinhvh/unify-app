@@ -102,24 +102,43 @@ export function takeAgentMessages(this: ExtensionHost, chatId: string): string {
  * Returns whether it started a turn.
  */
 export function wakeForMessages(this: ExtensionHost, chat: Chat): boolean {
+  if (!getUnifyFeature('agents.messaging') || !agentBus.hasInbox(chat.record.id)) return false;
+  return this.wakeChat(chat, {
+    what: 'agent messages',
+    waiting: () => `Messages from other agents arrived while you waited on background tasks (they keep running). Act on them, and answer with send_message if a reply is needed.\n\n${this.takeAgentMessages(chat.record.id)}`,
+    idle: 'Another agent messaged you while you were idle (see above). Act on it, and answer with send_message if a reply is needed.',
+  });
+}
+
+export interface WakeNews {
+  /** For the log. */
+  what: string;
+  /** Takes the news and words it for a live process. */
+  waiting(): string;
+  /** Starts a new turn, whose prompt takes the news. */
+  idle: string;
+  /** The user is waiting for this, so they are notified when the turn ends. */
+  announce?: boolean;
+}
+
+/** Starts a turn for an idle chat, or tells a process that waits on background tasks. Returns whether it started a turn. */
+export function wakeChat(this: ExtensionHost, chat: Chat, news: WakeNews): boolean {
   const id = chat.record.id;
-  if (!getUnifyFeature('agents.messaging') || !agentBus.hasInbox(id)) return false;
   if (this.deletedSessions.has(id) || this.chats.get(id) !== chat || chat.jobActive || this.promptStarts.has(id)) return false;
   // A running reply reads its mail with its next Unify tool result; only a reply parked on background tasks needs a nudge.
   const waiting = chat.running && chat.record.provider === 'claude-cli' && !isCodexCliChat(chat.record) && chat.cli.waitingOnBackground();
   if (chat.running && !waiting) return false;
   const wakes = this.messageWakes.get(id) ?? 0;
   if (wakes >= MAX_MESSAGE_WAKES) {
-    this.output.appendLine(`Not waking ${chat.record.name} for agent messages: ${MAX_MESSAGE_WAKES} wakes since the user's last message. They wait for the next one.`);
+    this.output.appendLine(`Not waking ${chat.record.name} for ${news.what}: ${MAX_MESSAGE_WAKES} wakes since the user's last message. They wait for the next one.`);
     return false;
   }
   if (waiting) {
-    const text = `Messages from other agents arrived while you waited on background tasks (they keep running). Act on them, and answer with send_message if a reply is needed.\n\n${this.takeAgentMessages(id)}`;
-    if (this.sayWhileWaiting(chat, text, { internal: true })) this.messageWakes.set(id, wakes + 1);
+    if (this.sayWhileWaiting(chat, news.waiting(), { internal: true })) this.messageWakes.set(id, wakes + 1);
     return false;
   }
   this.messageWakes.set(id, wakes + 1);
-  void this.guarded(() => this.sendPrompt('Another agent messaged you while you were idle (see above). Act on it, and answer with send_message if a reply is needed.',
-    undefined, [], id, 'queue', { internal: true }));
+  if (news.announce) chat.unannounced ??= { reply: '', cancelled: false };
+  void this.guarded(() => this.sendPrompt(news.idle, undefined, [], id, 'queue', { internal: true }));
   return true;
 }

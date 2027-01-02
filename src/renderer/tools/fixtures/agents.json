@@ -31,6 +31,7 @@
       "autoCompactTokens": 70000,
       "voiceCommands": [],
       "voiceAvailable": true,
+      "voiceModel": "auto",
       "processPriority": "normal"
     }
   ]

@@ -330,3 +330,19 @@
   color: var(--text);
   background: var(--fill-hover);
 }
+
+/* ---------------------------------------------------------------- an app that is off */
+.pane-app-off {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  color: var(--text2);
+}
+
+.pane-app-off p {
+  margin: 0;
+}

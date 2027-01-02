@@ -838,10 +838,10 @@ export async function installMockBridge(): Promise<void> {
   // `?scheme=dark|light|system` overrides the persisted mode (tools/shot.mjs --scheme).
   const schemeOverride = params.get('scheme');
   if (schemeOverride) state = { ...(state as Record<string, unknown>), scheme: schemeOverride };
-  // `?pane=interfaces` (or todo, files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
+  // `?pane=interfaces` (or todo, creatives, files, knowledge, workflows, terminal, git) shows that pane alone, for screenshots.
   // `&page=<interfaceId>` opens that interface in it.
   const paneOverride = params.get('pane');
-  if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces', 'todo'].includes(paneOverride)) {
+  if (paneOverride && ['files', 'knowledge', 'workflows', 'terminal', 'git', 'interfaces', 'todo', 'creatives'].includes(paneOverride)) {
     state = {
       ...(state as Record<string, unknown>),
       route: 'chats',
@@ -900,6 +900,7 @@ export async function installMockBridge(): Promise<void> {
         { id: 'pt2', kind: 'tool', event: { id: 'pt2', kind: 'shell', title: 'Shell', detail: 'npm test', state: 'running', progress: { startedAt: now - 8000, expectedMs: 20000 } } },
         { id: 'pa1', kind: 'message', role: 'assistant', text: 'Tests pass. Installing the new lint plugin.' },
         { id: 'pt3', kind: 'tool', event: { id: 'pt3', kind: 'shell', title: 'Shell', detail: 'npm install eslint-plugin-solid', state: 'running', progress: { startedAt: now - 3000 } } },
+        { id: 'pt4', kind: 'tool', event: { id: 'pt4', kind: 'shell', title: 'git status', full: 'git status', state: 'running', waitingFor: 'npm install' } },
       ],
     });
     progressProcesses = [
@@ -1211,7 +1212,18 @@ export async function installMockBridge(): Promise<void> {
 
   const handleChecks = createMockChecks(emit, params.get('checks') === 'empty' ? 'empty' : undefined);
 
+  // Its sample pictures would otherwise be packed into the app with this file's chunk.
+  const mockCreatives = import.meta.env.DEV ? await import('./mockCreatives') : undefined;
+  const handleCreatives = mockCreatives?.createMockCreatives(emit, params.get('creatives'));
+  const mockScheduler = import.meta.env.DEV ? await import('./mockScheduler') : undefined;
+  const handleScheduler = mockScheduler?.createMockScheduler(
+    emit,
+    params.get('scheduler') ?? (fixtureName === 'scheduler-empty' ? 'empty' : null),
+  );
+
   const handle = (message: SidebarWebviewMessage) => {
+    if (handleCreatives?.(message)) return;
+    if (handleScheduler?.(message)) return;
     if (handleChecks(message)) return;
     if (handleInterfaces(message)) return;
     if (mockTodo.handle(message)) return;
@@ -1282,6 +1294,9 @@ export async function installMockBridge(): Promise<void> {
       case 'approvalResponse':
         if (sessionId) emit({ type: 'approvalResolved', sessionId, id: message.id, allowed: message.allow === true });
         console.info(`[mock] approval ${message.id}: ${message.allow ? 'allowed' : 'rejected'}${message.always ? ' (always allow)' : ''}`);
+        break;
+      case 'questionResponse':
+        emit({ type: 'questionResolved', sessionId: message.chatId ?? activeSessionId ?? '', id: message.id, answers: message.answers });
         break;
       case 'cancelProgress':
         console.info(`[mock] cancel progress ${message.id}`);

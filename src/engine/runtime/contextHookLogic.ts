@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { checkRead, shellWholeFileReads, spillOutput } from './contextGuards';
 import { shortenLongCommand } from './longCommands';
+import { SERVER_ROUTE_MESSAGE, startsServer } from './serverCommands';
 
 /** Returns only actionable hook feedback; malformed input must never interrupt a tool. */
 export function handleContextHook(route: 'claude' | 'codex', input: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -12,6 +13,10 @@ export function handleContextHook(route: 'claude' | 'codex', input: Record<strin
       ? input.tool_input as Record<string, unknown> : {};
     const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
     if (event === 'PreToolUse') {
+      if (route === 'claude' && (tool === 'Bash' || tool === 'PowerShell') && details.run_in_background !== true
+        && typeof details.command === 'string' && startsServer(details.command)) {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SERVER_ROUTE_MESSAGE } };
+      }
       let files: string[] = [];
       if (route === 'claude' && tool === 'Read' && typeof details.file_path === 'string' && !('offset' in details) && !('limit' in details)) {
         files = [details.file_path];

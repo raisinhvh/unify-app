@@ -23,8 +23,8 @@ const shared = {
   logLevel: 'info',
   alias: { vscode: join(root, 'src', 'shim', 'vscode', 'index.ts') },
   external: ['electron'],
-  // Shell scripts the engine writes out at runtime (src/engine/runtime/agentShims.sh).
-  loader: { '.sh': 'text' },
+  // Scripts the engine writes out at runtime (src/engine/runtime/agentShims.sh, src/engine/creatives/sceneServer.py).
+  loader: { '.sh': 'text', '.py': 'text' },
 };
 
 const targets = [
@@ -48,6 +48,18 @@ const targets = [
     name: 'toolpack-worker',
     entryPoints: [join(root, 'src', 'engine', 'toolpacks', 'worker.ts')],
     outfile: join(dist, 'toolpack-worker.js'),
+    external: ['electron'],
+  },
+  {
+    name: 'speech-worker',
+    entryPoints: [join(root, 'src', 'engine', 'voice', 'speechWorker.ts')],
+    outfile: join(dist, 'speech-worker.js'),
+    external: ['electron'],
+  },
+  {
+    name: 'creatives-frame-worker',
+    entryPoints: [join(root, 'src', 'engine', 'creatives', 'frameWorker.ts')],
+    outfile: join(dist, 'creatives-frame-worker.js'),
     external: ['electron'],
   },
   {

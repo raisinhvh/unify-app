@@ -1,8 +1,8 @@
 /**
  * What a pane shows, by kind (shell/layout.ts PaneKind). PaneGrid draws the leaf frame and calls these:
  *
- *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git, interfaces, todo → a generic frame (grip · title · close)
- *   EmptySlot     a leaf without a pane: the PaneMenu choices (Files / Terminal / Source Control / Interfaces / To-do), or a drop
+ *   PaneContent   chat → ChatPane; files, knowledge, terminal, image, git, interfaces, todo, creatives → a generic frame (grip · title · close)
+ *   EmptySlot     a leaf without a pane: the PaneMenu choices (Files / Terminal / Source Control / Interfaces / To-do / Creatives), or a drop
  *
  * Files and Knowledge are the screens' panel and content halves side by side. Under 620px the body shows one half
  * at a time behind a small Tree | Editor (Tree | Document) toggle, which switches to the content half when the
@@ -11,12 +11,16 @@
  * Terminal, Source Control and To-do follow the same text-size rule (shell/paneScale.tsx); the terminal through its
  * font size. Interfaces lays its pages out for the pane's real width instead. Source Control, Interfaces and To-do show a ProjectSwitch bound to the pane's cwd (the last two
  * default to the focused chat's project).
+ * Creatives shows its features as tabs under the header (screens/creatives/CreativesPane.tsx).
  * Styles: pane-content.css.
  */
-import { createEffect, createSignal, For, on, onCleanup, Match, onMount, Show, Switch, type JSX } from 'solid-js';
+import { createEffect, createSignal, For, lazy, on, onCleanup, Match, onMount, Show, Suspense, Switch, type JSX } from 'solid-js';
 import { bridge } from '../bridge';
 import { Button, Icon, IconButton } from '../components';
 import { readPersisted, writePersisted } from '../persist';
+import { navigate, route } from '../router';
+import { appEnabled } from '../screens/apps/registry';
+import { openApp } from '../screens/apps/state';
 import { ChatPane } from '../screens/chats/ChatPane';
 import { ProjectSwitch } from '../screens/chats/ProjectSwitch';
 import { FilesEditor, FilesPanel } from '../screens/files/FilesScreen';
@@ -37,6 +41,8 @@ import { createElementSize, paneFullWidth, scaleFor, ScaleToWidth } from './pane
 import type { EmptySlotContext, PaneContext } from './PaneGrid';
 import { paneChoices } from './PaneMenu';
 import './pane-content.css';
+
+const CreativesPaneBody = lazy(() => import('../screens/creatives/CreativesPane'));
 
 /** Below this body width the Files / Knowledge halves take turns. */
 const narrowWidth = 620;
@@ -97,6 +103,9 @@ export function PaneContent(props: { context: PaneContext }): JSX.Element {
       </Match>
       <Match when={kind() === 'todo'}>
         <TodoPane context={props.context} />
+      </Match>
+      <Match when={kind() === 'creatives'}>
+        <CreativesPane context={props.context} />
       </Match>
       <Match when={kind() === 'image'}>
         <ImagePane context={props.context} />
@@ -419,6 +428,48 @@ function TodoPane(props: { context: PaneContext }): JSX.Element {
           />
           <TodoView project={project()} />
         </ScaleToWidth>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The workspace stays mounted under the other screens, and Creatives keeps one shared selection, player and set of keys.
+ * So the body is only there while the workspace is the screen being shown.
+ */
+function CreativesPane(props: { context: PaneContext }): JSX.Element {
+  const openFullScreen = () => {
+    openApp('creatives');
+    navigate('apps');
+  };
+  return (
+    <div class="chat-pane pane-frame">
+      <PaneHeader
+        context={props.context}
+        title="Creatives"
+        actions={
+          <Show when={appEnabled('creatives')}>
+            <IconButton icon="maximize" label="Open full screen" size="small" onClick={openFullScreen} />
+          </Show>
+        }
+      />
+      <div class="pane-body">
+        {/* A pane saved from before the app was turned off: its code stays unloaded. */}
+        <Show
+          when={appEnabled('creatives')}
+          fallback={
+            <div class="pane-app-off">
+              <p class="type-body">Creatives is off.</p>
+              <Button variant="secondary" onClick={() => navigate('apps')}>Open Apps</Button>
+            </div>
+          }
+        >
+          <Show when={route() === 'chats'}>
+            <Suspense>
+              <CreativesPaneBody />
+            </Suspense>
+          </Show>
+        </Show>
       </div>
     </div>
   );

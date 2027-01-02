@@ -1450,3 +1450,21 @@ button {
   white-space: normal;
   overflow: visible;
 }
+/* ---------- apps ---------- */
+
+.app-row {
+  align-items: center;
+}
+
+.app-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text2);
+}
+
+.app-row-about {
+  white-space: normal;
+}

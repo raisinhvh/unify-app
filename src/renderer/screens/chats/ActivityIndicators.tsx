@@ -5,6 +5,7 @@
  *   <SubagentIndicator chatId={id} />     bot icon + count while any subagent of the chat runs (explorers excluded)
  *   <BackgroundIndicator chatId={id} />   terminal icon + running count while the chat has a background shell or task
  *   <BrowserIndicator chatId={id} />      globe while the chat's built-in browser is open (tab count when over one)
+ *   <AppIndicators chatId={id} />         one per app that works for the chat or waits for the user, with the app's icon
  *
  * Closed: a compact line like ModelPicker's (icon, count, chevron), no words; hover title and aria-label say it in
  * full. Open: a Popover with the same anchor, placement and motion as the model menu, one row per item:
@@ -13,16 +14,21 @@
  *   background  status glyph, kind icon, title (monospace for shell commands), elapsed time ticking every second,
  *               and Stop while the engine can stop it. Ended ones stay (dimmed) until the engine drops them.
  *   browser     globe (loader while loading), page title, host; click expands the browser, Close shuts it
+ *   app         small picture (or the app's icon), title, status; click opens it in the app
  *
  * Background subagents are listed with the subagents, not twice. Each line pops in and out with Presence; rows join,
  * leave and reorder through AnimatedList, and ended background rows dim on the Control spring.
  */
-import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, Match, onCleanup, onMount, Show, Suspense, Switch, type Accessor, type JSX } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
+import { isActiveCard, type AppCard } from '@engine/apps/types';
 import { Button, Icon, Loader, Popover, actionLoader, type IconName } from '../../components';
 import { post } from '../../bridge';
 import { AnimatedList, Presence, createSpring } from '../../motion';
 import type { SidebarBackgroundProcess, SidebarSubagent } from '../../protocol';
 import { backgroundProcesses, viewState } from '../../store';
+import { findApp } from '../apps/registry';
+import { canOpenApp, openAppAt } from '../apps/state';
 import { explorerProfile, openSubagent } from './subagentView';
 import type { BrowserState } from '@engine/browser/contract';
 import { GlobeGlyph } from './browser/BrowserCard';
@@ -103,7 +109,7 @@ function ActivityIndicator(props: {
           role="group"
           aria-label={props.listLabel}
           onClick={event => {
-            if ((event.target as HTMLElement).closest('.activity-subagent-row, .activity-browser-open, .activity-browser-close')) setOpen(false);
+            if ((event.target as HTMLElement).closest('.activity-subagent-row, .activity-app-open, .activity-browser-open, .activity-browser-close')) setOpen(false);
           }}
         >
           {props.children}
@@ -204,6 +210,96 @@ export function BrowserIndicator(props: { chatId: string }): JSX.Element {
   );
 }
 
+/** What the apps do for this chat now, in the order it was started. */
+function activeCards(chatId: string): AppCard[] {
+  const cards: AppCard[] = [];
+  for (const item of viewState.timeline[chatId] ?? []) {
+    if (item.kind === 'app' && isActiveCard(item.card)) cards.push(item.card);
+  }
+  return cards;
+}
+
+/** An app of a newer engine that this window does not know still says how much it does. */
+function countOf(appId: string, count: number): string {
+  return findApp(appId)?.countLabel?.(count) ?? `${plural(count, 'task')} in ${findApp(appId)?.name ?? 'an app'}`;
+}
+
+function activeTitle(appId: string, cards: readonly AppCard[]): string {
+  const waiting = cards.filter(card => card.state === 'waiting').length;
+  const needsUser = waiting ? `, ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : '';
+  return `${countOf(appId, cards.length)} in progress${needsUser}`;
+}
+
+function AppRow(props: { card: AppCard }): JSX.Element {
+  const app = () => findApp(props.card.app);
+  const opens = () => canOpenApp(props.card.app);
+  const icon = () => <Icon name={app()?.icon ?? 'apps'} size={14} />;
+  return (
+    <Dynamic
+      component={opens() ? 'button' : 'div'}
+      type={opens() ? 'button' : undefined}
+      class="model-picker-row activity-row activity-app-row"
+      classList={{ 'activity-app-open': opens() }}
+      onClick={() => {
+        if (opens()) void openAppAt(props.card.app, props.card.id);
+      }}
+    >
+      <span class="activity-app-picture">
+        <Show when={app()?.chatThumb} fallback={icon()}>
+          {thumb => (
+            <ErrorBoundary fallback={icon()}>
+              <Suspense fallback={icon()}>
+                <Dynamic component={thumb()} card={props.card} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+        </Show>
+      </span>
+      <span class="activity-app-text">
+        <span class="activity-app-title">{props.card.title}</span>
+        <span class="activity-app-status" classList={{ waiting: props.card.state === 'waiting' }} title={props.card.status}>
+          {props.card.status}
+        </span>
+      </span>
+      <Show when={opens()}>
+        <Icon name="chevronRight" size={12} class="activity-row-chevron" />
+      </Show>
+    </Dynamic>
+  );
+}
+
+function AppIndicator(props: { appId: string; cards: AppCard[] }): JSX.Element {
+  // Keeps the last list while the line pops away after the last one is done.
+  const shown = createMemo<AppCard[]>(previous => (props.cards.length ? props.cards : previous ?? []));
+  return (
+    <ActivityIndicator
+      visible={props.cards.length > 0}
+      icon={findApp(props.appId)?.icon ?? 'apps'}
+      count={shown().length}
+      title={activeTitle(props.appId, shown())}
+      listLabel={findApp(props.appId)?.name ?? 'Apps'}
+    >
+      <AnimatedList each={shown()} key={card => card.id}>
+        {card => <AppRow card={card()} />}
+      </AnimatedList>
+    </ActivityIndicator>
+  );
+}
+
+export function AppIndicators(props: { chatId: string }): JSX.Element {
+  const active = createMemo(() => activeCards(props.chatId));
+  // An app stays in the list once it did something, so its indicator can pop away when it is done.
+  const appIds = createMemo<string[]>(previous => {
+    const added = [...new Set(active().map(card => card.app))].filter(id => !previous.includes(id));
+    return added.length ? [...previous, ...added] : previous;
+  }, []);
+  return (
+    <For each={appIds()}>
+      {appId => <AppIndicator appId={appId} cards={active().filter(card => card.app === appId)} />}
+    </For>
+  );
+}
+
 /** The status cell: the running loader, or the mark an ended process left (check, cross, stop). */
 function StatusGlyph(props: { state: ProcessState }): JSX.Element {
   return (
@@ -298,12 +394,16 @@ export function ActivityPeek(props: { chatId: string }): JSX.Element {
   const background = () =>
     backgroundProcesses(props.chatId).filter(process => process.kind !== 'subagent' && process.state === 'running').length;
   const browser = () => !!browserState(props.chatId)?.open;
-  const busy = () => subagents() > 0 || background() > 0 || browser();
+  const cards = createMemo(() => activeCards(props.chatId));
+  const appIds = createMemo(() => [...new Set(cards().map(card => card.app))]);
+  const cardsOf = (appId: string) => cards().filter(card => card.app === appId);
+  const busy = () => subagents() > 0 || background() > 0 || browser() || cards().length > 0;
   const label = () => {
     const parts: string[] = [];
     if (subagents()) parts.push(`${plural(subagents(), 'subagent')} running`);
     if (background()) parts.push(`${plural(background(), 'background task')} running`);
     if (browser()) parts.push('browser open');
+    for (const appId of appIds()) parts.push(activeTitle(appId, cardsOf(appId)));
     return parts.join(', ') || 'Hover to reply';
   };
   return (
@@ -326,6 +426,14 @@ export function ActivityPeek(props: { chatId: string }): JSX.Element {
             <GlobeGlyph size={12} />
           </span>
         </Show>
+        <For each={appIds()}>
+          {appId => (
+            <span class="activity-peek-item">
+              <Icon name={findApp(appId)?.icon ?? 'apps'} size={12} />
+              <span class="activity-indicator-count">{cardsOf(appId).length}</span>
+            </span>
+          )}
+        </For>
       </Show>
     </div>
   );

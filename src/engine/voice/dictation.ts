@@ -1,4 +1,4 @@
-import { Segmenter } from './segmenter';
+import { DETECTOR_FRAME, SAMPLE_RATE, Segmenter } from './segmenter';
 
 /** What a spoken keyword does to the text box. */
 export type VoiceAction = 'deleteWord' | 'deletePhrase' | 'newLine' | 'clear' | 'send' | 'stop';
@@ -55,10 +55,10 @@ export function splitVoiceCommands(text: string, commands: VoiceCommand[]): Voic
   return parts;
 }
 
-/** Whisper's transcript without sound tags like [BLANK_AUDIO] or (wind blowing). */
+/** A transcript without Whisper's sound tags like [BLANK_AUDIO], (wind blowing) or music notes. */
 export function cleanTranscript(output: string): string {
   return output
-    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ')
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|[♩♪♫♬]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -85,6 +85,8 @@ export interface DictationEvents {
 }
 
 export type Transcribe = (samples: Int16Array, live: boolean) => Promise<string>;
+/** How likely each DETECTOR_FRAME of the samples is speech, 0 to 1. */
+export type Detect = (samples: Int16Array) => Promise<number[]>;
 
 interface Utterance {
   id: number;
@@ -92,7 +94,7 @@ interface Utterance {
 }
 
 const LIVE_INTERVAL = 250;
-const LIVE_MINIMUM_VOICED = 8; // 50 ms frames
+const LIVE_MINIMUM_VOICED = SAMPLE_RATE * 0.4;
 const STOP_TIMEOUT = 60_000;
 
 /**
@@ -111,6 +113,13 @@ export class Dictation {
   private livedAt = 0;
   private livedVoiced = 0;
   private stopping = false;
+  /** Audio, cuts and the stop wait here, in order, while the speech detector works. */
+  private pending: Promise<void> = Promise.resolve();
+  private pendingCount = 0;
+  /** Audio left over from the last chunk that did not fill a detector frame. */
+  private leftover = new Int16Array(0);
+  /** All audio from before the stop went through the segmenter. */
+  private drained = false;
   private finished = false;
   private failure?: string;
   private stopTimer?: NodeJS.Timeout;
@@ -119,6 +128,8 @@ export class Dictation {
     private readonly commands: VoiceCommand[],
     private readonly transcribe: Transcribe,
     private readonly events: DictationEvents,
+    /** The speech detector, or undefined while there is none; asked again for every chunk. */
+    private readonly detector: () => Detect | undefined = () => undefined,
   ) {
     this.segmenter = new Segmenter({
       onStart: () => {
@@ -129,25 +140,22 @@ export class Dictation {
         if (this.current) this.finals.push({ ...this.current, samples });
         this.current = undefined;
       },
-      onDiscard: () => {
-        if (this.current) this.events.onResult(this.current.target, this.current.id, []);
-        this.current = undefined;
-      },
     });
   }
 
   public push(samples: Int16Array): void {
     if (this.stopping || this.finished) return;
-    this.segmenter.push(samples);
-    this.pump();
+    this.inOrder(() => this.hear(samples));
   }
 
   /** Ends the phrase in progress; everything said from now on belongs to `target`. */
   public cut(target: number): void {
     if (this.stopping || this.finished) return;
-    this.segmenter.flush();
-    this.target = target;
-    this.pump();
+    this.inOrder(() => {
+      this.flush();
+      this.target = target;
+      this.pump();
+    });
   }
 
   /** The first call finishes the phrases already spoken before ending; a second call ends at once. */
@@ -158,9 +166,54 @@ export class Dictation {
       return;
     }
     this.stopping = true;
-    this.segmenter.flush();
     this.stopTimer = setTimeout(() => this.finish('Transcribing took too long.'), STOP_TIMEOUT);
+    this.inOrder(() => {
+      this.flush();
+      this.drained = true;
+      this.pump();
+    });
+  }
+
+  /** Runs a step after the ones before it: right away when none is waiting. */
+  private inOrder(step: () => void | Promise<void>): void {
+    const run = () => this.finished ? undefined : step();
+    const running = this.pendingCount ? this.pending.then(run) : run();
+    if (!running) return;
+    this.pendingCount++;
+    this.pending = running.finally(() => { this.pendingCount--; });
+  }
+
+  private hear(samples: Int16Array): void | Promise<void> {
+    const detect = this.detector();
+    if (detect) return this.hearDetected(samples, detect);
+    this.segmenter.push(samples);
     this.pump();
+  }
+
+  private async hearDetected(samples: Int16Array, detect: Detect): Promise<void> {
+    const audio = new Int16Array(this.leftover.length + samples.length);
+    audio.set(this.leftover);
+    audio.set(samples, this.leftover.length);
+    const whole = audio.length - audio.length % DETECTOR_FRAME;
+    const frames = audio.subarray(0, whole);
+    this.leftover = audio.slice(whole);
+    if (!whole) return;
+    // A failed detector drops no audio: this part goes by loudness, like everything after it.
+    const probabilities = await detect(frames).catch(() => undefined);
+    if (this.finished) return;
+    if (probabilities?.length === whole / DETECTOR_FRAME) {
+      probabilities.forEach((probability, index) => {
+        this.segmenter.pushDetected(frames.slice(index * DETECTOR_FRAME, (index + 1) * DETECTOR_FRAME), probability);
+      });
+    } else {
+      this.segmenter.push(frames);
+    }
+    this.pump();
+  }
+
+  private flush(): void {
+    this.segmenter.flush();
+    this.leftover = new Int16Array(0);
   }
 
   /** Finished phrases go first. The phrase being spoken is only transcribed while nothing else waits. */
@@ -171,11 +224,11 @@ export class Dictation {
       void this.transcribeFinal(final);
       return;
     }
-    if (this.stopping) {
+    if (this.drained) {
       this.finish(this.failure);
       return;
     }
-    const voiced = this.segmenter.voicedFrames;
+    const voiced = this.segmenter.voicedSamples;
     if (!this.current || voiced < LIVE_MINIMUM_VOICED || voiced === this.livedVoiced) return;
     if (Date.now() - this.livedAt < LIVE_INTERVAL) return;
     this.livedVoiced = voiced;
@@ -189,7 +242,7 @@ export class Dictation {
       parts = splitVoiceCommands(cleanTranscript(await this.transcribe(phrase.samples, false)), this.commands);
     } catch (error) {
       // One failed phrase must not drop the ones after it. The error is reported when dictation ends.
-      this.failure = `Whisper could not transcribe: ${(error as Error).message.split('\n')[0]}`;
+      this.failure = `A phrase could not be transcribed: ${(error as Error).message.split('\n')[0]}`;
     }
     this.transcribing = false;
     if (this.finished) return;

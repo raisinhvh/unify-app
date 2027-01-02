@@ -1,0 +1,20 @@
+{
+  "extends": "base",
+  "messages": [
+    { "type": "unifyFeaturesState", "features": { "apps.creatives": true } }
+  ],
+  "persisted": {
+    "route": "apps",
+    "panelOpen": false,
+    "unifyFeatures": { "apps.creatives": true },
+    "layout": {
+      "preset": "single",
+      "cells": [],
+      "splits": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "focused": 0
+    }
+  }
+}

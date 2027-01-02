@@ -48,6 +48,7 @@ const chatTypes = new Set([
 	'mediaMessage',
 	'noteMessage',
 	'workflowEvent',
+	'appEvent',
 	'tuningEvent',
 	'jobState',
 	'backgroundProcesses',

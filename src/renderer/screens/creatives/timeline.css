@@ -1,0 +1,662 @@
+/* The timeline of a video. Times are numbers (--at, --long, in seconds) and --zoom is px per second, so a changed time can
+   glide while a changed zoom is followed at once. */
+@property --at {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --long {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --done {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.creative-timeline {
+  --glide: 240ms cubic-bezier(0.22, 0.9, 0.3, 1);
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  margin-top: 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  user-select: none;
+  container-type: inline-size;
+}
+
+.timeline-dragging,
+.timeline-dragging * {
+  user-select: none;
+}
+
+.timeline-resize {
+  position: absolute;
+  z-index: 6;
+  top: -9px;
+  right: 0;
+  left: 0;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.timeline-resize::after {
+  position: absolute;
+  top: 8px;
+  right: 50%;
+  width: 36px;
+  height: 2px;
+  margin-right: -18px;
+  border-radius: var(--radius-small);
+  background: var(--text3);
+  content: '';
+  opacity: 0;
+  transition: opacity 140ms;
+}
+
+.timeline-resize:hover::after,
+.creative-timeline.resizing .timeline-resize::after {
+  opacity: 1;
+}
+
+/* Buttons -------------------------------------------------------------------------------------------------- */
+
+.timeline-bar {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  height: 43px;
+  padding: 0 8px;
+  border-bottom: var(--line-divider);
+}
+
+.timeline-time {
+  display: flex;
+  gap: 10px;
+  padding: 0 8px 0 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeline-now {
+  min-width: 6ch;
+  color: var(--text);
+}
+
+.timeline-total {
+  color: var(--text2);
+}
+
+.timeline-bar-break {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border);
+}
+
+.timeline-bar-space {
+  flex: 1;
+}
+
+.timeline-add {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text2);
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.timeline-add:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.timeline-missing {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: var(--line-divider);
+  color: var(--text2);
+}
+
+/* Time ----------------------------------------------------------------------------------------------------- */
+
+.timeline-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.timeline-scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: scroll;
+  overflow-y: auto;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+
+.timeline-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  overflow: clip;
+}
+
+.timeline-ruler {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  flex: none;
+  height: 26px;
+  border-bottom: var(--line-divider);
+  background: var(--surface);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline-mark {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 4px;
+  background: var(--text3);
+  opacity: 0.6;
+}
+
+.timeline-mark.whole {
+  height: 8px;
+  opacity: 1;
+}
+
+.timeline-mark-label {
+  position: absolute;
+  bottom: 5px;
+  left: 6px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeline-lanes {
+  box-sizing: border-box;
+  flex: 1;
+  touch-action: none;
+}
+
+.timeline-tracks {
+  position: relative;
+}
+
+.timeline-lane {
+  position: absolute;
+  right: 0;
+  left: -16px;
+  background: var(--fill-hover);
+  opacity: 0.45;
+}
+
+.timeline-guide {
+  position: absolute;
+  z-index: 5;
+  top: 26px;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--accent);
+  pointer-events: none;
+}
+
+.timeline-head {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: -0.5px;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.timeline-head-grip {
+  position: sticky;
+  top: 0;
+  display: grid;
+  place-items: end center;
+  width: 27px;
+  height: 25px;
+  margin-left: -13px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.timeline-head-grip path {
+  fill: var(--text);
+}
+
+.timeline-empty {
+  position: absolute;
+  inset: 26px 0 12px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--text2);
+  pointer-events: none;
+}
+
+.timeline-menu-anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* Clips ---------------------------------------------------------------------------------------------------- */
+
+.timeline-clip,
+.timeline-ghost {
+  position: absolute;
+  top: 0;
+  left: calc(var(--at) * var(--zoom) * 1px);
+  box-sizing: border-box;
+  width: calc(var(--long) * var(--zoom) * 1px);
+  transform: translateY(var(--top));
+}
+
+.timeline-clip {
+  /* A hairline of space to the next clip, without moving either. */
+  padding-right: 1px;
+  outline: 0;
+  cursor: grab;
+  touch-action: none;
+  transition: --at var(--glide), --long var(--glide), transform var(--glide), opacity 160ms;
+}
+
+.timeline-clip.held,
+.timeline-clip.gripped {
+  z-index: 3;
+  transition: none;
+}
+
+.timeline-clip.settling {
+  z-index: 3;
+}
+
+.timeline-clip.held {
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+.timeline-clip-inside {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.timeline-clip.held .timeline-clip-inside {
+  box-shadow: var(--shadow-pop);
+}
+
+/* Over the pictures, which would cover a border of the box itself. */
+.timeline-clip-inside::after {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.timeline-clip:hover .timeline-clip-inside::after {
+  border-color: var(--text3);
+}
+
+.timeline-clip.selected .timeline-clip-inside::after {
+  border: 2px solid var(--accent);
+}
+
+.timeline-clip.working .timeline-clip-inside::after {
+  border-color: var(--accent);
+}
+
+.timeline-clip.working .timeline-clip-head {
+  background: var(--accent-tint);
+  color: var(--text);
+}
+
+.timeline-clip.faint .timeline-clip-inside {
+  opacity: 0.38;
+}
+
+.timeline-clip-head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  height: 17px;
+  padding: 0 7px;
+  color: var(--text2);
+  line-height: 17px;
+}
+
+.timeline-clip.selected .timeline-clip-head,
+.timeline-clip:hover .timeline-clip-head {
+  color: var(--text);
+}
+
+.timeline-clip-note {
+  flex: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-clip-body {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+}
+
+.timeline-clip-canvas {
+  position: absolute;
+  top: 0;
+  display: block;
+  color: var(--text2);
+}
+
+.timeline-clip-fill,
+.timeline-clip-picture {
+  position: absolute;
+  inset: 0;
+}
+
+.timeline-clip-picture {
+  margin: 3px 7px;
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.timeline-clip-words {
+  position: absolute;
+  inset: 0;
+  padding: 0 7px;
+  color: var(--text);
+  line-height: 32px;
+  white-space: nowrap;
+}
+
+/* Ends and fades */
+
+.timeline-grip {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.timeline-clip.narrow .timeline-grip {
+  width: 6px;
+}
+
+.timeline-grip.start {
+  left: 0;
+}
+
+.timeline-grip.end {
+  right: 0;
+}
+
+.timeline-grip::after {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: var(--radius-small);
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--surface);
+  content: '';
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.timeline-grip.start::after {
+  left: 4px;
+}
+
+.timeline-grip.end::after {
+  right: 5px;
+}
+
+.timeline-clip.selected:not(.narrow) .timeline-grip::after,
+.timeline-clip:not(.narrow) .timeline-grip:hover::after {
+  opacity: 1;
+}
+
+.timeline-fade {
+  position: absolute;
+  z-index: 3;
+  top: 11px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  cursor: ew-resize;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 120ms;
+}
+
+.timeline-fade::after {
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid var(--text);
+  border-radius: 50%;
+  background: var(--surface);
+  content: '';
+}
+
+.timeline-clip:hover .timeline-fade,
+.timeline-clip.selected .timeline-fade,
+.timeline-clip.gripped .timeline-fade {
+  opacity: 1;
+}
+
+.timeline-passage {
+  position: absolute;
+  z-index: 1;
+  top: 17px;
+  bottom: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.timeline-passage.enter {
+  left: 0;
+}
+
+.timeline-passage.leave {
+  right: 0;
+}
+
+.timeline-passage svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.timeline-passage .shade {
+  fill: var(--surface);
+  opacity: 0.6;
+  transition: opacity 120ms;
+}
+
+.timeline-passage .line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+
+/* As the ground of the small pictures in the list: dark in both themes. */
+.timeline-clip.video .timeline-clip-body {
+  background-color: #2a2826;
+}
+
+.timeline-clip.video .timeline-passage .shade {
+  fill: #000;
+}
+
+.timeline-clip.video .timeline-passage .line {
+  stroke: #fff;
+}
+
+.timeline-passage:hover .shade {
+  opacity: 0.35;
+}
+
+/* Where a dragged clip lands */
+.timeline-ghost {
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-small);
+  background: var(--accent-tint);
+  pointer-events: none;
+}
+
+/* In the making -------------------------------------------------------------------------------------------- */
+
+.timeline-clip.making {
+  cursor: default;
+}
+
+.timeline-clip.making .timeline-clip-inside {
+  background: none;
+}
+
+.timeline-making-done {
+  position: absolute;
+  inset: 0;
+  background-color: var(--fill-selected);
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+  clip-path: inset(0 calc((1 - var(--done)) * 100%) 0 0);
+}
+
+.timeline-clip.making .timeline-clip-inside {
+  transition: --done 300ms linear;
+}
+
+.timeline-clip.making.endless .timeline-clip-body {
+  background: var(--fill-selected);
+  animation: timeline-wait 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes timeline-wait {
+  from {
+    opacity: 0.25;
+  }
+
+  to {
+    opacity: 0.8;
+  }
+}
+
+.timeline-making-percent,
+.timeline-making-sound {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text2);
+}
+
+.timeline-making-sound {
+  right: auto;
+  width: 28px;
+}
+
+/* Little room ---------------------------------------------------------------------------------------------- */
+
+@container (max-width: 620px) {
+  .timeline-add span {
+    display: none;
+  }
+
+  .timeline-bar-break {
+    margin: 0 2px;
+  }
+}
+
+@container (max-width: 430px) {
+  .timeline-total,
+  .timeline-bar-break {
+    display: none;
+  }
+
+  .timeline-bar {
+    gap: 0;
+    padding: 0 4px;
+  }
+}
+
+/* The wheel zooms too. */
+@container (max-width: 340px) {
+  .timeline-bar .timeline-zoom {
+    display: none;
+  }
+}
+
+/* The pictures and the timeline both need their height when everything is in one column. */
+.creatives[data-layout='narrow'] .creatives-stage:has(.creative-timeline) {
+  height: min(100% - 84px, 56.25cqw + 385px);
+}
+
+/* The same in the pane beside the chat. */
+.creatives-pane .creatives-stage:has(.creative-timeline) {
+  min-height: 600px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-clip,
+  .timeline-clip.making .timeline-clip-inside {
+    transition: none;
+  }
+
+  .timeline-clip.making.endless .timeline-clip-body {
+    animation: none;
+  }
+}

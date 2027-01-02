@@ -3,3 +3,9 @@ declare module '*.sh' {
 	const text: string;
 	export default text;
 }
+
+/** Python scripts, bundled the same way. */
+declare module '*.py' {
+	const text: string;
+	export default text;
+}

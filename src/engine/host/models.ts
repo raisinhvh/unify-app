@@ -11,6 +11,7 @@ import { SidebarWebviewMessage } from '../sidebar/provider';
 import { SidebarNameModel } from '../sidebar/view';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, ModelChoice, ModelSettingKey, ResolvedRoute, Chat } from './types';
+import { audienceOf } from './creativeAgents';
 import { SELECTED_MODEL_KEY, ACTIVE_SESSION_KEY, MODEL_CHOICES_KEY, LIMIT_COOLDOWN_MS } from './constants';
 import { isOAuthProvider, isCliProvider } from './helpers';
 
@@ -239,7 +240,7 @@ export async function switchModel(this: ExtensionHost, chat: Chat, override?: Mo
   const cwd = chat.mirror.cwd;
   const oauth = isCliProvider(model.provider) || (model.provider === 'codex-cli' && record.codexRuntime === false);
   const sameBackendSession = record.provider === model.provider && (oauth || model.provider === 'cursor-acp') && record.accountId === accountId;
-  const slot = await this.ensureRuntime(route, cwd, chat.ownerId, { kind: 'main' }, oauth && model.provider === 'codex-cli');
+  const slot = await this.ensureRuntime(route, cwd, chat.ownerId, audienceOf(chat.record), oauth && model.provider === 'codex-cli');
   const previous = { runtime: chat.runtime, key: chat.runtimeKey };
   if (oauth || !slot) {
     if (!sameBackendSession) { record.cliSessionId = undefined; record.explorerTokens = 0; chat.handoffPending = true; }

@@ -7,7 +7,8 @@
  * folders: `~/.unify/memory` and `<workspace>/.unify/memory`.
  *
  * Audiences, descriptions and timestamps are Unify metadata in `~/.unify/unify/knowledge.json`; Unify's files
- * keep only the text. Audiences are stored but not yet enforced by the engine.
+ * keep only the text. The engine enforces audiences through instructions/audiences.ts (rules) and
+ * instructions/skillScopes.ts (skills).
  */
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -721,7 +722,7 @@ export async function removeKnowledge(context: UnifyRequestContext, paths: Reque
   saveMetadata(paths, store);
 }
 
-/** Stores audiences in Unify metadata; Unify itself does not filter by them yet. */
+/** Stores who gets an item in Unify metadata; agents follow it from their next turn. */
 export function setKnowledgeAudiences(paths: RequestPaths, id: string, audiences: Audience[]): void {
   if (!Array.isArray(audiences)) throw new Error('Audiences must be a list.');
   const store = metadataStore(paths);

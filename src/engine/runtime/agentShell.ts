@@ -28,7 +28,8 @@ export const POWERSHELL_SPEEDUPS = [
 ].join('\n');
 
 /** Background servers and watchers keep a harness waiting after its answer, so the turn never ends. */
-export const BACKGROUND_CLEANUP = 'Stop servers, watchers and other background commands you started (KillShell, TaskStop or kill the process) before ending the turn, unless the user asked to keep them running.';
+export const BACKGROUND_CLEANUP = 'Start servers, watchers and anything else that keeps running one way only: your shell tool\'s run_in_background: true, with nothing else in that command. Never send them as a normal command or detach them with &, nohup, Start-Process or Start-Job. Only if your shell tool has no such option, use the tool\'s own way to keep a command running. '
+  + 'Stop servers, watchers and other background commands you started (KillShell, TaskStop or kill the process) before ending the turn, unless the user asked to keep them running.';
 
 /** Shell guidance for agents, following the current settings. */
 export function shellInstructions(): string {

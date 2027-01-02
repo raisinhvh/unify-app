@@ -1,0 +1,823 @@
+/*
+ * Scheduler: a list of tasks and a page beside it, flat and separated by single hairlines. The name comes first, when
+ * it runs second, the rest is softer.
+ */
+.scheduler {
+  --sch-warn: color-mix(in srgb, var(--warn) 65%, var(--text));
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale, 1));
+  line-height: 20px;
+}
+
+.scheduler :is(p, h1, h2, h3, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+
+.sch-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 0 20px;
+  border-bottom: var(--line-divider);
+}
+
+.sch-header-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -8px;
+}
+
+.sch-back .icon {
+  transform: rotate(180deg);
+}
+
+.scheduler > .notice-slot {
+  position: relative;
+  top: 0;
+  right: 0;
+  left: 0;
+  flex: none;
+  margin: calc(10px * var(--notice-progress, 0)) 12px;
+}
+
+.sch-work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.sch-cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-quiet {
+  color: var(--text3);
+}
+
+/* Nothing to list: empty, loading, or it could not be loaded. */
+.scheduler .sch-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 24px 84px;
+  color: var(--text2);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Loading is usually over at once, so its words only come when it takes a while. */
+.scheduler .sch-loading {
+  color: var(--text3);
+  animation: sch-fade 200ms ease-out 400ms backwards;
+}
+
+@keyframes sch-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- marks */
+
+.sch-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text3);
+}
+
+.sch-mark-running {
+  color: var(--text);
+}
+
+.sch-mark-waiting {
+  color: var(--sch-warn);
+}
+
+.sch-mark-failed {
+  color: var(--del);
+}
+
+.sch-pulse {
+  animation: sch-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes sch-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sch-pulse {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- list */
+
+.sch-list {
+  flex: 0 0 clamp(300px, 34%, 372px);
+  min-width: 0;
+  padding: 10px;
+  overflow: hidden auto;
+  border-right: var(--line-divider);
+}
+
+.scheduler.narrow .sch-list {
+  flex: 1;
+  border-right: none;
+}
+
+.sch-row {
+  position: relative;
+  display: grid;
+  /* The last column is as wide as the switch, so the name reaches up to it. */
+  grid-template-columns: minmax(0, 1fr) auto 28px;
+  align-items: center;
+  margin-bottom: 2px;
+  padding: 10px;
+  border-radius: var(--radius-row);
+  transition: background-color 140ms ease-out;
+}
+
+.sch-row:hover {
+  background-color: var(--fill-hover);
+}
+
+.sch-row.selected {
+  background-color: var(--fill-selected);
+}
+
+.sch-row-name {
+  grid-column: 1 / 3;
+  min-width: 0;
+  margin-right: 12px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: var(--weight-label);
+  line-height: 20px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+  transition: color 140ms ease-out;
+}
+
+/* The whole row opens the task; the switch and the chat button lie above this. */
+.sch-row-name::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  border-radius: var(--radius-row);
+}
+
+.sch-row-name:focus-visible::after {
+  outline: var(--stroke-focus) solid var(--text3);
+  outline-offset: -1px;
+}
+
+.sch-row-toggle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-self: end;
+}
+
+.sch-row-when,
+.sch-row-next,
+.sch-row-run,
+.sch-row-project {
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-row-when,
+.sch-row-run {
+  margin-right: 12px;
+}
+
+.sch-row-next,
+.sch-row-project,
+.sch-row-chat.button {
+  grid-column: 2 / 4;
+}
+
+.sch-row-when {
+  color: var(--text2);
+}
+
+.sch-row-next,
+.sch-row-project {
+  justify-self: end;
+  color: var(--text3);
+}
+
+.sch-row-project {
+  max-width: 130px;
+}
+
+.sch-row-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text3);
+}
+
+.sch-row-run[data-state='running'] {
+  color: var(--text);
+}
+
+.sch-row-run[data-state='waiting'] {
+  color: var(--sch-warn);
+}
+
+.sch-row-chat.button {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  height: 20px;
+  margin-right: -6px;
+  color: var(--text);
+}
+
+.sch-row.off:not(.active) .sch-row-name {
+  color: var(--text2);
+}
+
+.sch-row.off .sch-row-when {
+  color: var(--text3);
+}
+
+/* ---------------------------------------------------------------- page */
+
+.sch-page {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.sch-page-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.sch-details,
+.sch-form {
+  max-width: 720px;
+  padding: 28px 40px 40px;
+}
+
+.scheduler.narrow :is(.sch-details, .sch-form) {
+  max-width: none;
+  padding: 20px 20px 32px;
+}
+
+.sch-details-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.sch-details-head h2 {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sch-details-head .toggle {
+  flex: none;
+  margin-top: 6px;
+}
+
+.scheduler .sch-details-when {
+  margin-top: 6px;
+}
+
+.sch-details-next {
+  color: var(--text2);
+}
+
+.sch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.sch-delete.button {
+  height: 32px;
+  color: var(--text2);
+  font-size: calc(13px * var(--text-scale, 1));
+}
+
+.sch-delete.button:hover {
+  color: var(--del);
+}
+
+.sch-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 2px 2px;
+}
+
+.sch-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sch-danger.button {
+  color: var(--del);
+}
+
+.sch-now {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: start;
+  padding: 22px 2px 2px 0;
+}
+
+.sch-now .sch-mark {
+  margin-top: 3px;
+}
+
+.sch-now .button {
+  margin-top: 4px;
+}
+
+.sch-now[data-state='waiting'] .sch-now-state {
+  color: var(--sch-warn);
+}
+
+.sch-now-note {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.sch-section {
+  margin-top: 28px;
+}
+
+.scheduler .sch-section h3 {
+  margin-bottom: 6px;
+  color: var(--text3);
+  font-size: calc(12px * var(--text-scale, 1));
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.sch-instructions {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.sch-instructions.open {
+  display: block;
+}
+
+.sch-more.button {
+  margin: 4px 0 0 -6px;
+}
+
+.sch-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 20px;
+}
+
+.sch-facts dt {
+  color: var(--text2);
+}
+
+.sch-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- runs */
+
+/* The text lines up with the headings; only the hover fill reaches past them. */
+.sch-runs {
+  margin: 0 -10px;
+}
+
+.sch-run {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  border-radius: var(--radius-row);
+  transition: background-color 140ms ease-out;
+}
+
+button.sch-run:hover {
+  background-color: var(--fill-hover);
+}
+
+button.sch-run:focus-visible {
+  outline-offset: -1px;
+}
+
+.sch-run-state {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sch-run-tag,
+.sch-run-time,
+.sch-run-length {
+  color: var(--text3);
+  font-size: calc(12px * var(--text-scale, 1));
+  white-space: nowrap;
+}
+
+.sch-run-time,
+.sch-run-length {
+  grid-column: 3;
+  align-self: start;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.sch-run-note {
+  display: -webkit-box;
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Too narrow for two columns: what happened and how long, then when, then the note over the whole width. */
+.scheduler.narrow .sch-run-length {
+  grid-row: 1;
+}
+
+.scheduler.narrow .sch-run-time {
+  grid-row: 2;
+  grid-column: 2 / 4;
+  justify-self: start;
+}
+
+.scheduler.narrow .sch-run-note {
+  grid-row: 3;
+  grid-column: 2 / 4;
+}
+
+/* ---------------------------------------------------------------- form */
+
+.sch-editor-page,
+.sch-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sch-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sch-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sch-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+
+.scheduler.narrow .sch-pair {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sch-label {
+  color: var(--text2);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+}
+
+.sch-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--text);
+  font: inherit;
+  background: var(--fill-box);
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+textarea.sch-input {
+  height: auto;
+  min-height: 96px;
+  padding: 7px 10px;
+  resize: vertical;
+}
+
+.sch-input:focus {
+  border-color: var(--text3);
+}
+
+.sch-input::placeholder {
+  color: var(--text3);
+}
+
+.sch-input[aria-invalid='true'] {
+  border-color: color-mix(in srgb, var(--del) 60%, var(--border));
+}
+
+.sch-problem,
+.sch-form-problem {
+  color: var(--del);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.sch-project.project-switch,
+.sch-model.model-picker,
+.sch-unit.select {
+  height: 32px;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale, 1));
+  border: var(--line-box);
+}
+
+.sch-model.model-picker,
+.sch-unit.select {
+  padding: 0 10px;
+}
+
+.sch-model.model-picker {
+  width: 100%;
+  max-width: none;
+}
+
+.sch-model .button-trailing {
+  margin-left: auto;
+}
+
+.sch-segmented.segmented {
+  position: relative;
+  display: flex;
+  align-self: flex-start;
+  width: 260px;
+  max-width: 100%;
+  padding: 2px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+}
+
+.sch-segmented .segmented-indicator {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  background: var(--raised);
+  border-radius: max(0px, calc(var(--radius-control) - 2px));
+  pointer-events: none;
+}
+
+.sch-segmented .segmented-option {
+  position: relative;
+  flex: 1;
+  height: 26px;
+  color: var(--text3);
+  font-size: calc(12px * var(--text-scale, 1));
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+.sch-segmented .segmented-option.selected {
+  color: var(--text);
+}
+
+.sch-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sch-week {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sch-word {
+  color: var(--text2);
+}
+
+.sch-input.sch-date {
+  width: calc(140px * var(--text-scale, 1));
+}
+
+.sch-input.sch-time {
+  width: calc(124px * var(--text-scale, 1));
+}
+
+.sch-input.sch-number {
+  width: 84px;
+}
+
+.sch-days {
+  display: flex;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.sch-day {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text3);
+  font-size: calc(12px * var(--text-scale, 1));
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  transition:
+    color 140ms ease-out,
+    background-color 140ms ease-out,
+    border-color 140ms ease-out;
+}
+
+.sch-day:hover {
+  color: var(--text);
+}
+
+.sch-day[aria-pressed='true'] {
+  color: var(--text);
+  background-color: var(--raised);
+  border-color: var(--text3);
+}
+
+.sch-quick {
+  display: flex;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.sch-quick-pick.button[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.sch-next {
+  min-height: 20px;
+  color: var(--text2);
+}
+
+.sch-next.invalid {
+  color: var(--del);
+}
+
+.sch-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.sch-choice input {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid var(--text3);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: border-color 140ms ease-out;
+}
+
+.sch-choice input::after {
+  position: absolute;
+  inset: 3px;
+  content: '';
+  background: var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.sch-choice input:checked {
+  border-color: var(--accent);
+}
+
+.sch-choice input:checked::after {
+  opacity: 1;
+}
+
+.sch-choice-hint {
+  grid-column: 2;
+  color: var(--text3);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+}
+
+.scheduler .sch-warning {
+  padding: 8px 0 0 26px;
+  color: var(--sch-warn);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 16px;
+}
+
+/* Stays in sight while the fields scroll. */
+.sch-form-footer {
+  flex: none;
+  border-top: var(--line-divider);
+}
+
+.sch-form-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 720px;
+  padding: 12px 40px;
+}
+
+.scheduler.narrow .sch-form-footer-inner {
+  max-width: none;
+  padding: 12px 20px;
+}
+
+.sch-form-problem {
+  flex: 1;
+  min-width: 0;
+}
+
+.sch-cancel.button {
+  height: 32px;
+  color: var(--text2);
+  font-size: calc(13px * var(--text-scale, 1));
+}

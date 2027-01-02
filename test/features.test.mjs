@@ -10,15 +10,15 @@ import { compareVersions, isVersion } from '../dist/update/version.mjs';
 
 const source = await readFile('src/engine/extension.ts', 'utf8');
 const bundle = await build({
-  stdin: { contents: source + '\nexport { ExtensionHost, UnifySidebarProvider };', resolveDir: resolve('src/engine'), loader: 'ts' },
-  bundle: true, loader: { '.sh': 'text' }, write: false, platform: 'node', format: 'esm',
+  stdin: { contents: source + '\nexport { ExtensionHost, UnifySidebarProvider }; export { setActiveStylesFolder } from "./creatives/stylesFolder";', resolveDir: resolve('src/engine'), loader: 'ts' },
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, platform: 'node', format: 'esm',
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [{ name: 'vscode-stub', setup(builder) {
     builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'stub' }));
     builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const workspace = { isTrusted: true }; export const window = {}; export const Uri = { file: path => ({ fsPath: path }) };' }));
   } }],
 });
-const { ExtensionHost, UnifySidebarProvider } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { ExtensionHost, UnifySidebarProvider, setActiveStylesFolder } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 
 test('a one-line edit in a large file is one small hunk, not a whole-file rewrite', () => {
   const base = Array.from({ length: 2400 }, (_, i) => `line ${i}\n`).join('');
@@ -214,6 +214,15 @@ test('memory folders are always allowed, and edits outside the project are never
   assert.deepEqual(asked, ['Edit outside the project']);
   host.approvalMode = 'full';
   assert.equal(await host.decideApproval(chat, parent, 'Edit', edit('/elsewhere/a.md')), true);
+  // The styles of Creatives are written by agents themselves, but nothing beside them is.
+  host.approvalMode = 'ask';
+  setActiveStylesFolder('/home/creatives/styles');
+  try {
+    assert.equal(await host.decideApproval(chat, parent, 'Edit', edit('/home/creatives/styles/mine/STYLE.md')), true);
+    assert.equal(await host.decideApproval(chat, parent, 'Edit', edit('/home/creatives/styles/../other.json')), false);
+    assert.equal(await host.decideApproval(chat, parent, 'Edit', edit('/home/creatives/styles-old/a.md')), false);
+    assert.match(await host.decideApproval(chat, { owner: 'sub', label: 'explorer', readOnly: true }, 'Edit', edit('/home/creatives/styles/mine/STYLE.md')), /read-only/);
+  } finally { setActiveStylesFolder(undefined); }
   // Ordinary project edits keep their existing behavior.
   host.approvalMode = 'auto';
   assert.equal(await host.decideApproval(chat, parent, 'Edit', { ...edit('src/a.ts'), autoAllowEdits: true }), true);

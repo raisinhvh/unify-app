@@ -107,6 +107,14 @@ export const icons = {
     path('M10 4.66667C10 5.40305 9.40305 6 8.66667 6C7.93029 6 7.33333 5.40305 7.33333 4.66667C7.33333 3.93029 7.93029 3.33333 8.66667 3.33333C9.40305 3.33333 10 3.93029 10 4.66667Z') +
     path('M2 11.3333H4M6.66667 11.3333H14') +
     path('M6.66667 11.3333C6.66667 12.0697 6.06971 12.6667 5.33333 12.6667C4.59695 12.6667 4 12.0697 4 11.3333C4 10.597 4.59695 10 5.33333 10C6.06971 10 6.66667 10.597 6.66667 11.3333Z'),
+  /** Three tiles and a plus: Apps. */
+  apps:
+    '<rect x="2" y="2" width="4.67" height="4.67" rx="1" ' + stroke + '/>' +
+    '<rect x="2" y="9.33" width="4.67" height="4.67" rx="1" ' + stroke + '/>' +
+    '<rect x="9.33" y="9.33" width="4.67" height="4.67" rx="1" ' + stroke + '/>' +
+    path('M11.6667 2V6.66667M9.33333 4.33333H14'),
+  /** A picture frame: Creatives. */
+  creative: '<rect x="2" y="2.67" width="12" height="10.66" rx="1.33" ' + stroke + '/>' + '<circle cx="5.67" cy="6" r="1" ' + stroke + '/>' + path('M2.33 12L6.67 8.67L8.67 10.33L11 8L14 10.67'),
   /** Not in Figma yet: two ticked lines (the To-do pane), drawn in the same stroke style. */
   checklist:
     path('M2 4.66667L3.33333 6L6 3.33333') +

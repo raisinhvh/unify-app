@@ -1,0 +1,21 @@
+{
+  "extends": "base",
+  "messages": [
+    { "type": "unifyFeaturesState", "features": { "apps.scheduler": true } }
+  ],
+  "persisted": {
+    "route": "apps",
+    "apps.open": "scheduler",
+    "unifyFeatures": { "apps.scheduler": true },
+    "panelOpen": false,
+    "layout": {
+      "preset": "single",
+      "cells": [],
+      "splits": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "focused": 0
+    }
+  }
+}

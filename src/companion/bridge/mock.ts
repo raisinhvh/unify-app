@@ -7,6 +7,9 @@
  *                            offline: a cold start with the PC off (saved copy and a few waiting changes)
  *   ?mock&tab=<t>            chats | inbox | usage | settings
  *   #chat=<id>               opens a chat (s-header: approval + question, s-agents: subagents, s-acp: streaming)
+ *   &creatives=<mode>       the Creatives app's mode, as in renderer/dev/mockCreatives.ts (video, empty, error, ...)
+ *   &scheduler=<mode>       the same for the Scheduler app (dev/mockScheduler.ts: empty, error)
+ *   &apps=<a>                off (no app is turned on) | old (a Unify from before apps)
  *   one idle chat finishes a run right after connect, so it shows as unread ("Finished" in the Inbox)
  *   s-acp has a live browser card: a fake docs page drawn into a canvas (sharp 2x frames once the expanded card
  *   sets a viewport); taps leave red dots, drags scroll, the search box takes typing (tap answers browserFocus)
@@ -16,8 +19,16 @@
  */
 import type { BrowserState, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 import type { CompanionClientEnvelope, CompanionOutboxOp, CompanionServerEnvelope } from '../../main/companion/protocol';
+import { createMockCreatives } from '../../renderer/dev/mockCreatives';
+import { createMockScheduler } from '../../renderer/dev/mockScheduler';
 import { createMockTodo, type MockTodo } from '../../renderer/dev/mockTodo';
-import type { SidebarHostMessage, SidebarSession, SidebarTimelineItem, SidebarSubagent } from '../../renderer/protocol';
+import type {
+  SidebarHostMessage,
+  SidebarSession,
+  SidebarSubagent,
+  SidebarTimelineItem,
+  SidebarWebviewMessage,
+} from '../../renderer/protocol';
 import type { CompanionTransport } from './connection';
 import { idbDelete, idbKeys, idbSet } from './idb';
 import { mailboxKeys } from './offlineCore';
@@ -71,6 +82,15 @@ interface PendingApproval {
   canAlwaysAllow?: boolean;
 }
 
+/** The chats behind the creatives of dev/mockCreatives.ts. */
+const creativeChats: Record<string, string> = {
+  'chat-video': 'Golem fight video',
+  'chat-1': 'Golem fight',
+  'chat-2': 'Golem short cover',
+  'chat-3': 'Hero close-up',
+  'chat-4': 'Size comparison',
+};
+
 /** The fake engine's whole state. */
 class MockEngine {
   sessions: SidebarSession[];
@@ -91,8 +111,13 @@ class MockEngine {
   /** The phone names its own to-do items; the desktop mock does not, so its ids are swapped on the way out. */
   private itemIds = new Map<string, string>();
   private addedText = new Map<string, string>();
+  /** Answer what the apps ask; false for every other message. */
+  handleCreatives: (message: SidebarWebviewMessage) => boolean;
+  handleScheduler: (message: SidebarWebviewMessage) => boolean;
 
-  constructor() {
+  constructor(creativesMode: string | null, schedulerMode: string | null, private appsOn: boolean) {
+    this.handleCreatives = createMockCreatives(message => this.publish(message), creativesMode);
+    this.handleScheduler = createMockScheduler(message => this.publish(message), schedulerMode);
     this.todo = createMockTodo(message => {
       if (message.type !== 'todoState') return;
       for (const item of message.boards.flatMap(board => board.sections).flatMap(section => section.items)) {
@@ -162,11 +187,16 @@ class MockEngine {
     this.browsers.set('s-acp', new MockBrowser('s-acp'));
     this.runStates.set('s-header', { type: 'runState', sessionId: 's-header', state: 'tool', label: 'Editing' });
     this.runStates.set('s-agents', { type: 'runState', sessionId: 's-agents', state: 'tool', label: 'Working' });
-    this.finishingChatId = this.sessions.find(session => !this.chats.has(session.id) && !this.runStates.has(session.id))?.id;
+    this.sessions.push(...Object.entries(creativeChats).map(([id, name]) => ({
+      id,
+      name,
+      updatedAt: now - 5 * minute,
+      creative: true,
+    } as SidebarSession)));
+    this.finishingChatId = this.sessions.find(session => !session.creative && !this.chats.has(session.id) && !this.runStates.has(session.id))?.id;
     if (this.finishingChatId) {
       this.runStates.set(this.finishingChatId, { type: 'runState', sessionId: this.finishingChatId, state: 'tool', label: 'Testing' });
     }
-    void now;
   }
 
   handleTodo(message: { type: string; itemId?: string; text?: string }): void {
@@ -185,6 +215,7 @@ class MockEngine {
       // The real bridge does not forward accountsState yet (see the companion report); the mock does so Usage has names.
       ...keep('accountsState'),
       ...keep('modelState'),
+      { type: 'unifyFeaturesState', features: { 'apps.creatives': this.appsOn, 'apps.scheduler': this.appsOn } },
       { type: 'agentRoster', agents: [] },
       { type: 'approvalState', mode: this.approvalMode as never },
       ...this.runStates.values(),
@@ -201,6 +232,12 @@ export interface MockOptions {
    * mid-session). offline: no socket ever opens. restarted | replaced: the bridge denies the hello.
    */
   state?: string;
+  /** See createMockCreatives. */
+  creatives?: string | null;
+  /** See createMockScheduler. */
+  scheduler?: string | null;
+  /** off: no app is turned on. old: a Unify from before apps. */
+  apps?: string | null;
 }
 
 /* Fake built-in browser (protocol.ts "Browser"): one page drawn into a canvas, answering watch, viewport, commands
@@ -395,7 +432,7 @@ async function seedOffline(engine: MockEngine): Promise<void> {
 
 /** A fake WebSocket talking to one shared MockEngine. */
 export async function createMockTransportFactory(options: MockOptions): Promise<(url: string) => CompanionTransport> {
-  const engine = new MockEngine();
+  const engine = new MockEngine(options.creatives ?? null, options.scheduler ?? null, options.apps !== 'off');
   if (options.state === 'offline') await seedOffline(engine);
   let socketCount = 0;
   return () => {
@@ -481,6 +518,7 @@ class MockSocket implements CompanionTransport {
           type: 'welcome',
           host: { name: 'Studio PC', version: '1.2.0' },
           snapshot: engine.snapshot(),
+          ...(this.options.apps === 'old' ? {} : { apps: ['creatives', 'scheduler'] }),
           mediaBase: 'https://mock.trycloudflare.com/media',
           vapidPublicKey: 'BMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMockVapidKeyMock',
         });
@@ -509,6 +547,11 @@ class MockSocket implements CompanionTransport {
       case 'subscribe': {
         this.subscribed = envelope.chatId;
         if (!envelope.chatId) return;
+        // The Creatives mock sends the timelines of its own chats.
+        if (engine.sessions.some(session => session.creative && session.id === envelope.chatId)) {
+          this.host({ type: 'chatLoaded', sessionId: envelope.chatId });
+          return;
+        }
         const chat = engine.chats.get(envelope.chatId) ?? { timeline: [], subagents: {} };
         this.host({ type: 'timelineState', sessionId: envelope.chatId, timeline: chat.timeline, subagents: chat.subagents });
         this.host({ type: 'chatLoaded', sessionId: envelope.chatId });
@@ -518,6 +561,9 @@ class MockSocket implements CompanionTransport {
       }
       case 'post':
         this.handlePost(envelope.message);
+        return;
+      case 'watchApp':
+        console.info('[mock] app on screen', envelope.app);
         return;
       case 'browserWatch': {
         const browser = engine.browsers.get(envelope.chatId);
@@ -609,9 +655,11 @@ class MockSocket implements CompanionTransport {
   private handlePost(message: Extract<CompanionClientEnvelope, { type: 'post' }>['message']): void {
     const engine = this.engine;
     if (message.type.startsWith('todo')) {
-      engine.handleTodo(message);
+      engine.handleTodo(message as Parameters<MockEngine['handleTodo']>[0]);
       return;
     }
+    if (engine.handleCreatives(message as SidebarWebviewMessage)) return;
+    if (engine.handleScheduler(message as SidebarWebviewMessage)) return;
     switch (message.type) {
       case 'sendPrompt': {
         const chatId = (message as { chatId?: string }).chatId;

@@ -202,7 +202,10 @@ function DetailRow(props: { label: string; children: JSX.Element; class?: string
   );
 }
 
-/** Who sees the item. Everyone is exclusive; the rest combine. */
+/**
+ * Who sees the item. Everyone replaces the main agent, subagents and profiles; the rest combine. Creatives agents are
+ * never part of Everyone: they only see skills chosen for them, next to whichever other choice is made.
+ */
 function AudiencePicker(props: { item: KnowledgeItem }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [anchor, setAnchor] = createSignal<HTMLButtonElement>();
@@ -212,20 +215,24 @@ function AudiencePicker(props: { item: KnowledgeItem }): JSX.Element {
     return [...names];
   });
   const has = (audience: Audience) => props.item.audiences.includes(audience);
+  const offersCreatives = () => props.item.kind === 'skill' && (feature('apps.creatives') || has('creatives'));
   const items = (): MenuEntry[] => [
     { id: 'everyone', label: 'Everyone', checked: has('everyone') },
     { id: 'main', label: 'Main agent', checked: has('main') },
     { id: 'subagents', label: 'Subagents', hint: 'every profile', checked: has('subagents') },
+    ...(offersCreatives()
+      ? ([{ id: 'creatives', label: 'Creatives agents', hint: 'not in Everyone', checked: has('creatives') }] as MenuEntry[])
+      : []),
     ...(profiles().length ? ([{ kind: 'group', label: 'Subagent profiles' }] as MenuEntry[]) : []),
     ...profiles().map(name => ({ id: `profile:${name}`, label: name, checked: has(`profile:${name}`) })),
   ];
   const toggle = (id: string) => {
     const audience = id as Audience;
     if (audience === 'everyone') {
-      setAudiences(props.item.id, ['everyone']);
+      setAudiences(props.item.id, has('creatives') ? ['everyone', 'creatives'] : ['everyone']);
       return;
     }
-    const rest = props.item.audiences.filter(item => item !== 'everyone');
+    const rest = props.item.audiences.filter(item => audience === 'creatives' || item !== 'everyone');
     const next = rest.includes(audience) ? rest.filter(item => item !== audience) : [...rest, audience];
     setAudiences(props.item.id, next.length ? next : ['everyone']);
   };
@@ -628,6 +635,7 @@ function Document(props: { item: KnowledgeItem; file?: string }): JSX.Element {
               <div
                 ref={setBodyMirror}
                 class="find-mirror kd-editor-mirror type-mono"
+                data-text-mirror
                 aria-hidden="true"
               />
               <textarea

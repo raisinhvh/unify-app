@@ -219,10 +219,10 @@ export function ChatsScreen(): JSX.Element {
         )}
       </For>
 
-      <Show when={viewState.sessions.length > 0 && groups().length === 0}>
+      <Show when={viewState.sessions.some(session => !session.creative) && groups().length === 0}>
         <div class="empty-state">No chats match “{query()}”.</div>
       </Show>
-      <Show when={viewState.sessions.length === 0}>
+      <Show when={viewState.sessions.every(session => session.creative)}>
         <div class="empty-state">
           <Icon name="chats" size={24} />
           <span>No chats yet. Start one with New.</span>

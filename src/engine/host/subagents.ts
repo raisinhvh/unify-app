@@ -20,6 +20,8 @@ import { readToolPath, SUMMARY_INSTRUCTIONS, SUMMARY_TOOL } from '../summaries/s
 import { BACKGROUND_CLEANUP, shellInstructions } from '../runtime/agentShell';
 import { parseCheckpoint } from '../runtime/checkpoint';
 import { displayTool, internalToolOf } from '../runtime/toolDisplay';
+import { WAIT_GAVE_WAY } from '../runtime/toolQueue';
+import { noteStuckCommand } from './runtimes';
 import { LiveEdits } from '../unify/liveEdits';
 import { EditReplay, type ToolInputEvent } from '../unify/editReplay';
 import { applyRangeEdit } from '../runtime/rangeEdit';
@@ -31,15 +33,20 @@ import { chatStorageInstructions } from '../runtime/chatStorage';
 import { interfaceInstructions } from './interfaces';
 import { UPDATE_TODO } from '../unify/todo';
 import { CHECKS_TOOL } from '../checks/types';
+import { USE_APP } from '../apps/tool';
+import { isCreativeTool } from '../creatives/tools';
 import { isBatchTool } from '../runtime/batch';
 import { SidebarWebviewMessage } from '../sidebar/provider';
 import { SidebarExplorerRange, SidebarMedia, SidebarSubagentTool } from '../sidebar/view';
+import { refuseOffTool } from '../unify/optionalFeatures';
 import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import { WAIT_WORKFLOWS } from '../workflows/types';
 import type { SubagentProfile, ChildRun, BackgroundTask, Chat } from './types';
+import { agentLimits, creativeAgentInstructions, creativePathVerdict, subagentAudience } from './creativeAgents';
 import { pathCovers, isCliProvider, isCodexCliChat } from './helpers';
 import { previewJson } from './jsonPreview';
+import { approvalModeOf } from './scheduler';
 
 export function subagentProfiles(this: ExtensionHost): SubagentProfile[] {
   const value = vscode.workspace.getConfiguration('unify').get<unknown>('subagents', []);
@@ -97,6 +104,8 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
   const child = [...this.childRuns].find(item => item.owner === owner);
   if (child) {
     if (child.parent.cancelRequested && !child.background) return { text: 'Cancelled.', isError: true };
+    const refused = refuseOffTool(tool);
+    if (refused) return refused;
     if (tool === 'run_workflow') return this.runWorkflow(child.parent, { owner: child.owner, label: child.label, readOnly: child.readOnly }, args as unknown as import('../workflows/types').RunWorkflowArgs);
     if (tool === 'cancel_workflow') return this.cancelWorkflow(args);
     if (tool === WAIT_WORKFLOWS) return this.waitWorkflows(child.parent, child.owner, args);
@@ -122,6 +131,8 @@ export async function handleDelegateCall(this: ExtensionHost, owner: string, too
 
 export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: string, args: Record<string, unknown>): Promise<DelegateResult> {
   if (chat.cancelRequested || chat.ping) return { text: 'Tools are unavailable during this turn.', isError: true };
+  const refused = refuseOffTool(tool);
+  if (refused) return refused;
   if (isBatchTool(tool)) return this.feature('batching') ? this.runBatch(chat, args) : { text: 'Batching is turned off.', isError: true };
   if (tool === 'list_subagents') {
     const infos = this.subagentInfos();
@@ -164,6 +175,8 @@ export async function dispatchChatTool(this: ExtensionHost, chat: Chat, tool: st
   if (tool === GENERATE_IMAGE) return this.generateImage(chat, args);
   if (tool === GENERATE_SOUND) return this.generateSound(chat, args);
   if (tool === LIST_SOUND_VOICES) return this.listSoundVoices(chat, args);
+  if (tool === USE_APP) return this.useApp(chat, args);
+  if (isCreativeTool(tool)) return this.creativeTool(chat, tool, args);
   return this.packCall(chat, tool, args, true, chat.ownerId) ?? { text: `Unknown tool "${tool}".`, isError: true };
 }
 
@@ -226,6 +239,8 @@ export async function editRange(this: ExtensionHost, chat: Chat, owner: string, 
   if (run && !run.files.some(file => pathCovers(file, rel))) {
     return fail(`"${rel}" is outside this subagent's files${run.files.length ? `: ${run.files.join(', ')}` : ''}.`);
   }
+  const closed = creativePathVerdict(this, chat, rel, true);
+  if (typeof closed === 'string') return fail(closed);
   const conflict = this.lockConflict(chat, rel, owner);
   if (conflict) return fail(`"${rel}" is locked by subagent "${conflict.label}" until it finishes.`);
   this.recordAgentKnowledgeVersion(chat, rel, run ? run.label : chat.record.name);
@@ -318,11 +333,14 @@ export async function waitSubagents(this: ExtensionHost, chat: Chat, args: Recor
   // A message from another agent ends the wait too, so the agent can answer it; the MCP server appends the inbox to this result.
   const hasMail = (): boolean => getUnifyFeature('agents.messaging') && agentBus.hasInbox(chat.record.id);
   let interrupted = false;
+  // Claude Code starts the other calls of the same message only after this one returns, so the wait gives way to them.
+  let gaveWay = false;
   // Cancelling the parent turn ends the wait; the subagents themselves keep running unless cancelled.
   const stopped = new Promise<void>(resolve => {
     poll = setInterval(() => {
       if (hasMail()) interrupted = true;
-      if (interrupted || chat.cancelRequested || !chat.running) {
+      if (chat.cli.waitHoldsCalls()) gaveWay = true;
+      if (interrupted || gaveWay || chat.cancelRequested || !chat.running) {
         clearInterval(poll);
         resolve();
       }
@@ -332,7 +350,7 @@ export async function waitSubagents(this: ExtensionHost, chat: Chat, args: Recor
   try { await Promise.race([finished, timeout, stopped]); } finally { clearTimeout(timer); if (poll) clearInterval(poll); }
   const report = this.takeBackgroundResults(chat, tasks.map(task => task.id));
   const running = tasks.filter(task => !task.done).map(task => `${task.id} (${task.label})`);
-  const mailNote = interrupted && running.length ? `Stopped waiting because another agent messaged you (below). Answer it, then call ${WAIT_SUBAGENTS} again for the rest.` : '';
+  const mailNote = interrupted && running.length ? `Stopped waiting because another agent messaged you (below). Answer it, then call ${WAIT_SUBAGENTS} again for the rest.` : gaveWay && running.length ? WAIT_GAVE_WAY : '';
   return { text: [mailNote, report, running.length ? `Still running: ${running.join(', ')}.` : '', unknown.length ? `Unknown ids: ${unknown.join(', ')}.` : ''].filter(Boolean).join('\n\n') || 'Nothing finished yet.' };
 }
 
@@ -369,8 +387,8 @@ export function backgroundSettled(this: ExtensionHost, chat: Chat): void {
   if (tasks.some(task => !task.done)) { this.postRun(id, 'tool', `${tasks.filter(task => !task.done).length} subagent${tasks.filter(task => !task.done).length === 1 ? '' : 's'} working…`); return; }
   this.postRun(id, 'idle', 'Ready');
   const ready = tasks.filter(task => task.afterTurn === 'resume');
-  // Messages that arrived during the turn and were not read wake the chat again.
-  if (!ready.length) { if (!this.wakeForMessages(chat)) this.announceFinished(chat); return; }
+  // Messages and news from apps that arrived during the turn and were not read wake the chat again.
+  if (!ready.length) { if (!this.wakeForMessages(chat) && !this.wakeForApps(chat)) this.announceFinished(chat); return; }
   void this.guarded(() => this.sendPrompt(`Background subagent results (your earlier turn ended before you collected them). Continue the task with them.\n\n${this.takeBackgroundResults(chat, ready.map(task => task.id))}`,
     undefined, [], id, 'queue', { internal: true }));
 }
@@ -418,9 +436,14 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
     ? 'You are a READ-ONLY subagent. Do not modify, create or delete any files.'
     : `You may edit ONLY these paths: ${files.join(', ')}. Do not touch anything else; other agents are working in parallel.`;
   const summaries = profile.tools !== false && this.summariesOn() ? `${SUMMARY_INSTRUCTIONS}\n\n` : '';
-  const memory = memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global);
+  const { creative } = chat.record;
+  const audience = subagentAudience(chat.record, name);
+  const memory = creative ? creativeAgentInstructions(this, chat) : memoryInstructions(chat.mirror.cwd, this.memorySettings().enabled, this.memorySettings().global);
   // Tied to the parent chat, so a subagent's scratch files go in the same folder and are deleted with it.
-  const storage = `${chatStorageInstructions(chat.mirror.cwd, chat.record.id)}${readOnly ? ' This folder is the one exception to the no-files rule above.' : ''}\n${interfaceInstructions(chat.mirror.cwd)}`;
+  const storage = [
+    `${chatStorageInstructions(chat.mirror.cwd, chat.record.id)}${readOnly ? ' This folder is the one exception to the no-files rule above.' : ''}`,
+    creative ? '' : interfaceInstructions(chat.mirror.cwd),
+  ].filter(Boolean).join('\n');
   const explorerNote = explorer ? explorerPromptNote() : '';
   const shell = [BACKGROUND_CLEANUP, shellInstructions()].filter(Boolean).join('\n');
   const intro = `You are a subagent working in a shared working copy on behalf of another agent. ${instructions}\n\n${shell}`;
@@ -543,7 +566,8 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
         if (cancelled) throw new Error('Cancelled.');
         await this.shareGlobalInstructions(route.oauthAccount);
         await cli.prompt({ account: route.oauthAccount, cwd: chat.mirror.cwd, backend: codexBackend(backend),
-          effort, readOnly, fullAccess: this.approvalMode === 'full' && !readOnly,
+          effort, readOnly, fullAccess: approvalModeOf(this, chat) === 'full' && !readOnly,
+          ...agentLimits(this, chat.mirror.cwd, audience),
           delegate: profile.tools === false ? undefined : this.delegateConfig(owner, true),
           prompt: promptFor(sessionTask, true), onText, onTool, onToolInput,
           onUsage: usage => {
@@ -564,15 +588,17 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
       if (cancelled) throw new Error('Cancelled.');
       turn = cli;
       run.say = text => cli.say(text);
+      run.waitHoldsCalls = () => cli.waitHoldsCalls();
       // A session that wrote its checkpoint is replaced by a fresh one, so it must not wait on background tasks it
       // started: Claude Code keeps the turn open for them, which held the next session back for up to two hours.
       afterText = () => {
         if (askedFrom >= 0 && reply.includes(CHECKPOINT_MARKER, askedFrom)) cli.endAfterReply();
       };
       runSession = async sessionTask => {
-        await this.promptPooled(cli, { account, cwd: chat.mirror.cwd, backend, effort, speed, readOnly, fullAccess: this.approvalMode === 'full',
+        await this.promptPooled(cli, { account, cwd: chat.mirror.cwd, backend, effort, speed, readOnly, fullAccess: approvalModeOf(this, chat) === 'full',
           cacheTtl: explorer ? '5m' : undefined,
           explorer,
+          ...agentLimits(this, chat.mirror.cwd, audience),
           onContext,
           onUsage: usage => {
             this.logUsage(chat.record.id, explorer ? 'explorer' : 'subagent', entry.name, usage);
@@ -592,11 +618,19 @@ export async function runSubagentCore(this: ExtensionHost, chat: Chat, profile: 
               if (items.length) post({ messageId: `tool:${id}`, role: 'tool', tool: displayTool(title, undefined), media: items });
             });
           },
+          onToolHeld: (id, waitingFor) => {
+            const shown = shownRows.get(id);
+            if (shown) post({ messageId: `tool:${id}`, role: 'tool', tool: { ...shown, state: 'running', waitingFor: waitingFor ? displayTool(waitingFor).title : '' } });
+          },
+          onStuckCommand: command => {
+            this.output.appendLine(`Stopped stuck command of subagent "${profile.name}" after ${Math.round(command.idleMs / 1000)}s idle: ${command.command}`);
+            noteStuckCommand(this, chat.record.id, command);
+          },
           onMessageBreak: () => { gap = true; }, onApproval: (description, info) => this.decideApproval(chat, { owner, label: profile.name, readOnly }, description, info) },
         () => cancelled, (next, failed) => { post({ text: `Account switch: ${failed.label} hit its usage limit; continuing on ${next.label}`, messageId: `account:${next.id}`, role: 'tool' }); gap = true; return {}; });
       };
     } else {
-      const slot = await this.ensureRuntime(route, chat.mirror.cwd, owner, { kind: 'subagent', profile: name });
+      const slot = await this.ensureRuntime(route, chat.mirror.cwd, owner, audience);
       if (!slot) throw new Error('No runtime is available for this subagent model.');
       run.runtimeKey = slot.key;
       const cursor = route.model.provider === 'cursor-acp';

@@ -35,20 +35,20 @@ globalThis.__dshCodexCliTestSpawn = (command, args, options) => {
 
 const bundled = await build({
   stdin: {
-    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts';",
+    contents: "export * from './runtime/codexCli.ts'; export { setUnifyFeature } from './unify/settings.ts'; export { setActiveGlobalMemory } from './runtime/memory.ts'; export { setActiveStylesFolder } from './creatives/stylesFolder.ts'; export { setContextHookRuntime } from './runtime/contextGuards.ts';",
     resolveDir: 'src/engine', loader: 'ts',
   },
-  bundle: true, loader: { '.sh': 'text' }, write: false, format: 'esm', platform: 'node',
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, format: 'esm', platform: 'node',
   plugins: [{ name: 'fake-cli', setup(builder) {
     builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'process', namespace: 'fake' }));
     builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'fake' }));
     builder.onLoad({ filter: /.*/, namespace: 'fake' }, ({ path }) => ({ contents: path === 'process'
-      ? 'export const spawn = (...args) => globalThis.__dshCodexCliTestSpawn(...args);'
+      ? 'export const spawn = (...args) => globalThis.__dshCodexCliTestSpawn(...args); export const execFile = () => {};'
       : 'export const workspace = { getConfiguration: () => ({ get: key => globalThis.__dshCodexCliConfig?.[key] }) };' }));
   } }],
 });
 const {
-  CodexCliRuntime, codexArgs, codexChangePatch, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory, setContextHookRuntime,
+  CodexCliRuntime, codexArgs, codexChangePatch, codexCliCommand, codexEnv, codexPrompt, codexSandboxMode, parseCodexUsage, setCodexCommand, setUnifyFeature, setActiveGlobalMemory, setActiveStylesFolder, setContextHookRuntime,
 } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
 
 after(async () => {
@@ -132,6 +132,34 @@ test('workspace-write grants vault access in new and resumed Codex turns', () =>
     }
     assert.ok(!codexArgs(turn({ readOnly: true })).some(arg => arg.includes('writable_roots')));
   } finally { setActiveGlobalMemory(undefined); }
+});
+
+test('workspace-write opens the styles folder next to the vault', () => {
+  setActiveGlobalMemory('C:\\vault');
+  setActiveStylesFolder('C:\\styles');
+  try {
+    assert.ok(codexArgs(turn()).includes('sandbox_workspace_write.writable_roots=["C:\\\\vault", "C:\\\\styles"]'));
+    assert.ok(!codexArgs(turn({ readOnly: true })).some(arg => arg.includes('writable_roots')));
+  } finally {
+    setActiveGlobalMemory(undefined);
+    setActiveStylesFolder(undefined);
+  }
+});
+
+test('isolated Codex turns get no rules, skills or extra folders; hidden skills are off by name', () => {
+  setActiveGlobalMemory('C:\\vault');
+  setActiveStylesFolder('C:\\styles');
+  try {
+    const args = codexArgs(turn({ isolated: true }));
+    assert.ok(!args.some(arg => arg.includes('writable_roots')));
+    assert.ok(args.includes('project_doc_max_bytes=0'));
+    assert.ok(args.includes('skills.include_instructions=false'));
+    assert.ok(codexArgs(turn({ hiddenSkills: ['one', 'two'] })).includes('skills.config=[{ name = "one", enabled = false }, { name = "two", enabled = false }]'));
+    assert.ok(!codexArgs(turn()).some(arg => /skills\.|project_doc/.test(arg)));
+  } finally {
+    setActiveGlobalMemory(undefined);
+    setActiveStylesFolder(undefined);
+  }
 });
 
 test('resumed Codex turns use only shared options and honour sandbox precedence', () => {

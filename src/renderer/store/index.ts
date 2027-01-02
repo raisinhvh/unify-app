@@ -8,6 +8,7 @@
  */
 import { batch, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
+import { appEntryId } from '@engine/apps/types';
 import { bridge, post } from '../bridge';
 import { readPersisted, writePersisted } from '../persist';
 import type {
@@ -335,6 +336,7 @@ export function applyHostMessage(message: SidebarHostMessage): void {
           if (typeof message.autoCompactTokens === 'number') state.autoCompactTokens = message.autoCompactTokens;
           if (Array.isArray(message.voiceCommands)) state.voiceCommands = message.voiceCommands;
           if (typeof message.voiceAvailable === 'boolean') state.voiceAvailable = message.voiceAvailable;
+          if (message.voiceModel) state.voiceModel = message.voiceModel;
           if (message.processPriority) state.processPriority = message.processPriority;
           // Unify feature values ride along on customize pushes; an omitted field leaves them unchanged.
           if (message.unifyFeatures) state.unifyFeatures = { ...state.unifyFeatures, ...message.unifyFeatures };
@@ -575,6 +577,23 @@ export function applyHostMessage(message: SidebarHostMessage): void {
         }
       }
         break;
+      case 'appEvent':
+      {
+        // Every event carries the whole card. The first adds it; later ones change it in place, so its picture and
+        // words move on instead of being built again.
+        const id = appEntryId(message.card);
+        const index = (viewState.timeline[message.sessionId] || []).findIndex(item => item.id === id);
+        if (index < 0) {
+          setViewState(produce(state => {
+            timelineOf(state, message.sessionId).push({ id, kind: 'app', card: message.card });
+          }));
+        } else {
+          setViewState('timeline', message.sessionId, index, produce(item => {
+            if (item.kind === 'app') item.card = reconcile(message.card, { key: 'id' })(item.card);
+          }));
+        }
+      }
+        break;
       case 'tuningEvent':
       {
         // A tuning panel's full snapshot: the first adds the card, later ones reconcile into it (controls keyed by
@@ -643,7 +662,9 @@ function applyRunState(message: Extract<SidebarHostMessage, { type: 'runState' }
     state.runStates[message.sessionId] = { state: message.state, label: message.label };
   }));
   // A turn that ends on its own while you are looking elsewhere stays unread; cancelling is your own doing.
-  const unseen = !chatIsSeen(message.sessionId) || document.hidden;
+  // The chat of a creative is in no list that could show it as unread.
+  const listed = !viewState.sessions.find(session => session.id === message.sessionId)?.creative;
+  const unseen = listed && (!chatIsSeen(message.sessionId) || document.hidden);
   if (message.state === 'idle' && previous !== 'idle' && previous !== 'cancelling' && unseen) {
     saveUnread({ ...unread(), [message.sessionId]: Date.now() });
   }

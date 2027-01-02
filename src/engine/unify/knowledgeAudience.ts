@@ -25,7 +25,12 @@ export interface SubagentAudienceTarget {
   profile: string;
 }
 
-export type AudienceTarget = MainAudienceTarget | SubagentAudienceTarget;
+/** An agent in Creatives, or a subagent it started. */
+export interface CreativesAudienceTarget {
+  kind: 'creatives';
+}
+
+export type AudienceTarget = MainAudienceTarget | SubagentAudienceTarget | CreativesAudienceTarget;
 
 export interface AudienceApplyOptions {
   /** Overrides `knowledge.audiences` (tests use this instead of writing settings). */
@@ -37,7 +42,7 @@ export interface KnowledgeAudienceReadOptions {
   knowledgeFile?: string;
 }
 
-/** Rules with no audience metadata apply to every agent. */
+/** Knowledge with no audience metadata applies to the main agent and every subagent. */
 export const DEFAULT_AUDIENCES: Audience[] = ['everyone'];
 
 const PROFILE_PREFIX = 'profile:';
@@ -56,7 +61,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Whether a stored value is one of the audience strings the Knowledge screen writes. */
 export function isAudience(value: unknown): value is Audience {
-  if (value === 'everyone' || value === 'main' || value === 'subagents') return true;
+  if (value === 'everyone' || value === 'main' || value === 'subagents' || value === 'creatives') return true;
   return typeof value === 'string'
     && value.startsWith(PROFILE_PREFIX)
     && value.length > PROFILE_PREFIX.length;
@@ -98,13 +103,17 @@ export function audiencesForMany(ids: readonly string[], options?: KnowledgeAudi
  *
  * `everyone` reaches both kinds; `main` only the main agent; `subagents` every subagent; `profile:X` only the
  * subagent whose profile is exactly `X`. With the `knowledge.audiences` feature off, every rule applies to
- * every target (the legacy behaviour before audiences were enforced).
+ * both (the legacy behaviour before audiences were enforced).
+ *
+ * Agents in Creatives are isolated: they only get what names `creatives`, whatever the feature says, and
+ * `everyone` does not include them.
  */
 export function appliesTo(
   audiences: readonly Audience[] | undefined,
   target: AudienceTarget,
   options?: AudienceApplyOptions,
 ): boolean {
+  if (target.kind === 'creatives') return !!audiences?.includes('creatives');
   if (!(options?.enabled ?? getUnifyFeature('knowledge.audiences'))) return true;
   if (!audiences?.length || audiences.includes('everyone')) return true;
   if (target.kind === 'main') return audiences.includes('main');

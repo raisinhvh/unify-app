@@ -22,6 +22,7 @@ import { setPowershellSpeedups } from '../runtime/agentShell';
 import { activateRustTools, deactivateRustTools, ensureRustTools } from '../runtime/rustTools';
 import { checkpointHandoff } from '../runtime/checkpoint';
 import { displayTool, internalToolOf } from '../runtime/toolDisplay';
+import { noteStuckCommand } from './runtimes';
 import { LiveEdits } from '../unify/liveEdits';
 import { EditReplay, type ToolInputEvent } from '../unify/editReplay';
 import { chatCompactRequest, compactStep, CONTINUE_AFTER_CHECKPOINT, sendCompactRequest, takeFollowUp, TurnChannel } from '../runtime/midTurnCompact';
@@ -36,9 +37,11 @@ import { getUnifyFeature } from '../unify/settings';
 import { agentBus } from '../unify/agentBusImpl';
 import { SMART_AUTO } from '../runtime/smartAuto';
 import type { SessionRecord, MediaItem, TurnOptions, Chat } from './types';
+import { agentLimits, audienceOf, creativePathVerdict } from './creativeAgents';
 import { RESUME_NOTES, IMAGE_TYPES, PARENT, DELEGATE_SERVER, CODEX_AUTH_ERROR } from './constants';
 import { isRiskyAction, isOAuthProvider, isCliProvider, isCodexCliChat, usesCliChat, runtimeLabel } from './helpers';
 import { previewJson } from './jsonPreview';
+import { approvalModeOf } from './scheduler';
 
 export async function sendPrompt(this: ExtensionHost, prompt: string, images?: SidebarImage[], queued?: { path: string; mimeType: string; data: string; name: string }[], queuedChatId?: string, mode: 'interrupt' | 'queue' = 'interrupt', options: TurnOptions = {}): Promise<void> {
   if (!prompt.trim() && !images?.length && !queued?.length) return;
@@ -141,7 +144,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       if (!displayed) echo();
       return;
     }
-    const message = { prompt: prompt.trim(), images: attachments };
+    const message = { prompt: prompt.trim(), images: attachments, ...(options.shown !== undefined ? { shown: options.shown } : {}) };
     if (mode === 'queue') { target.queue.push(message); this.postQueue(target); return; }
     target.queue.unshift(message);
     this.postQueue(target);
@@ -226,6 +229,18 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     if (state === 'running') { segment++; segmentHasText = false; }
   };
   const postedTools = new Map<string, SidebarToolEvent>();
+  // Claude Code announced the call but has not started it: another call of the same message runs first. The time in the
+  // queue must not count as the command's own, so its progress only starts once it does.
+  const postToolHeld = (id: string, waitingFor: string | undefined): void => {
+    const posted = postedTools.get(id);
+    if (!posted || posted.state !== 'running' || this.deletedSessions.has(record.id)) return;
+    const { progress: _queued, ...event } = posted;
+    this.toolProgress.end(`${record.id}:${id}`, false);
+    const progress = waitingFor ? undefined : this.toolProgressFor(`${record.id}:${id}`, event.kind, event.full, 'running', chat.mirror.cwd);
+    const next: SidebarToolEvent = { ...event, waitingFor: waitingFor ? displayTool(waitingFor).title : '', ...(progress ? { progress } : {}) };
+    postedTools.set(id, next);
+    this.sidebar.postMessage({ type: 'toolEvent', sessionId: record.id, entryId: `tool:${turnEntryId}:${id}`, event: next });
+  };
   // Images a tool returned (Read of a screenshot) go on the same row once stored, as on the ACP path.
   const postToolImages = (id: string, _title: string, content: unknown[]): void => {
     if (chat.delegationToolIds.has(id)) return;
@@ -414,7 +429,8 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
       record.cliSessionId = await chat.codexCli.prompt({ account, cwd: chat.mirror.cwd, backend: codexBackend(record.backend),
         system: instructions, prompt: fullPrompt, sessionId: record.cliSessionId, effort: record.effort,
         images: imageAttachments.map(file => ({ path: file.path, mimeType: file.mimeType })),
-        readOnly: this.jobReadOnly(chat), fullAccess: this.approvalMode === 'full' && !this.jobReadOnly(chat),
+        readOnly: this.jobReadOnly(chat), fullAccess: approvalModeOf(this, chat) === 'full' && !this.jobReadOnly(chat),
+        ...agentLimits(this, chat.mirror.cwd, audienceOf(record)),
         delegate: this.delegateConfig(chat.ownerId), onText: postText, onMessageBreak: breakMessage, onTool: postTool, onToolInput: postToolInput,
         onToolOutput: ({ id, chunk }) => {
           // Live output that reports a percentage or a counter moves the bar past the time estimate.
@@ -440,7 +456,8 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
         if (removed) this.output.appendLine(`Removed ${removed} old image${removed === 1 ? '' : 's'} from "${record.name}" while its prompt cache was cold.`);
       }
       record.cliSessionId = await this.promptPooled(chat.cli, { account, cwd: chat.mirror.cwd, backend: record.backend, system: prefix?.system ?? instructions,
-        prompt: fullPrompt, sessionId: record.cliSessionId, effort: record.effort, readOnly: this.jobReadOnly(chat), fullAccess: this.approvalMode === 'full' && !this.jobReadOnly(chat),
+        prompt: fullPrompt, sessionId: record.cliSessionId, effort: record.effort, readOnly: this.jobReadOnly(chat), fullAccess: approvalModeOf(this, chat) === 'full' && !this.jobReadOnly(chat),
+        ...agentLimits(this, chat.mirror.cwd, audienceOf(record)),
         speed: record.smartAuto ? undefined : this.choiceFor(this.availableModel(record.modelName)).speed,
         onInit: info => {
           record.initTools = info.tools;
@@ -464,7 +481,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
           else {
             this.postRun(record.id, 'tool', tasks.length === 1 ? `Waiting for background task: ${tasks[0]}` : `Waiting for ${tasks.length} background tasks…`);
             // Messages that arrived during the reply and were not read are handed over now, not after the tasks end.
-            setImmediate(() => this.wakeForMessages(chat));
+            setImmediate(() => this.wakeForMessages(chat) || this.wakeForApps(chat));
           }
         },
         onBackgroundTasks: tasks => this.backgroundProcesses.sync(record.id, 'claude', tasks.map(task => ({
@@ -477,6 +494,11 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
         onMessageBreak: breakMessage,
         onTool: postTool,
         onToolImages: postToolImages,
+        onToolHeld: postToolHeld,
+        onStuckCommand: command => {
+          this.output.appendLine(`Stopped stuck command in "${record.name}" after ${Math.round(command.idleMs / 1000)}s idle: ${command.command}`);
+          noteStuckCommand(this, record.id, command);
+        },
         onToolInput: postToolInput,
         onSubagent: postSubagent,
         images: imageAttachments,
@@ -574,7 +596,8 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     // The chat stays busy while automatic checks run, so nothing reads the turn as finished yet.
     const checkFix = await this.finishCheckTurn(chat, { completed, continueTask, job: options.job });
     chat.running = false;
-    chat.unannounced = { reply: reply.trim(), cancelled };
+    // A turn Unify started by itself (another agent's message, say) after the last end was announced is no news to the user.
+    if (!options.internal || options.job || chat.unannounced) chat.unannounced = { reply: reply.trim(), cancelled };
     this.postRun(record.id, 'idle', 'Ready');
     options.onFinish?.(reply, cancelled);
     const next = chat.jobActive ? undefined : chat.queue.shift();
@@ -582,7 +605,7 @@ export async function startPrompt(this: ExtensionHost, recordToLoad: SessionReco
     // After a checkpoint or an interrupting message the task goes on, so the queued message's turn announces the end.
     if (next && !continueTask && !cancelled) this.announceFinished(chat);
     // A queued message carries the checkpoint handoff itself; background results join the continued turn.
-    if (next && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id));
+    if (next && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id, 'interrupt', { shown: next.shown }));
     else if (!next && continueTask && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(CONTINUE_AFTER_CHECKPOINT, undefined, [], record.id, 'queue', { internal: true }));
     else if (!next && checkFix && this.chats.get(record.id) === chat) void this.guarded(() => this.sendPrompt(checkFix, undefined, [], record.id, 'queue', { internal: true, checkFix: true }));
     else if (!next) this.backgroundSettled(chat);
@@ -783,8 +806,9 @@ export async function runBatch(this: ExtensionHost, chat: Chat, args: Record<str
   // Outside the working copy the user decides per path, unless Unify has full access. Paths written out in the batch are asked about together, up front.
   const outsideAnswers = new Map<string, Promise<boolean>>();
   const askOutside = (paths: string[]): Promise<boolean> => this.askInChat(chat.record.id, 'Read outside the project', `The batch wants to read:\n${paths.join('\n')}`);
-  if (!this.broadAccess()) {
-    const written = calls.filter(call => isBatchFileTool(call.tool) && !call.forEach && typeof call.args.path === 'string' && !/\{\{/.test(call.args.path)).map(call => call.args.path as string);
+  if (!this.broadAccess(chat)) {
+    const written = calls.filter(call => isBatchFileTool(call.tool) && !call.forEach && typeof call.args.path === 'string' && !/\{\{/.test(call.args.path)
+      && creativePathVerdict(this, chat, call.args.path, false) === undefined).map(call => call.args.path as string);
     const outside = [...new Set((await Promise.all(written.map(async path => await outsideWorkingCopy(cwd, path) ? resolvePath(cwd, path.trim()) : ''))).filter(Boolean))];
     if (outside.length) {
       const answer = askOutside(outside);
@@ -795,14 +819,16 @@ export async function runBatch(this: ExtensionHost, chat: Chat, args: Record<str
   const runCall = async (call: BatchCall): Promise<BatchOutcome> => {
     if (!isBatchFileTool(call.tool)) return this.handleDelegateCall(chat.ownerId, call.tool, call.args);
     const path = typeof call.args.path === 'string' ? call.args.path : '';
+    const verdict = creativePathVerdict(this, chat, path, false);
+    if (typeof verdict === 'string') return { text: verdict, isError: true };
     const outside = !!path && await outsideWorkingCopy(cwd, path);
-    if (outside && !this.broadAccess()) {
+    if (outside && !verdict && !this.broadAccess(chat)) {
       const absolute = resolvePath(cwd, path.trim());
       if (!outsideAnswers.has(absolute)) outsideAnswers.set(absolute, askOutside([absolute]));
       if (!await outsideAnswers.get(absolute)) return { text: `${path} is outside the project and the user declined.`, isError: true };
     }
     // Inside the copy, paths that need approval elsewhere (.env, .ssh, credentials) are not read silently here.
-    if (!outside && !this.broadAccess() && path && isRiskyAction(path)) return { text: `${path} needs approval; read it with your own tools.`, isError: true };
+    if (!outside && !this.broadAccess(chat) && path && isRiskyAction(path)) return { text: `${path} needs approval; read it with your own tools.`, isError: true };
     if (call.tool === 'read_file' && !outside) this.noteRead(cwd, path);
     return runBatchFileTool(cwd, call.tool, call.args, { outside });
   };

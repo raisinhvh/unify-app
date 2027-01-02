@@ -18,7 +18,7 @@ import type { TodoSection } from '@engine/sidebar/view';
 import { Button, Icon, IconButton } from '../../components';
 import { AnimatedList, Collapse, createSpring } from '../../motion';
 import { viewState } from '../../store';
-import { openChatFromList } from '../chats/ChatsPanel';
+import { openChatFromList } from '../chats/openChat';
 import {
   addTodo,
   clearDone,

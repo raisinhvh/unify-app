@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommands, matchFiles, placeholderQuoted, quoteName } from '../dist/checks/match.mjs';
@@ -139,15 +139,20 @@ test('a check runs its command over the changed files', async t => {
   const root = folder(t);
   mkdirSync(join(root, 'src'));
   writeFileSync(join(root, 'src', 'a b.txt'), 'x');
-  writeFileSync(join(root, 'show.js'), 'console.log(JSON.stringify({ args: process.argv.slice(2), list: require("fs").readFileSync(process.env.UNIFY_CHANGED_FILES, "utf8") }))');
+  const noteList = 'require("fs").appendFileSync("lists.log", process.env.UNIFY_CHANGED_FILES + "|"); ';
+  writeFileSync(join(root, 'show.js'), `${noteList}console.log(JSON.stringify({ args: process.argv.slice(2), list: require("fs").readFileSync(process.env.UNIFY_CHANGED_FILES, "utf8") }))`);
   const result = await runCheck({ name: 'n', when: ['**'], command: 'node show.js {files}' }, root, ['src/a b.txt', 'src/gone.txt']);
   assert.equal(result.outcome, 'passed');
   assert.deepEqual(JSON.parse(result.output), { args: ['src/a b.txt'], list: 'src/a b.txt\nsrc/gone.txt\n' });
   assert.equal(await runCheck({ name: 'n', when: ['**'], command: 'node show.js {files}' }, root, ['src/gone.txt']), undefined);
 
-  const failed = await runCheck({ name: 'n', when: ['**'], command: 'node -e "process.stdout.write(\'x\'.repeat(9000));process.exit(3)"' }, root, []);
+  writeFileSync(join(root, 'fail.js'), `${noteList}process.stdout.write("x".repeat(9000)); process.exitCode = 3;`);
+  const failed = await runCheck({ name: 'n', when: ['**'], command: 'node fail.js' }, root, []);
   assert.deepEqual([failed.outcome, failed.exitCode, failed.output.length, failed.truncated], ['failed', 3, 6000, true]);
-  assert.equal(readdirSync(tmpdir()).some(name => name.startsWith('unify-check-') && name.endsWith('.txt')), false);
+  // Only the files these runs made: other checks may be using the shared temp folder right now.
+  const lists = readFileSync(join(root, 'lists.log'), 'utf8').split('|').filter(Boolean);
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists.filter(list => existsSync(list)), []);
 });
 
 test('a check times out and can be cancelled, killing what it started', async t => {

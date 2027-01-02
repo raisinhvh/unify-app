@@ -1,0 +1,115 @@
+/* A creative in a chat (ChatCard.tsx). The sizes of the picture come from cardShape.ts. */
+
+.creative-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.creative-card.beside {
+  flex-direction: row;
+}
+
+.creative-card-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: var(--hover);
+  color: inherit;
+  font: inherit;
+}
+
+button.creative-card-picture {
+  cursor: pointer;
+}
+
+/* Inset: the card clips anything outside it. */
+button.creative-card-picture:focus-visible {
+  outline: var(--stroke-focus) solid var(--text2);
+  outline-offset: -2px;
+}
+
+.creative-card-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+/* The Creatives screen's stylesheet has these too, but it may never load here. */
+.creative-card-frame > .creative-image,
+.creative-card-thumb > .creative-image {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.creative-card-frame > .creative-image img,
+.creative-card-thumb > .creative-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.creative-card-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  color: var(--text2);
+  text-align: center;
+}
+
+.creative-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.creative-card-text {
+  min-width: 0;
+}
+
+.creative-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Beside a picture there is no room for both in one line. */
+.creative-card.beside .creative-card-foot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.creative-card-style {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-card-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}

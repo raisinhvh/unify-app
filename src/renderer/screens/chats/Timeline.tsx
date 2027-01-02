@@ -38,6 +38,7 @@ import type {
 import { agentName, isChatLoading, isRunning, requestChatHistory, userImages, viewState } from '../../store';
 import { feature } from '../../store/features';
 import { openTodoBoard } from '../todo/state';
+import { AppChatCard } from '../apps/AppChatCard';
 import { AgentMessageRow } from './AgentMessageRow';
 import { explorerProfile, openedSubagent as openedSubagentOf, openSubagent } from './subagentView';
 import { promptSentEvent } from './Composer';
@@ -61,6 +62,7 @@ type ToolLike = Pick<SidebarToolEvent, 'title' | 'detail' | 'full' | 'kind'> & {
   internal?: SidebarInternalTool;
   media?: SidebarMedia[];
   progress?: SidebarToolProgress;
+  waitingFor?: string;
 };
 
 const noMediaIds: ReadonlySet<string> = new Set();
@@ -100,6 +102,11 @@ function toolGlyph(tool: ToolLike): IconName {
   return 'check';
 }
 
+/** The call this one is queued behind, while it has not started yet. */
+function queuedBehind(tool: ToolLike): string | undefined {
+  return tool.state === 'running' && tool.waitingFor ? tool.waitingFor : undefined;
+}
+
 /** The call as the agent made it (shown on hover, and when an internal row is opened). */
 function rawCall(tool: ToolLike): string {
   return tool.full || tool.title + (tool.detail ? ` ${tool.detail}` : '');
@@ -110,6 +117,9 @@ function ToolGlyph(props: { tool: ToolLike }): JSX.Element {
   return (
     <span class="tool-glyph">
       <Switch fallback={<Icon name={toolGlyph(props.tool)} size={12} />}>
+        <Match when={queuedBehind(props.tool)}>
+          <Icon name="clock" size={12} />
+        </Match>
         <Match when={props.tool.state === 'running'}>
           <Loader
             id={internal() ? internalLoader[internal()!.kind] : actionLoader[toolAction(props.tool)]}
@@ -246,7 +256,7 @@ export function ToolRow(props: { tool: ToolLike; class?: string; trailing?: JSX.
   const title = () => props.tool.internal?.label ?? props.tool.title;
   const detail = () => (props.tool.internal ? props.tool.internal.detail : props.tool.detail);
   // A row that remounts after its call ended still shows the bar it had, so it can fill and fade out.
-  const hasBar = () => !!props.tool.progress || (props.tool.id !== undefined && progressMemory.has(props.tool.id));
+  const hasBar = () => !queuedBehind(props.tool) && (!!props.tool.progress || (props.tool.id !== undefined && progressMemory.has(props.tool.id)));
   return (
     <div
       class={props.class ? `tool-row ${props.class}` : 'tool-row'}
@@ -260,6 +270,9 @@ export function ToolRow(props: { tool: ToolLike; class?: string; trailing?: JSX.
       <span class="tool-row-title">{title()}</span>
       <Show when={detail()}>
         {text => <span class="tool-row-detail">{text().replace(/\s+/g, ' ')}</span>}
+      </Show>
+      <Show when={queuedBehind(props.tool)}>
+        {name => <span class="tool-progress-label">Queued behind {name()}</span>}
       </Show>
       <Show when={hasBar()}>
         <ToolProgress
@@ -539,7 +552,7 @@ function patchBlocks(container: HTMLElement, html: string): void {
   for (let index = same; index < next.length; index += 1) container.appendChild(next[index]);
 }
 
-function AssistantMessage(props: { text: string }): JSX.Element {
+export function AssistantMessage(props: { text: string }): JSX.Element {
   // Streaming text grows by a small chunk per engine message; re-parsing the whole message for each chunk adds up.
   // Render at most once per frame, always from the latest text.
   // A slow timer backs the frame up: hidden windows and headless screenshots get no animation frames.
@@ -577,7 +590,7 @@ function AssistantMessage(props: { text: string }): JSX.Element {
 
 /* Approvals */
 
-function ApprovalRow(props: { item: Extract<FeedItem, { kind: 'approval' }> }): JSX.Element {
+export function ApprovalRow(props: { item: Extract<FeedItem, { kind: 'approval' }> }): JSX.Element {
   const id = () => props.item.id.slice('approval:'.length);
   const pending = () => props.item.status === 'pending';
   return (
@@ -643,7 +656,7 @@ function MediaPlayer(props: { media: MediaItem; onOpen: () => void }): JSX.Eleme
 }
 
 /** Images open the full viewer from where they sit, sound and video play in place; other files open with the OS. */
-function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?: string }): JSX.Element {
+export function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?: string }): JSX.Element {
   const thumbs = new Map<string, HTMLElement>();
   const open = (media: MediaItem) => {
     if (!isImage(media)) {
@@ -713,10 +726,10 @@ function MediaEntry(props: { item: Extract<FeedItem, { kind: 'media' }>; sender?
 
 /**
  * A quiet line in the feed. One about the To-do board (`todo:` id) opens that pane on the chat's project, except
- * in a pop-out window, which has no panes.
+ * in a pop-out window, which has no panes, or while the board is turned off.
  */
 function NoteEntry(props: { chatId: string; item: Extract<FeedItem, { kind: 'note' }> }): JSX.Element {
-  const opensTodo = () => props.item.id.startsWith('todo:') && !popoutChatId();
+  const opensTodo = () => props.item.id.startsWith('todo:') && !popoutChatId() && feature('features.todo');
   return (
     <Show
       when={opensTodo()}
@@ -1111,6 +1124,9 @@ function FeedRow(props: {
           </Match>
           <Match when={item().kind === 'workflow' && (item() as Extract<FeedItem, { kind: 'workflow' }>)}>
             {workflow => <WorkflowCard chatId={props.chatId} run={workflow().run} />}
+          </Match>
+          <Match when={item().kind === 'app' && (item() as Extract<FeedItem, { kind: 'app' }>)}>
+            {app => <AppChatCard card={app().card} sessionId={props.chatId} />}
           </Match>
           <Match when={item().kind === 'tuning' && (item() as Extract<FeedItem, { kind: 'tuning' }>)}>
             {tuning => <TuningPanelCard chatId={props.chatId} panel={tuning().panel} />}

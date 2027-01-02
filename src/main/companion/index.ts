@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -10,6 +10,8 @@ import webpush from 'web-push';
 import type { BrowserState, BrowserUserCommand, BrowserUserInput, BrowserViewport } from '../../engine/browser/contract';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../engine/sidebar/view';
 import { parseByteRange } from '../byteRange';
+import { CREATIVE_FILE_HEADERS, creativeFile } from '../creativeFiles';
+import { APP_CHANNELS, allowedRequest, appChannel, channelOfMessage, type AppChannel } from './appChannels';
 import { CompanionCache, allowedPost, isChatMessage, shouldForward } from './cache';
 import { COMPANION_APP_URL, COMPANION_PROTOCOL_VERSION, type CompanionClientEnvelope, type CompanionPushPayload, type CompanionServerEnvelope, type CompanionStatus } from './protocol';
 import { QuickTunnel } from './tunnel';
@@ -52,6 +54,10 @@ interface Phone {
 	authenticated: boolean;
 	watches: Set<string>;
 	viewports: Set<string>;
+	/** The app on its screen. */
+	app: string | null;
+	/** Requests to an app that are not answered yet: the item each one acts on, when it does. */
+	asked: Map<string, { acts: boolean; item?: string }>;
 }
 /** Encode the fragment-only pair payload without leaking the token to the Pages origin. */
 export function pairUrl(publicUrl: string, token: string, name = hostname(), relayUrl?: string): string {
@@ -59,6 +65,8 @@ export function pairUrl(publicUrl: string, token: string, name = hostname(), rel
 	return `${COMPANION_APP_URL}#pair=${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
 }
 const PHONE_CHAT_LIMIT = 500;
+/** Marks a request to an app as a phone's: `phone:<phone id>:<its own request id>`. */
+const PHONE_REQUEST = 'phone:';
 const MAILBOX_INTERVAL = 5 * 60_000;
 const OFFLINE_CHAT_LIMIT = 20;
 const OFFLINE_CHAT_SIZE = 4_000_000;
@@ -138,6 +146,8 @@ export class CompanionBridge {
 	private readonly path: string;
 	private readonly cache = new CompanionCache();
 	private readonly phones = new Set<Phone>();
+	/** The chat behind each item of an app, by `<app>:<item id>`. */
+	private readonly itemChats = new Map<string, string>();
 	private browser?: CompanionBrowserHost;
 	private unsubscribeBrowser?: () => void;
 	private readonly listeners = new Set<(status: CompanionStatus) => void>();
@@ -345,6 +355,13 @@ export class CompanionBridge {
 			this.server = createServer((request, response) => {
 				const url = new URL(request.url || '/', 'http://localhost');
 				response.setHeader('Access-Control-Allow-Origin', COMPANION_APP_URL.slice(0, -1));
+				if (url.pathname.startsWith('/apps/')) {
+					void this.serveAppFile(request, response, url).catch(() => {
+						if (!response.headersSent) response.writeHead(404);
+						response.end();
+					});
+					return;
+				}
 				if (request.method !== 'GET' || !url.pathname.startsWith('/media/')) {
 					response.writeHead(404).end();
 					return;
@@ -449,6 +466,32 @@ export class CompanionBridge {
 		}
 		return this.getStatus();
 	}
+	/** `/apps/<token>/<app>/<path>`; only Creatives has files so far. */
+	private async serveAppFile(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
+		const [, , token, app, ...path] = url.pathname.split('/');
+		for (const [name, value] of Object.entries(CREATIVE_FILE_HEADERS)) response.setHeader(name, value);
+		if (!this.validToken(token || '')) {
+			response.writeHead(403).end();
+			return;
+		}
+		const readable = (request.method === 'GET' || request.method === 'HEAD') && app === 'creatives';
+		const answer = readable ? await creativeFile(path.join('/'), request.headers.range) : undefined;
+		if (!answer) {
+			response.writeHead(404).end();
+			return;
+		}
+		response.writeHead(answer.status, { ...answer.headers, 'cache-control': 'private, max-age=31536000, immutable' });
+		if (request.method === 'HEAD' || !answer.body) {
+			response.end();
+			return;
+		}
+		const { file, start, end } = answer.body;
+		const stream = createReadStream(file, { start, end });
+		stream.on('error', () => response.destroy());
+		// The phone stops a video halfway all the time; the file must not stay open.
+		response.on('close', () => stream.destroy());
+		stream.pipe(response);
+	}
 	private validToken(token: string): boolean {
 		const providedToken = Buffer.from(token);
 		const storedToken = Buffer.from(this.data.token);
@@ -475,6 +518,8 @@ export class CompanionBridge {
 			authenticated: false,
 			watches: new Set(),
 			viewports: new Set(),
+			app: null,
+			asked: new Map(),
 		};
 		this.phones.add(phone);
 		const timeout = setTimeout(() => {
@@ -518,6 +563,7 @@ export class CompanionBridge {
 					snapshot: this.cache.snapshot(),
 					mediaBase: `${this.publicUrl}/media`,
 					vapidPublicKey: this.data.vapid.publicKey,
+					apps: APP_CHANNELS.map(channel => channel.id),
 				});
 				this.announce();
 				return;
@@ -577,9 +623,16 @@ export class CompanionBridge {
 				}).catch(() => undefined);
 			}
 			else if (value.type === 'post') {
-				if (allowedPost(value.message)) {
+				const channel = allowedRequest(value.message);
+				if (channel) {
+					this.ask(phone, channel, value.message as unknown as Record<string, unknown>);
+				}
+				else if (allowedPost(value.message)) {
 					this.deliver(value.message, phone.chatId);
 				}
+			}
+			else if (value.type === 'watchApp') {
+				phone.app = typeof value.app === 'string' && appChannel(value.app) ? value.app : null;
 			}
 			else if (value.type === 'outbox' && Array.isArray(value.ops)) {
 				void this.outbox.apply(value.ops).then(({ ids }) => this.send(phone, { type: 'outboxAck', ids })).catch(() => undefined);
@@ -607,6 +660,45 @@ export class CompanionBridge {
 	private deliver(message: SidebarWebviewMessage, openChatId: string | null): boolean {
 		this.markPhoneChat(postChatId(message, openChatId));
 		return this.post(message) !== false;
+	}
+	/** Passes a phone's request on to an app. The answer finds its way back by the request id. */
+	private ask(phone: Phone, channel: AppChannel, message: Record<string, unknown>): void {
+		const requestId = message.requestId as string;
+		phone.asked.set(requestId, {
+			acts: channel.acts?.includes(message.type as string) === true,
+			...(typeof message.id === 'string' ? { item: message.id } : {}),
+		});
+		if (this.post({ ...message, requestId: `${PHONE_REQUEST}${phone.id}:${requestId}` }) !== false) return;
+		phone.asked.delete(requestId);
+		this.sendApp(phone, { type: channel.reply, requestId, ok: false, message: 'Unify is still starting on your PC. Try again in a moment.' });
+	}
+	/** App messages are not part of the sidebar's own message types. */
+	private sendApp(phone: Phone, message: Record<string, unknown>): void {
+		this.send(phone, { type: 'host', message: message as unknown as SidebarHostMessage });
+	}
+	/** Sends an app's message to the phones it is for. */
+	private forwardApp(channel: AppChannel, reply: boolean, message: Record<string, unknown>): void {
+		for (const [item, chatId] of channel.itemChats?.(message) || []) this.itemChats.set(`${channel.id}:${item}`, chatId);
+		if (reply) {
+			const id = typeof message.requestId === 'string' ? message.requestId : '';
+			const phone = [...this.phones].find(other => id.startsWith(`${PHONE_REQUEST}${other.id}:`));
+			if (!phone) return;
+			const requestId = id.slice(PHONE_REQUEST.length + phone.id.length + 1);
+			const asked = phone.asked.get(requestId);
+			phone.asked.delete(requestId);
+			if (asked?.acts && message.ok === true) {
+				// Starting one names it in the answer; everything else named it in the request.
+				const item = asked.item ?? channel.itemChats?.(message)[0]?.[0];
+				if (item) this.markPhoneChat(this.itemChats.get(`${channel.id}:${item}`));
+			}
+			this.sendApp(phone, { ...message, requestId });
+			return;
+		}
+		for (const phone of this.phones) {
+			if (!phone.authenticated || phone.app !== channel.id) continue;
+			if (phone.socket.bufferedAmount > 1_000_000 && channel.canSkip?.(message)) continue;
+			this.sendApp(phone, message);
+		}
 	}
 	/** Asks the engine to replay one chat and sends what it answers to this phone only. */
 	private async sendOfflineChat(phone: Phone, chatId: string): Promise<void> {
@@ -637,6 +729,11 @@ export class CompanionBridge {
 		if (!value || typeof value !== 'object' || typeof (value as {
 			type?: unknown;
 		}).type !== 'string') {
+			return;
+		}
+		const app = channelOfMessage((value as { type: string }).type);
+		if (app) {
+			this.forwardApp(app.channel, app.reply, value as Record<string, unknown>);
 			return;
 		}
 		const message = value as SidebarHostMessage;

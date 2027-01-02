@@ -19,6 +19,7 @@ import { feature, featureDefinitions, setFeature, type FeatureDefinition, type F
 
 export type SectionId =
   | 'appearance'
+  | 'features'
   | 'motion'
   | 'chats'
   | 'agents'
@@ -55,6 +56,12 @@ export const sections: SectionInfo[] = [
       ...designOrder.map(id => designs[id].name),
       'oled size text',
     ].join(' ').toLowerCase(),
+  },
+  {
+    id: 'features',
+    title: 'Features',
+    lede: 'Turn off what you do not use. Agents stop knowing about it too. What you saved is kept and comes back when you turn it on again.',
+    keywords: 'disable enable hide remove todo to-do tools',
   },
   { id: 'motion', title: 'Motion', lede: 'How things move. The real value always changes at once; motion is only for show.' },
   { id: 'chats', title: 'Chats', lede: 'The Chats panel, panes and what each message carries.' },
@@ -119,6 +126,7 @@ export interface SettingRow {
 
 const groupSection: Record<FeatureDefinition['group'], SectionId> = {
   Appearance: 'appearance',
+  Features: 'features',
   Motion: 'motion',
   Agents: 'agents',
   Knowledge: 'knowledge',
@@ -218,7 +226,7 @@ const engineFeatures: { key: EngineFeatureKey; section: SectionId; label: string
   { key: 'activityRail', section: 'chats', label: 'Activity colours', description: 'Chats show gray while running, amber when they need you and blue when they finished while you were elsewhere.' },
   { key: 'autoName', section: 'chats', label: 'Name chats automatically', description: 'A name model turns your first message into a short title. Renaming a chat yourself keeps your name.' },
   { key: 'editorContext', section: 'chats', label: 'Send editor context', description: 'Adds your open files, cursor position, selection and diagnostics to each message.' },
-  { key: 'voice', section: 'chats', label: 'Voice input', description: 'Talk instead of typing in any text box. The words appear as you speak, and Whisper runs on this PC.' },
+  { key: 'voice', section: 'chats', label: 'Voice input', description: 'Talk instead of typing in any text box. The words appear as you speak, and nothing leaves this PC.' },
   { key: 'mirror', section: 'agents', label: 'Private workspace copy', description: "Each new chat edits its own copy of the workspace. Turn off to let agents edit your real files. Applies to new chats." },
   { key: 'reviewAgent', section: 'agents', label: 'Separate review agent', description: 'A separate read-only agent reviews each /job round. When off, the chat agent reviews its own work.' },
   { key: 'smartAuto', section: 'agents', label: 'Smart Auto', description: 'Adds Smart Auto to the model menu: a small model trained on your past chats scores the complexity of each message and picks the model for that range.' },
@@ -332,6 +340,22 @@ function engineExtraRows(): SettingRow[] {
       parent: 'engine:autoCompact',
       read: () => viewState.autoCompactTokens,
       write: value => post({ type: 'saveAutoCompactTokens', tokens: Number(value) }),
+    },
+    {
+      key: 'engine:voiceModel',
+      section: 'chats',
+      label: 'Voice model',
+      description: 'Automatic uses Parakeet, which is more accurate, while your graphics card has memory to spare, and small Whisper when it does not.',
+      kind: 'select',
+      options: [
+        { value: 'auto', label: 'Automatic' },
+        { value: 'small', label: 'Whisper (small)' },
+        { value: 'parakeet', label: 'Parakeet' },
+      ],
+      parent: 'engine:voice',
+      shown: () => viewState.voiceAvailable,
+      read: () => viewState.voiceModel,
+      write: value => post({ type: 'saveVoiceModel', model: value as typeof viewState.voiceModel }),
     },
     {
       key: 'engine:processPriority',

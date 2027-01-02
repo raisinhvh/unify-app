@@ -17,6 +17,7 @@ import {
 const MAIN = { kind: 'main' };
 const BUILDER = { kind: 'subagent', profile: 'Builder' };
 const OTHER = { kind: 'subagent', profile: 'Other' };
+const CREATIVES = { kind: 'creatives' };
 const createdRoots = [];
 
 after(async () => {
@@ -96,6 +97,17 @@ test('appliesTo routes every audience kind to the right agent', () => {
   assert.equal(appliesTo(['main', 'profile:Builder'], BUILDER), true);
   assert.equal(appliesTo([], MAIN), true);
   assert.equal(appliesTo(undefined, OTHER), true);
+});
+
+test('agents in Creatives only get what names them', () => {
+  for (const enabled of [true, false]) {
+    assert.equal(appliesTo(['everyone'], CREATIVES, { enabled }), false);
+    assert.equal(appliesTo([], CREATIVES, { enabled }), false);
+    assert.equal(appliesTo(['subagents', 'main'], CREATIVES, { enabled }), false);
+    assert.equal(appliesTo(['everyone', 'creatives'], CREATIVES, { enabled }), true);
+  }
+  assert.equal(appliesTo(['creatives'], MAIN, { enabled: true }), false);
+  assert.equal(appliesTo(['creatives'], BUILDER, { enabled: true }), false);
 });
 
 test('knowledge.audiences off makes every rule apply to everyone', () => {

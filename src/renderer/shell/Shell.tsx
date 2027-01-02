@@ -13,9 +13,9 @@
  * The layout menu (LayoutMenu) sits in the title strip of the content area, on the chats route only.
  *
  * Rail: Chats, then Panes, which opens the pane menu (PaneMenu, to the right of the button): Files (with
- * editor.enabled), Terminal, Source Control, Interfaces and To-do. Picking one closes the menu, moves to the chats route and
+ * editor.enabled), Terminal, Source Control, Interfaces and To-do (with their features) and Creatives (once enabled in Apps). Picking one closes the menu, moves to the chats route and
  * opens that pane (openPane). Panes is highlighted while the focused pane on the chats route is one of those kinds.
- * Turning editor.enabled off closes the Files pane. A divider, then Knowledge, Toolpacks, Agents and Providers,
+ * Turning off a feature closes its panes (PaneMenu `paneFeatures`) and hides its screen (`routeFeatures`). A divider, then Knowledge, Apps, Toolpacks, Agents and Providers,
  * which are routes with their own screen; Hub with toolpacks.hub (hubEnabled); the rail usage meter with usage.railMeter. A persisted `files` route
  * opens the Files pane and moves to chats; Knowledge panes from older layouts are closed (it is a screen now).
  * When the route on screen turns unavailable, the Shell goes back to chats.
@@ -32,6 +32,8 @@ import { ShutdownOverlay } from '../components/ShutdownOverlay';
 import { createSpring, Presence } from '../motion';
 import { readPersisted, writePersisted } from '../persist';
 import { navigate, railRoutes, route, type RouteId } from '../router';
+import { appEnabled, apps } from '../screens/apps/registry';
+import { closeApp, openAppId } from '../screens/apps/state';
 import { ChatsPanel, placeChatFromList } from '../screens/chats/ChatsPanel';
 import { Home } from '../screens/chats/Home';
 import { hubEnabled } from '../screens/hub/hubAdapter';
@@ -39,21 +41,29 @@ import { SetupWizard, shouldShowSetup } from '../screens/setup/SetupWizard';
 import { updatePending, updateSnapshot } from '../screens/updates/updateState';
 import { routeHasScreen, screenFor } from '../screens';
 import { setChatVisibilityCheck, viewState } from '../store';
-import { feature } from '../store/features';
+import { feature, type FeatureId } from '../store/features';
 import { closePane, focusedChatId, focusedPane, isChatOnScreen, openChats, openPane, panes, setPoppedOutChats } from './layout';
 import { LayoutMenu } from './LayoutMenu';
 import { NavRail, type NavRailItem } from './NavRail';
 import { PaneContent, EmptySlot } from './PaneContent';
-import { isMenuPaneKind, PaneMenu, type MenuPaneKind } from './PaneMenu';
+import { isMenuPaneKind, paneAvailable, PaneMenu, type MenuPaneKind } from './PaneMenu';
 import { PaneGrid } from './PaneGrid';
 import './shell.css';
 
 const panelWidth = 280;
 
+/** Routes that belong to a feature the user can turn off in Settings. */
+const routeFeatures: Partial<Record<RouteId, FeatureId>> = {
+  interfaces: 'features.interfaces',
+  workflows: 'features.workflows',
+  checks: 'features.checks',
+};
+
 /** Whether a route may show right now (its feature toggle is on). */
 function routeAvailable(id: RouteId): boolean {
   if (id === 'hub') return hubEnabled();
-  return true;
+  const needed = routeFeatures[id];
+  return !needed || feature(needed);
 }
 
 /** Rail id of the entry that opens the pane menu. */
@@ -119,16 +129,29 @@ export function Shell(): JSX.Element {
     }
   });
 
-  // Turning the editor off takes its Files pane with it.
+  // Turning a feature off takes its panes with it (the editor's Files pane, To-do, Interfaces, Workflows).
   createEffect(() => {
-    if (feature('editor.enabled')) return;
     for (const pane of panes()) {
-      if (pane.kind === 'files') closePane(pane.id);
+      if (!paneAvailable(pane.kind)) closePane(pane.id);
+    }
+  });
+
+  // An app that is turned off closes, in the main screen and in panes. Waits for the values, like the routes below.
+  createEffect(() => {
+    if (!Object.keys(viewState.unifyFeatures ?? {}).length) return;
+    for (const app of apps) {
+      if (appEnabled(app.id)) continue;
+      if (openAppId() === app.id) closeApp();
+      for (const pane of panes()) {
+        if (pane.kind === app.id) closePane(pane.id);
+      }
     }
   });
 
   // A toggle that hides the route on screen (or a persisted route that is off) sends the window back to chats.
+  // The engine sends the values changed in Settings. Until any arrive, a persisted route stays, or a restart would lose it.
   createEffect(() => {
+    if (!Object.keys(viewState.unifyFeatures ?? {}).length) return;
     if (!routeAvailable(route())) navigate('chats');
   });
 
@@ -155,6 +178,11 @@ export function Shell(): JSX.Element {
     if (id === 'chats') {
       if (onChats()) setPanelOpen(!panelOpen());
       else navigate('chats');
+      return;
+    }
+    // A second click leaves the open app for the list of apps.
+    if (id === 'apps' && route() === 'apps') {
+      closeApp();
       return;
     }
     navigate(id as RouteId);

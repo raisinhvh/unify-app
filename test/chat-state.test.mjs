@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 const source = await readFile('src/engine/extension.ts', 'utf8');
 const bundle = await build({
   stdin: { contents: source + '\nexport { ExtensionHost, UnifySidebarProvider, WorkspaceMirror };', resolveDir: resolve('src/engine'), loader: 'ts' },
-  bundle: true, loader: { '.sh': 'text' }, write: false, platform: 'node', format: 'esm',
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' }, write: false, platform: 'node', format: 'esm',
   logOverride: { 'import-is-undefined': 'silent' },
   plugins: [{ name: 'vscode-stub', setup(builder) {
     builder.onResolve({ filter: /^vscode$/ }, () => ({ path: 'vscode', namespace: 'stub' }));
@@ -32,7 +32,7 @@ function navigationHost(records) {
     active: records[0], chats: new Map(), chatLoads: new Map(), promptStarts: new Map(), messageWakes: new Map(), deletedSessions: new Set(),
     placesByChat: new Map(),
     transcripts: new Map(), timelines: {}, modelChoices: {}, selectedModel: 'Model',
-    context: { globalStorageUri: { fsPath: '/storage' }, workspaceState: {
+    context: { extensionPath: '/app', globalStorageUri: { fsPath: '/storage' }, workspaceState: {
       get: (key, fallback) => store.has(key) ? store.get(key) : fallback,
       update: (key, value) => { store.set(key, value); return Promise.resolve(); },
     } },
@@ -749,6 +749,26 @@ test('subagents whose results are held announce the end when the last one stops'
   host.backgroundSettled(chat);
   assert.equal(finished(), 1);
   assert.equal(turns.length, 1);
+});
+
+test('turns Unify starts itself after an announced end are not announced again', async () => {
+  const { host, turns, finished } = finishingChat(() => {});
+  await host.sendPrompt('first');
+  for (const text of ['A message from another agent', 'Another one']) {
+    await host.sendPrompt(text, undefined, [], 'one', 'queue', { internal: true });
+  }
+  assert.equal(turns.length, 3);
+  assert.equal(finished(), 1);
+  // The next turn of the user is announced as usual.
+  await host.sendPrompt('second', undefined, [], 'one');
+  assert.equal(finished(), 2);
+});
+
+test('a scheduled job announces its end', async () => {
+  const { host, finished } = finishingChat(() => {});
+  await host.sendPrompt('first');
+  await host.sendPrompt('job', undefined, [], 'one', 'queue', { internal: true, job: true });
+  assert.equal(finished(), 2);
 });
 
 test('idle Claude sessions reset only above the hint', async () => {

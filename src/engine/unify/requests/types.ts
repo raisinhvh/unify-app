@@ -152,7 +152,8 @@ export type FilesReply =
 
 export type KnowledgeKind = 'rule' | 'skill' | 'memory';
 export type KnowledgeScope = 'global' | 'project';
-export type Audience = 'everyone' | 'main' | 'subagents' | `profile:${string}`;
+/** `everyone` is the main agent and every subagent; agents in Creatives only get what names `creatives`. */
+export type Audience = 'everyone' | 'main' | 'subagents' | 'creatives' | `profile:${string}`;
 
 export interface KnowledgeItem {
   id: string;

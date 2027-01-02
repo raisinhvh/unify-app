@@ -14,6 +14,8 @@ export interface ProcessSample {
   command: string;
   cpuMs: number;
   ioBytes: number;
+  /** When the process started (epoch milliseconds), if known. */
+  startedAt?: number;
 }
 
 export interface StuckCommand {
@@ -124,8 +126,18 @@ function isMeaningfulActivity(deltaCpu: number, deltaIo: number, elapsedMs: numb
   );
 }
 
+/** How a runtime's per-command processes are found; the defaults fit Unify's own runtime. */
+export interface RunnerRules {
+  find?: (samples: ProcessSample[], rootPid: number) => ProcessSample[];
+  label?: (runner: ProcessSample) => string;
+  /** Idle time before this runner counts as stuck, given the one the user set. */
+  idleMs?: (runner: ProcessSample, idleMs: number) => number;
+}
+
 export class StuckCommandTracker {
   private readonly runners = new Map<number, RunnerActivity>();
+
+  constructor(private readonly rules: RunnerRules = {}) {}
 
   /**
    * Feed one snapshot. Activity of a runner = sum of cpuMs and ioBytes over the runner's descendants
@@ -135,7 +147,7 @@ export class StuckCommandTracker {
    * runners that disappeared). A runner with no descendants yet is not reported.
    */
   update(samples: ProcessSample[], rootPid: number, idleMs: number, now: number): StuckCommand[] {
-    const runners = commandRunners(samples, rootPid);
+    const runners = (this.rules.find ?? commandRunners)(samples, rootPid);
     const alive = new Set(runners.map(runner => runner.pid));
     for (const pid of [...this.runners.keys()]) {
       if (!alive.has(pid)) this.runners.delete(pid);
@@ -180,9 +192,9 @@ export class StuckCommandTracker {
         continue;
       }
       const idleMsNow = now - state.since;
-      if (!state.reported && idleMsNow >= idleMs) {
+      if (!state.reported && idleMsNow >= (this.rules.idleMs?.(runner, idleMs) ?? idleMs)) {
         state.reported = true;
-        stuck.push({ runnerPid: runner.pid, command: commandLabel(runner.command), idleMs: idleMsNow });
+        stuck.push({ runnerPid: runner.pid, command: this.rules.label?.(runner) ?? commandLabel(runner.command), idleMs: idleMsNow });
       }
     }
     return stuck;
@@ -193,7 +205,8 @@ const SAMPLE_TIMEOUT_MS = 20_000;
 const WINDOWS_SAMPLE_SCRIPT = [
   "@(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine,",
   "@{Name='Cpu100ns';Expression={[long]$_.KernelModeTime + [long]$_.UserModeTime}},",
-  "@{Name='IoBytes';Expression={[long]$_.ReadTransferCount + [long]$_.WriteTransferCount}})",
+  "@{Name='IoBytes';Expression={[long]$_.ReadTransferCount + [long]$_.WriteTransferCount}},",
+  "@{Name='StartedMs';Expression={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }}})",
   '| ConvertTo-Json -Compress',
 ].join(' ');
 
@@ -236,22 +249,24 @@ async function sampleWindows(): Promise<ProcessSample[]> {
       command: item.CommandLine === null || item.CommandLine === undefined ? '' : String(item.CommandLine),
       cpuMs: cpu100nsToMs(item.Cpu100ns),
       ioBytes: Number(item.IoBytes) || 0,
+      ...(Number(item.StartedMs) > 0 ? { startedAt: Number(item.StartedMs) } : {}),
     };
   });
 }
 
 async function samplePosix(): Promise<ProcessSample[]> {
-  const output = await runProgram('ps', ['-A', '-o', 'pid=,ppid=,time=,args=']);
+  const output = await runProgram('ps', ['-A', '-o', 'pid=,ppid=,time=,etime=,args=']);
   const samples: ProcessSample[] = [];
   for (const line of output.split('\n')) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s?(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s?(.*)$/.exec(line);
     if (!match) continue;
     samples.push({
       pid: Number(match[1]),
       ppid: Number(match[2]),
-      command: match[4] ?? '',
+      command: match[5] ?? '',
       cpuMs: parseCpuTime(match[3]),
       ioBytes: 0,
+      startedAt: Date.now() - parseCpuTime(match[4]),
     });
   }
   return samples;
@@ -328,6 +343,7 @@ export interface StuckWatchdogOptions {
   stop?: (runnerPid: number, samples: ProcessSample[]) => Promise<void>;
   onStuck: (command: StuckCommand) => void;
   now?: () => number;
+  rules?: RunnerRules;
 }
 
 /** Polls with an unref'd timer; no overlapping ticks; errors in a tick are swallowed. */
@@ -336,7 +352,7 @@ export function startStuckCommandWatchdog(options: StuckWatchdogOptions): { stop
   const sample = options.sample ?? sampleProcesses;
   const stopCommandTree = options.stop ?? stopCommand;
   const now = options.now ?? Date.now;
-  const tracker = new StuckCommandTracker();
+  const tracker = new StuckCommandTracker(options.rules);
   let running = false;
 
   async function tick(): Promise<void> {

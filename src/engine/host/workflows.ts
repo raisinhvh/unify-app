@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import type { DelegateResult } from '../delegate/host';
 import type { Actor, Chat } from './types';
 import { WAIT_WORKFLOWS } from '../workflows/types';
+import { WAIT_GAVE_WAY } from '../runtime/toolQueue';
 import type { RunWorkflowArgs, WorkflowRun } from '../workflows/types';
 import { appendRunRecord, isTrusted, newRunDir, resolveWorkflow, trustWorkflow, validateInputs, workflowHash } from '../workflows/store';
 import { startWorkflow, workflowCommand, WorkflowProcess } from '../workflows/runner';
@@ -143,12 +144,18 @@ export async function waitWorkflows(this: ExtensionHost, chat: Chat, owner: stri
   const pending = runs.filter(run => !run.result);
   let timer: NodeJS.Timeout | undefined;
   let poll: NodeJS.Timeout | undefined;
+  let gaveWay = false;
+  // Claude Code starts the other calls of the same message only after this one returns.
+  const holdsCalls = (): boolean => owner === chat.ownerId
+    ? chat.cli.waitHoldsCalls()
+    : [...this.childRuns].find(child => child.owner === owner)?.waitHoldsCalls?.() ?? false;
   if (pending.length && seconds > 0) {
     const timeout = new Promise<void>(resolve => { timer = setTimeout(resolve, seconds * 1000); });
     // Cancelling the turn ends the wait; the runs themselves keep going.
     const stopped = new Promise<void>(resolve => {
       poll = setInterval(() => {
-        if (chat.cancelRequested) resolve();
+        if (holdsCalls()) gaveWay = true;
+        if (gaveWay || chat.cancelRequested) resolve();
       }, 200);
     });
     const finished = args.any === true
@@ -168,6 +175,7 @@ export async function waitWorkflows(this: ExtensionHost, chat: Chat, owner: stri
     .map(run => `### ${run.name} (${run.runId})${run.result?.isError ? ' FAILED' : ''}\n${run.result?.text}`);
   const running = runs.filter(run => !run.result).map(run => `${run.name} (${run.runId})`);
   const text = [
+    gaveWay && running.length ? WAIT_GAVE_WAY : '',
     reports.join('\n\n'),
     running.length ? `Still running: ${running.join(', ')}. Their results arrive as messages unless you wait again.` : '',
     unknown.length ? `Unknown ids: ${unknown.join(', ')}.` : '',

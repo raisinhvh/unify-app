@@ -65,6 +65,54 @@
   background-color: var(--fill-hover);
 }
 
+/* An app's row: two lines beside a small picture, so what it does now has room. */
+.activity-app-row {
+  height: 44px;
+  gap: 10px;
+}
+
+.activity-app-open {
+  cursor: pointer;
+}
+
+.activity-app-open:hover {
+  background-color: var(--fill-hover);
+}
+
+.activity-app-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--hover);
+  color: var(--text2);
+}
+
+.activity-app-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-app-title,
+.activity-app-status {
+  overflow: hidden;
+  line-height: 16px;
+  text-overflow: ellipsis;
+}
+
+.activity-app-status {
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+}
+
+.activity-app-status.waiting {
+  color: color-mix(in srgb, var(--warn) 65%, var(--text));
+}
+
 /* The browser row: the title area opens the browser, Close sits at the end like a background row's Stop. */
 .activity-browser-row:hover {
   background-color: var(--fill-hover);

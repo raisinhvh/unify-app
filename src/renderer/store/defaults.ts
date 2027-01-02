@@ -45,6 +45,7 @@ export function defaultViewState(): RendererViewState {
     autoCompactTokens: 70_000,
     voiceCommands: [],
     voiceAvailable: false,
+    voiceModel: 'auto',
     processPriority: 'normal',
     slashCommands: [],
     jobs: {},

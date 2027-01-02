@@ -16,6 +16,9 @@ import * as path from 'path';
 export type UnifyFeatureValue = boolean | number | string;
 
 export const ENGINE_FEATURE_DEFAULTS = {
+  /** Apps are off until the user enables them in the Apps screen; nothing else mentions or runs an app that is off. */
+  'apps.creatives': false,
+  'apps.scheduler': false,
   'agents.messaging': true,
   'agents.messaging.scope': 'everyone',
   'agents.blockNativeAgents': true,
@@ -36,6 +39,15 @@ export const ENGINE_FEATURE_DEFAULTS = {
   'toolpacks.autoUpdate': false,
   'power.shutdownWhenIdle': false,
   'power.rememberArmed': false,
+  /** Parts of Unify the user can turn off, for agents too (optionalFeatures.ts). */
+  'features.todo': true,
+  'features.interfaces': true,
+  'features.tuning': true,
+  'features.checks': true,
+  'features.workflows': true,
+  'features.browser': true,
+  'features.images': true,
+  'features.sounds': true,
 } as const satisfies Record<string, UnifyFeatureValue>;
 
 export type EngineFeatureId = keyof typeof ENGINE_FEATURE_DEFAULTS;

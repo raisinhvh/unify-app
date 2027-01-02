@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { ToolpackResult } from '../toolpacks/types';
+import { offFeatures } from '../unify/optionalFeatures';
 import { getUnifyFeature } from '../unify/settings';
 import { DelegateTaskQueue } from './limits';
 import { handleAgentMessagingTool, messagingEnabled, takeOwnerInboxBlock } from './messaging';
@@ -8,7 +9,7 @@ import { isAgentMessagingTool } from './messagingProtocol';
 
 export interface DelegateAgentInfo { name: string; description?: string; mode: 'read-only' | 'edit'; model: string }
 export interface DelegateResult extends ToolpackResult { skipListChanged?: boolean }
-export interface DelegateToolInfo { name: string; description: string; inputSchema: Record<string, unknown>; _meta?: Record<string, unknown> }
+export interface DelegateToolInfo { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown>; _meta?: Record<string, unknown> }
 
 export interface DelegateHandlers {
     describe(owner: string): DelegateAgentInfo[];
@@ -59,7 +60,7 @@ export class DelegateHost {
         try { body = JSON.parse(raw) as typeof body; } catch { send(400, { error: 'bad json' }); return; }
         const owner = typeof body.owner === 'string' ? body.owner : '';
         try {
-            if (req.url === '/describe') send(200, { agents: handlers.describe(owner), tools: handlers.tools(owner), batching: handlers.batching?.(owner) === true, messaging: messagingEnabled() });
+            if (req.url === '/describe') send(200, { agents: handlers.describe(owner), tools: handlers.tools(owner), batching: handlers.batching?.(owner) === true, messaging: messagingEnabled(), off: offFeatures() });
             // Mail waiting for this bridge's agent, appended to its next tool result by the MCP server.
             else if (req.url === '/inbox') send(200, { text: takeOwnerInboxBlock(owner) });
             else if (req.url === '/call' && typeof body.tool === 'string') {

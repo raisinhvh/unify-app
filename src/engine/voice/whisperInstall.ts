@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { run } from '../runtime/dependencies';
+import { fetchPinned, type PinnedFile } from './pinnedDownload';
 
 /** Paths to a ready whisper.cpp install. */
 export interface WhisperEngine {
@@ -12,13 +12,6 @@ export interface WhisperEngine {
   model: string;
 }
 
-interface PinnedFile {
-  url: string;
-  sha256: string;
-  size: number;
-}
-
-// Pinned so a new upstream build can't change what runs on the user's machine.
 const BUILD_TAG = 'b5454';
 const BUILD: PinnedFile = {
   url: `https://github.com/ggml-org/whisper.cpp/releases/download/${BUILD_TAG}/whisper-bin-x64.zip`,
@@ -33,7 +26,6 @@ const MODEL: PinnedFile = {
 };
 /** Total bytes a first install downloads, for the progress message. */
 export const WHISPER_DOWNLOAD_BYTES = BUILD.size + MODEL.size;
-const STALL_TIMEOUT = 60_000;
 
 function paths(root: string): WhisperEngine & { build: string } {
   const build = join(root, BUILD_TAG);
@@ -49,41 +41,6 @@ function paths(root: string): WhisperEngine & { build: string } {
 export function installedWhisper(root: string): WhisperEngine | undefined {
   const { cli, server, model } = paths(root);
   return existsSync(server) && existsSync(model) ? { cli, server, model } : undefined;
-}
-
-/** Downloads one pinned file, checking its hash; `onBytes` gets each chunk's length. */
-async function fetchPinned(file: PinnedFile, destination: string, onBytes: (count: number) => void): Promise<void> {
-  const controller = new AbortController();
-  let stall = setTimeout(() => controller.abort(), STALL_TIMEOUT);
-  const partial = `${destination}.part`;
-  try {
-    const response = await fetch(file.url, { signal: controller.signal, redirect: 'follow' });
-    if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${file.url}`);
-    const hash = createHash('sha256');
-    const output = createWriteStream(partial);
-    let total = 0;
-    try {
-      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-        clearTimeout(stall);
-        stall = setTimeout(() => controller.abort(), STALL_TIMEOUT);
-        total += chunk.length;
-        if (total > file.size) throw new Error(`Download is larger than expected: ${file.url}`);
-        hash.update(chunk);
-        if (!output.write(chunk)) await new Promise<void>(resolve => output.once('drain', () => resolve()));
-        onBytes(chunk.length);
-      }
-    } finally {
-      await new Promise<void>(resolve => output.end(() => resolve()));
-    }
-    if (hash.digest('hex') !== file.sha256) throw new Error(`Downloaded file failed its SHA-256 check: ${file.url}`);
-    await rename(partial, destination);
-  } catch (error) {
-    await rm(partial, { force: true }).catch(() => undefined);
-    if (controller.signal.aborted) throw new Error(`Download stalled: ${file.url}`);
-    throw error;
-  } finally {
-    clearTimeout(stall);
-  }
 }
 
 /** Downloads whatever is missing of whisper.cpp and its English model; `onProgress` gets 0..1. */

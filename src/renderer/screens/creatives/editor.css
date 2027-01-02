@@ -1,0 +1,186 @@
+/*
+ * The layered picture and what lies over it: the user's selection, its handles and guides, and the mark that shows
+ * where the agent is working. Everything here sits on a picture of any colour, so lines carry a thin dark edge.
+ */
+.creative-composed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: repeating-conic-gradient(
+    color-mix(in srgb, var(--text) 10%, var(--surface)) 0 25%,
+    color-mix(in srgb, var(--text) 4%, var(--surface)) 0 50%
+  ) 0 0 / 20px 20px;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+.creative-composed.shown {
+  opacity: 1;
+}
+
+/* Tool switch in the header */
+.creative-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-control);
+}
+
+.creative-tools button {
+  padding: 0 10px;
+  border-radius: calc(var(--radius-control) - 2px);
+  color: var(--text2);
+  white-space: nowrap;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.creative-tools button:hover {
+  color: var(--text);
+}
+
+.creative-tools button[aria-pressed='true'] {
+  background: var(--fill-selected);
+  color: var(--text);
+}
+
+/* The user's selection */
+.creative-edit {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+.creative-edit-frame {
+  position: relative;
+  flex: none;
+}
+
+.creative-guide {
+  position: absolute;
+  z-index: 2;
+  background: var(--accent);
+  box-shadow: 0 0 0 0.5px var(--on-accent);
+  pointer-events: none;
+}
+
+.creative-guide.down {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.creative-guide.across {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.creative-outline {
+  position: absolute;
+  outline: 1.5px solid var(--on-picture);
+  box-shadow: 0 0 0 2.5px var(--on-picture-edge), inset 0 0 0 1px var(--on-picture-edge);
+  pointer-events: none;
+}
+
+.creative-outline.hovered {
+  outline-width: 1px;
+  box-shadow: 0 0 0 1.5px var(--on-picture-edge);
+  opacity: 0.8;
+}
+
+.creative-outline.hidden {
+  display: block;
+  outline-style: dashed;
+  box-shadow: none;
+}
+
+.creative-outline.cropping {
+  outline-width: 1px;
+}
+
+.creative-handle,
+.creative-rotate {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.creative-handle::after,
+.creative-rotate::after {
+  content: '';
+  position: absolute;
+  inset: 4.5px;
+  border: 1px solid rgb(0 0 0 / 0.7);
+  border-radius: 2px;
+  background: var(--on-picture);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+.creative-rotate {
+  left: 50%;
+}
+
+.creative-rotate::after {
+  border-radius: 50%;
+}
+
+.creative-readout {
+  position: absolute;
+  z-index: 3;
+  padding: 3px 7px;
+  border-radius: var(--radius-small);
+  background: rgb(12 11 10 / 0.86);
+  color: var(--on-picture);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.creative-crop-ghost {
+  position: absolute;
+  max-width: none;
+  opacity: 0.35;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Where the agent works */
+.creative-director {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+
+.creative-outline.agent {
+  top: 0;
+  left: 0;
+  outline: 2px solid var(--accent);
+  /* The accent is light or dark with the theme, and --on-accent is always the other one. */
+  box-shadow: 0 0 0 3px var(--on-accent), inset 0 0 0 1px var(--on-accent);
+}
+
+.creative-director-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--on-accent), 0 1px 4px rgb(0 0 0 / 0.35);
+  color: var(--on-accent);
+  line-height: 24px;
+  white-space: nowrap;
+}

@@ -1,0 +1,1068 @@
+/*
+ * Creatives, the work view. The picture is the hero: everything around it is flat, quiet and separated by single
+ * hairlines. Colours only through theme variables; what is drawn on top of a picture is the exception (marks and
+ * their hints), because a picture can have any colour: near white with a dark edge stays visible on all of them.
+ */
+.creatives {
+  --on-picture: #fbf8f3;
+  --on-picture-edge: rgb(0 0 0 / 0.55);
+  --creative-warn: color-mix(in srgb, var(--warn) 65%, var(--text));
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+}
+
+.creatives p,
+.creatives h1,
+.creatives h2,
+.creatives h3,
+.creatives h4,
+.creatives ul {
+  margin: 0;
+  padding: 0;
+}
+
+.creatives-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 0 20px;
+  border-bottom: var(--line-divider);
+}
+
+.creatives-header-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -8px;
+}
+
+.creatives-back .icon {
+  transform: rotate(180deg);
+}
+
+.creatives-header h1 {
+  white-space: nowrap;
+}
+
+.creatives-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.creatives-project {
+  min-width: 0;
+  max-width: 260px;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text2);
+}
+
+.creative-export {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 168px;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  overflow: hidden;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  color: var(--text2);
+}
+
+.creative-export-words {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+}
+
+.creative-export-percent {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.creative-export-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  overflow: hidden;
+  background: var(--fill-hover);
+}
+
+.creative-export-track > span {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transition: transform 180ms ease-out;
+}
+
+/* The notice opens inside this screen instead of under the title bar. */
+.creatives > .notice-slot {
+  position: relative;
+  top: 0;
+  right: 0;
+  left: 0;
+  flex: none;
+  margin: calc(10px * var(--notice-progress, 0)) 12px;
+}
+
+/* Shared small parts */
+.creative-quiet {
+  color: var(--text3);
+}
+
+.creative-strong {
+  font-weight: var(--weight-heading, 600);
+}
+
+.creative-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creatives .button-secondary.active {
+  background: var(--fill-selected);
+  border-color: var(--text3);
+}
+
+.creative-danger,
+.creative-danger.button-text:hover:not(:disabled) {
+  color: var(--del);
+}
+
+/* The sides glide with their own width and height, so the block starts in the corner of its list. */
+.creative-glide {
+  right: auto;
+}
+
+.creative-image {
+  position: relative;
+  overflow: hidden;
+}
+
+.creative-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.creative-crop {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--hover);
+}
+
+.creative-crop-picture {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+}
+
+/* Work view */
+.creatives-work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.creatives-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.creatives-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 20px 16px;
+}
+
+.creatives-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 320px;
+  min-height: 0;
+  padding: 14px 0 0;
+  border-left: var(--line-divider);
+}
+
+/* List of creatives */
+.creative-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 252px;
+  min-height: 0;
+  border-right: var(--line-divider);
+}
+
+.creative-list-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 18px 18px 10px;
+  white-space: nowrap;
+}
+
+.creative-cards {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 10px 16px;
+}
+
+.creative-card-selected {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  border-radius: var(--radius-card);
+  background: var(--fill-selected);
+  pointer-events: none;
+}
+
+.creative-card {
+  position: relative;
+  flex: none;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.creative-card-open {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-control);
+}
+
+.creative-card-open {
+  position: relative;
+}
+
+.creative-card-length {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+  border-radius: var(--radius-small);
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.creative-card-picture {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--hover);
+}
+
+.creative-card-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 4px;
+  padding-top: 8px;
+}
+
+.creative-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-card-status {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text2);
+}
+
+.creative-card-status.needs {
+  color: var(--creative-warn);
+}
+
+.creative-card-more {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: start;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.creative-card:hover .creative-card-more,
+.creative-card:focus-within .creative-card-more,
+.creative-card-more.open {
+  opacity: 1;
+}
+
+.creative-rename {
+  width: 100%;
+  min-width: 0;
+  margin: -2px 0 -2px -5px;
+  padding: 1px 4px;
+  border: 1px solid var(--text3);
+  border-radius: var(--radius-small);
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.creative-menu-item:hover,
+.creative-menu-item:focus-visible {
+  background: var(--fill-selected);
+  outline: none;
+}
+
+.creative-confirm {
+  width: 240px;
+  padding: 8px;
+}
+
+.creative-confirm p {
+  margin: 0 0 12px;
+}
+
+.creative-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Header of the picture */
+.creative-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 0 12px;
+}
+
+/* One line: a fact without room wraps out of sight as a whole instead of being cut. */
+.creative-facts {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+
+.creative-facts > * {
+  line-height: 24px;
+}
+
+.creative-facts h2,
+.creative-process {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-fact {
+  color: var(--text2);
+  white-space: nowrap;
+}
+
+.creative-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+/* Picture */
+.creative-canvas {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+}
+
+/* Clips a little outside itself, so a layer hanging over the edge can still be grabbed without reaching the panels. */
+.creative-picture-area {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 12px;
+}
+
+.creative-picture {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: var(--radius-card);
+}
+
+.creative-picture.small {
+  background: color-mix(in srgb, var(--text) 7%, var(--surface));
+}
+
+.creative-picture-frame {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--hover);
+}
+
+.creative-picture.small .creative-picture-frame {
+  border-radius: var(--radius-control);
+}
+
+.creative-picture-frame > .creative-image {
+  width: 100%;
+  height: 100%;
+}
+
+.creative-picture-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--text2);
+  text-align: center;
+}
+
+.creative-picture-making {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: min(360px, 100%);
+}
+
+.creative-picture-now {
+  margin-top: 10px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.creative-preview-caption {
+  padding: 0 12px;
+  color: var(--text2);
+  text-align: center;
+}
+
+.creative-back {
+  position: absolute;
+  z-index: 3;
+  bottom: 14px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.creative-back > .button {
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+
+/* Marks on the picture */
+.creative-areas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: var(--radius-card);
+  touch-action: none;
+  transition: background-color 160ms ease-out;
+}
+
+.creative-areas.enabled {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.creative-areas.marking {
+  background: rgb(0 0 0 / 0.28);
+}
+
+.creative-marking-hint {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  padding: 7px 12px;
+  border-radius: var(--radius-control);
+  background: rgb(12 11 10 / 0.86);
+  color: var(--on-picture);
+  text-align: center;
+  pointer-events: none;
+}
+
+.creative-area {
+  position: absolute;
+  border: 2px solid var(--on-picture);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--on-picture-edge), inset 0 0 0 1px var(--on-picture-edge);
+  pointer-events: none;
+}
+
+.creative-area.marked {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.creative-area.hovered {
+  border-width: 1px;
+}
+
+.creative-sent {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.creative-sent-note {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: rgb(18 16 14 / 0.92);
+  color: var(--on-picture);
+  font-size: calc(12px * var(--text-scale, 1));
+  line-height: 1.5;
+}
+
+.creative-sent-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow-wrap: anywhere;
+}
+
+/* Strip of stages */
+.creative-strip {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-self: stretch;
+  /* The ring needs the padding; the pictures still line up with the one above. */
+  margin: 8px -5px 0;
+  overflow-x: auto;
+  padding: 5px 5px 4px;
+  scrollbar-width: none;
+}
+
+.creative-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.creative-tile {
+  flex: 0 1 var(--tile-width);
+  min-width: calc(var(--tile-width) * 0.7);
+}
+
+.creative-tile-button {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-control);
+  color: var(--text2);
+  text-align: left;
+  transition: color 140ms ease-out;
+}
+
+.creative-tile-button:hover,
+.creative-tile-button.selected {
+  color: var(--text);
+}
+
+.creative-tile-button.selected .creative-tile-name {
+  font-weight: var(--weight-heading, 600);
+}
+
+.creative-tile-picture {
+  aspect-ratio: var(--tile-width-units) / var(--tile-height-units);
+  border-radius: var(--radius-control);
+  background: var(--hover);
+}
+
+.creative-tile-picture.empty {
+  border: 1px dashed var(--border);
+  background: none;
+}
+
+.creative-tile.pending {
+  color: var(--text3);
+}
+
+.creative-tile-name {
+  display: block;
+  overflow: hidden;
+  height: 24px;
+  padding: 7px 2px 0;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sits round the picture of the tile; the name below it is left out with clip-free insets from its own box. */
+.creative-tile-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.creative-tile-ring::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  right: -4px;
+  /* The height of the name below the picture, less the gap. */
+  bottom: 20px;
+  border: 2px solid var(--accent);
+  border-radius: calc(var(--radius-control) + 3px);
+}
+
+/* Composer */
+.creative-composer-area {
+  flex: none;
+}
+
+.creative-note-status {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 2px;
+  color: var(--text2);
+}
+
+.creative-composer {
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--fill-box);
+  transition: border-color 140ms ease-out;
+}
+
+.creative-composer:focus-within {
+  border-color: var(--text3);
+}
+
+.creative-marked-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 0;
+  color: var(--text2);
+}
+
+.creative-marked-moment {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: var(--line-divider);
+  font-variant-numeric: tabular-nums;
+}
+
+.creative-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.creative-composer-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.creative-box {
+  flex: 1;
+  min-width: 0;
+  max-height: 148px;
+  overflow-y: auto;
+  padding: 6px 2px;
+}
+
+.creative-box-stack {
+  position: relative;
+  min-height: 100%;
+}
+
+/* Both layers must break lines at the same places: same font, same width, same wrapping. */
+.creative-box-input,
+.creative-box-mirror {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.creative-box-input {
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  resize: none;
+  background: none;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.creative-box-input::placeholder {
+  color: var(--text3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.creative-box-mirror {
+  position: relative;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.creative-mention {
+  border-radius: 3px;
+  background: var(--hover);
+  box-shadow: 0 0 0 2px var(--hover);
+  color: var(--wood-light);
+}
+
+.creative-box-marker {
+  position: absolute;
+  width: 1px;
+  pointer-events: none;
+}
+
+/* "@" menu: the rows of the chat menu, a little taller for the pictures */
+.popover.creative-mention-menu {
+  width: 380px;
+}
+
+.creative-mention-item {
+  min-height: 36px;
+  gap: 10px;
+}
+
+.creative-mention-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-mention-kind {
+  flex: none;
+  margin-left: auto;
+  color: var(--text3);
+  font-size: calc(11px * var(--text-scale, 1));
+}
+
+.creative-kind-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-small);
+  background: var(--hover);
+  color: var(--text2);
+}
+
+/* Right column */
+.creative-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.creative-now {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 12px;
+  padding: 9px 12px 10px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  box-shadow: var(--shadow-control);
+}
+
+.creative-now-word {
+  color: var(--text3);
+}
+
+.creative-now-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.creative-tabs {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  padding: 0 16px;
+}
+
+.creative-tab {
+  padding: 2px 0;
+  color: var(--text3);
+  transition: color 140ms ease-out;
+}
+
+.creative-tab:hover,
+.creative-tab[aria-selected='true'] {
+  color: var(--text);
+}
+
+.creative-side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.creative-scene-facts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 24px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 16px 20px;
+}
+
+.creative-needs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  overflow-wrap: anywhere;
+}
+
+.creative-needs .button {
+  margin-top: 8px;
+}
+
+.creative-subjects {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: -2px -6px 0;
+}
+
+.creative-subject-hover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  border-radius: var(--radius-control);
+  background: var(--fill-hover);
+  pointer-events: none;
+}
+
+.creative-subject {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-align: left;
+}
+
+.creative-subject:disabled {
+  color: var(--text3);
+  cursor: default;
+}
+
+.creative-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.creative-checks .warn {
+  color: var(--creative-warn);
+}
+
+/* Medium: the list is a row on top, so the picture and the right column keep their width */
+.creatives[data-layout='medium'] .creatives-work,
+.creatives[data-layout='narrow'] .creatives-work {
+  flex-direction: column;
+}
+
+.creatives[data-layout='medium'] .creative-list,
+.creatives[data-layout='narrow'] .creative-list {
+  width: auto;
+  border-right: 0;
+  border-bottom: var(--line-divider);
+}
+
+.creatives[data-layout='medium'] .creative-list-heading,
+.creatives[data-layout='narrow'] .creative-list-heading {
+  display: none;
+}
+
+.creatives[data-layout='medium'] .creative-cards,
+.creatives[data-layout='narrow'] .creative-cards {
+  flex: none;
+  flex-direction: row;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 8px 12px;
+}
+
+.creatives[data-layout='medium'] .creative-card,
+.creatives[data-layout='narrow'] .creative-card {
+  width: 148px;
+  padding: 6px;
+}
+
+.creatives[data-layout='medium'] .creative-card-status,
+.creatives[data-layout='narrow'] .creative-card-status {
+  -webkit-line-clamp: 1;
+}
+
+/* The name matters more than the process when the bar is short. */
+.creatives[data-layout='medium'] .creative-process,
+.creatives[data-layout='narrow'] .creative-process {
+  display: none;
+}
+
+.creatives[data-layout='medium'] .creatives-stage {
+  padding: 0 14px 14px;
+}
+
+.creatives[data-layout='medium'] .creatives-side {
+  width: 276px;
+}
+
+/* Narrow: the right column goes under the picture and everything scrolls as one */
+/* The stage is as high as a 16 by 9 picture needs at this width, and what the agent does now stays in sight below. */
+.creatives[data-layout='narrow'] .creatives-main {
+  display: block;
+  container-type: inline-size;
+  overflow-y: auto;
+}
+
+.creatives[data-layout='narrow'] .creatives-stage {
+  height: min(100% - 84px, 56.25cqw + 150px);
+  min-height: 330px;
+  padding: 0 14px 12px;
+}
+
+.creatives[data-layout='narrow'] .creatives-side {
+  width: auto;
+  border-top: var(--line-divider);
+  border-left: 0;
+}
+
+.creatives[data-layout='narrow'] .creative-scene-facts,
+.creatives[data-layout='narrow'] .creative-layer-list {
+  flex: none;
+  overflow: visible;
+}
+
+.creatives[data-layout='narrow'] .creative-talk {
+  flex: none;
+  height: min(440px, 100vh - 160px);
+}
+
+.creatives[data-layout='narrow'] .creative-needs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 2px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+}
+
+.creatives[data-layout='narrow'] .creative-needs .button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  margin-top: 0;
+}

@@ -15,7 +15,7 @@ import { post } from '../bridge';
 export type FeatureValue = boolean | number | string;
 
 export interface FeatureDefinition {
-	group: 'Appearance' | 'Motion' | 'Agents' | 'Knowledge' | 'Chats' | 'Editor' | 'Usage' | 'Toolpacks' | 'Notifications' | 'Power';
+	group: 'Appearance' | 'Features' | 'Motion' | 'Agents' | 'Knowledge' | 'Chats' | 'Editor' | 'Usage' | 'Toolpacks' | 'Notifications' | 'Power';
 	label: string;
 	description: string;
 	defaultValue: FeatureValue;
@@ -27,6 +27,16 @@ export interface FeatureDefinition {
 
 export const featureDefinitions = {
 	// Appearance: design and scheme (Dark/Light/System) are renderer-persisted (theme/index.ts), not features; colours and fonts come from the design.
+
+	// Features: whole parts of Unify. Off removes them from agents too (src/engine/unify/optionalFeatures.ts).
+	'features.todo': { group: 'Features', label: 'To-do board', description: 'The To-do pane, where agents leave things only you can check. Off: agents no longer add to it.', defaultValue: true, scope: 'engine' },
+	'features.interfaces': { group: 'Features', label: 'Interfaces', description: 'Pages agents build for a project, with switches, statistics and tables. Off: agents no longer build or read them.', defaultValue: true, scope: 'engine' },
+	'features.tuning': { group: 'Features', label: 'Tuning panels', description: 'Sliders and knobs an agent puts in the chat so you can find a value by feel. Off: agents pick values themselves.', defaultValue: true, scope: 'engine' },
+	'features.checks': { group: 'Features', label: 'Automatic checks', description: 'Commands that run when a turn ends and send the agent back if they fail. Off: no check runs and agents cannot add one.', defaultValue: true, scope: 'engine' },
+	'features.workflows': { group: 'Features', label: 'Workflows', description: 'Saved scripts agents can write and run again. Off: agents no longer write or run them. Interfaces you open can still refresh their data.', defaultValue: true, scope: 'engine' },
+	'features.browser': { group: 'Features', label: 'Browser for agents', description: 'Agents can open and use web pages in the built-in browser. Off: they cannot.', defaultValue: true, scope: 'engine' },
+	'features.images': { group: 'Features', label: 'Image generation', description: 'Agents can make pictures with your ChatGPT (Codex) account. Off: they cannot.', defaultValue: true, scope: 'engine' },
+	'features.sounds': { group: 'Features', label: 'Sound generation', description: 'Agents can make speech and sounds with your ChatGPT (Codex) account. Off: they cannot.', defaultValue: true, scope: 'engine' },
 
 	// Motion
 	'motion.organic': { group: 'Motion', label: 'Human-like edits', description: 'Agent edits look typed by a person (rename, create, delete, move).', defaultValue: true, scope: 'ui' },
@@ -56,7 +66,7 @@ export const featureDefinitions = {
 
 	// Knowledge
 	'knowledge.agentWrites': { group: 'Knowledge', label: 'Agents save skills and memory', description: 'Agents can add and edit knowledge; each change shows in chat with undo.', defaultValue: true, scope: 'engine' },
-	'knowledge.audiences': { group: 'Knowledge', label: 'Rule audiences', description: 'Rules target Everyone, Main agent, Subagents or a profile.', defaultValue: true, scope: 'engine' },
+	'knowledge.audiences': { group: 'Knowledge', label: 'Rule audiences', description: 'Rules and skills target Everyone, Main agent, Subagents or a profile. Skills can also target Creatives agents.', defaultValue: true, scope: 'engine' },
 
 	// Chats
 	'chats.layoutPicker': { group: 'Chats', label: 'Layout picker on drag', description: 'Hold-drag a pane header to pick a layout.', defaultValue: true, scope: 'ui' },
@@ -92,13 +102,16 @@ export const featureDefinitions = {
 
 export type FeatureId = keyof typeof featureDefinitions;
 
+/** Whether an app is enabled. Switched in the Apps screen, so it has no definition and no Settings row; off by default. */
+export type AppFeatureId = `apps.${string}`;
+
 /** Reactive read: use inside JSX / effects. */
-export function feature<T extends FeatureValue = boolean>(id: FeatureId): T {
-	const engineValues = (viewState as unknown as { unifyFeatures?: Partial<Record<FeatureId, FeatureValue>> }).unifyFeatures;
+export function feature<T extends FeatureValue = boolean>(id: FeatureId | AppFeatureId): T {
+	const engineValues = (viewState as unknown as { unifyFeatures?: Partial<Record<FeatureId | AppFeatureId, FeatureValue>> }).unifyFeatures;
 	const value = engineValues?.[id];
-	return (value === undefined ? featureDefinitions[id].defaultValue : value) as T;
+	return (value === undefined ? (featureDefinitions as Partial<Record<string, FeatureDefinition>>)[id]?.defaultValue ?? false : value) as T;
 }
 
-export function setFeature(id: FeatureId, value: FeatureValue): void {
+export function setFeature(id: FeatureId | AppFeatureId, value: FeatureValue): void {
 	post({ type: 'setUnifyFeature', id, value } as never);
 }

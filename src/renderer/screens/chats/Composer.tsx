@@ -2,8 +2,7 @@
  * The message composer (Figma 12 Chat pane bottom, 13 Composer menus 306:3748, Home 306:1556).
  *
  * Behaviour follows DSH (media/sidebar.js): Enter sends, Shift+Enter is a newline; while the chat runs, Enter
- * opens the send menu (send now = interrupt, or queue). Attachments: up to 8 files, 10 MB each, 20 MB total;
- * paste and drop add files. Queued messages show as chips above the input with a remove button.
+ * opens the send menu (send now = interrupt, or queue). Attachments (attachments.tsx): paste and drop add files. Queued messages show as chips above the input with a remove button.
  *
  *   <Composer chatId={id} placeholder="Reply, @ to mention a file" />            posts sendPrompt for that chat
  *   <Composer placeholder="…" onSubmit={(prompt, images) => …} />                 Home decides what sending means
@@ -20,7 +19,7 @@
  * starts with the text typed (and its menus open), since tools/shot.mjs cannot type.
  */
 import { batch, createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
-import { Button, Icon, IconButton, Menu, tooltip, type MenuEntry } from '../../components';
+import { Button, Icon, IconButton, Menu, type MenuEntry } from '../../components';
 import { ModelPicker } from '../../components/ModelPicker';
 import { EffortPicker } from '../../components/EffortPicker';
 import { Collapse, Presence } from '../../motion';
@@ -28,29 +27,20 @@ import { post } from '../../bridge';
 import { readPersisted } from '../../persist';
 import type { SidebarImage } from '../../protocol';
 import { rememberSentImages, setEngineError, viewState } from '../../store';
+import { takeComposerDraft } from './composerDraft';
 import { MentionMenu, type MentionMenuApi } from './MentionMenu';
 import { SlashMenu, type SlashMenuApi } from './SlashMenu';
-import { ActivityPeek, BackgroundIndicator, BrowserIndicator, SubagentIndicator } from './ActivityIndicators';
+import { ActivityPeek, AppIndicators, BackgroundIndicator, BrowserIndicator, SubagentIndicator } from './ActivityIndicators';
 import { openedSubagent } from './subagentView';
 import { dictation, VoiceButton, VoiceHint } from '../../voice';
-import { openImageMarkup } from './imageMarkup/ImageMarkup';
+import { AttachButton, AttachmentStrip, createAttachmentList, createAttachments, sentFiles } from './attachments';
 import './composer.css';
 
 /** Window event the composer fires on send ({ chatId }), so the timeline jumps to the bottom right away. */
 export const promptSentEvent = 'unify:prompt-sent';
 
-const maxAttachments = 8;
-const maxAttachmentBytes = 10 * 1024 * 1024;
-const maxTotalBytes = 20 * 1024 * 1024;
-const isImageMime = (mime: string) => /^image\/(png|jpeg|gif|webp)$/.test(mime);
-const isTextMime = (mime: string) => mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
-
 /** Numbers composers, so each slash menu's option ids are unique on the page. */
 let composerCount = 0;
-
-interface Attachment extends SidebarImage {
-  size: number;
-}
 
 export interface ComposerProps {
   /** The chat this composer sends to. Omit on Home. */
@@ -87,22 +77,8 @@ export function quoteBlock(text: string): string {
     .join('\n');
 }
 
-function readFileBase64(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve(url.slice(url.indexOf(',') + 1));
-    };
-    reader.onerror = () => reject(reader.error || new Error('read failed'));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function Composer(props: ComposerProps): JSX.Element {
   const [text, setText] = createSignal('');
-  const [attachments, setAttachments] = createSignal<Attachment[]>([]);
-  const [reading, setReading] = createSignal(0);
   const [sendMenuOpen, setSendMenuOpen] = createSignal(false);
   const [dragOver, setDragOver] = createSignal(false);
   const [sendButton, setSendButton] = createSignal<HTMLButtonElement>();
@@ -115,8 +91,14 @@ export function Composer(props: ComposerProps): JSX.Element {
   /** The menu that owns the keys and the combobox state right now, if any. */
   const openMenu = () => (slashMenu()?.open() ? slashMenu() : mentionMenu()?.open() ? mentionMenu() : undefined);
   let input: HTMLTextAreaElement | undefined;
-  let fileInput: HTMLInputElement | undefined;
-  let attachmentQueue: Promise<void> = Promise.resolve();
+  const attached = createAttachmentList();
+  const attachments = attached.items;
+  const reading = attached.reading;
+  const files = createAttachments({
+    list: () => attached,
+    onError: setEngineError,
+    focus: () => input?.focus(),
+  });
 
   const run = () => (props.chatId ? viewState.runStates[props.chatId] : undefined);
   const running = () => (run()?.state || 'idle') !== 'idle';
@@ -167,89 +149,10 @@ export function Composer(props: ComposerProps): JSX.Element {
     input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
   };
 
-  async function readFiles(files: File[]): Promise<void> {
-    if (!files.length) return;
-    setEngineError(undefined);
-    for (const file of files) {
-      const current = attachments();
-      if (current.length >= maxAttachments) {
-        setEngineError(`Attach up to ${maxAttachments} files.`);
-        break;
-      }
-      if (file.size > maxAttachmentBytes) {
-        setEngineError(`${file.name} must be under 10 MB.`);
-        continue;
-      }
-      const total = current.reduce((sum, item) => sum + item.size, 0);
-      if (total + file.size > maxTotalBytes) {
-        setEngineError('Total attachments must stay under 20 MB.');
-        break;
-      }
-      try {
-        const data = await readFileBase64(file);
-        setAttachments([...attachments(), { name: file.name, mimeType: file.type || 'application/octet-stream', data, size: file.size }]);
-      } catch {
-        setEngineError(`Could not read ${file.name}.`);
-      }
-    }
-  }
-
-  function addFiles(files: File[]): void {
-    setReading(count => count + 1);
-    attachmentQueue = attachmentQueue
-      .then(() => readFiles(files))
-      .catch(error => {
-        setEngineError(String(error));
-      })
-      .finally(() => setReading(count => count - 1));
-  }
-
-  /** The thumbnail buttons on screen, so the image editor can open out of one and return to it. */
-  const thumbnails = new WeakMap<Attachment, HTMLButtonElement>();
-  let closeMarkup: (() => void) | undefined;
-  onCleanup(() => closeMarkup?.());
-
-  /** Opens the drawing editor on an attached image; Done puts the drawn-on picture in the same place. */
-  function drawOn(original: Attachment): void {
-    let current = original;
-    closeMarkup?.();
-    closeMarkup = openImageMarkup({
-      source: `data:${original.mimeType};base64,${original.data}`,
-      name: original.name,
-      mimeType: original.mimeType,
-      origin: () => thumbnails.get(current)?.querySelector('img') ?? undefined,
-      maxBytes: () => {
-        const others = attachments().reduce((sum, item) => (item === original ? sum : sum + item.size), 0);
-        return Math.min(maxAttachmentBytes, maxTotalBytes - others);
-      },
-      onSave: async ({ name, mimeType, blob }) => {
-        const data = await readFileBase64(blob);
-        // Matched by identity: an attachment that was removed or sent meanwhile stays gone.
-        if (!attachments().includes(original)) return;
-        const drawn: Attachment = { name, mimeType, data, size: blob.size };
-        current = drawn;
-        setAttachments(attachments().map(item => (item === original ? drawn : item)));
-        // The editor shrinks back into the new thumbnail, which has no size until it is decoded.
-        await thumbnails.get(drawn)?.querySelector('img')?.decode().catch(() => undefined);
-      },
-      onTooLarge: () => {
-        const message = `${original.name} must be under 10 MB.`;
-        setEngineError(message);
-        return message;
-      },
-      onClose: saved => {
-        closeMarkup = undefined;
-        // Ready to type or press Enter after drawing; on a phone that would only raise the keyboard.
-        if (saved && window.matchMedia('(pointer: fine)').matches) input?.focus();
-        else thumbnails.get(current)?.focus({ preventScroll: true });
-      },
-    });
-  }
-
   function clear(): void {
     setText('');
     setCaret(0);
-    setAttachments([]);
+    attached.setItems([]);
     resize();
   }
 
@@ -299,6 +202,21 @@ export function Composer(props: ComposerProps): JSX.Element {
   });
 
   onMount(() => {
+    const draft = props.chatId && takeComposerDraft(props.chatId);
+    if (draft) insertText(draft);
+    // A new pane opens from nothing and grows, so the lines wrap differently once it has its width.
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width);
+      if (next === width) return;
+      width = next;
+      if (text()) resize();
+    });
+    if (input) observer.observe(input);
+    onCleanup(() => observer.disconnect());
+  });
+
+  onMount(() => {
     if (!import.meta.env.DEV) return;
     const preset = readPersisted<{ target?: string; text?: string } | undefined>('devComposer', undefined);
     // `?compose=<text>` overrides the fixture's text; `?slash=<text>` types "/<text>" (a "/" can't be in a
@@ -313,7 +231,7 @@ export function Composer(props: ComposerProps): JSX.Element {
   function send(mode?: 'interrupt' | 'queue'): void {
     const prompt = text().trim();
     if (reading() || (!prompt && !attachments().length)) return;
-    const images: SidebarImage[] = attachments().map(({ name, mimeType, data }) => ({ name, mimeType, data }));
+    const images: SidebarImage[] = sentFiles(attachments());
     const target = subagentTarget();
     if (props.onSubmit) {
       props.onSubmit(prompt, images);
@@ -390,49 +308,10 @@ export function Composer(props: ComposerProps): JSX.Element {
             onDrop={event => {
               event.preventDefault();
               setDragOver(false);
-              addFiles([...(event.dataTransfer?.files || [])]);
+              files.addFiles([...(event.dataTransfer?.files || [])]);
             }}
           >
-            <Show when={attachments().length > 0}>
-              <div class="composer-attachments">
-                <For each={attachments()}>
-                  {(file, index) => (
-                    <div class="composer-attachment" title={isImageMime(file.mimeType) ? undefined : file.name}>
-                      <Show
-                        when={isImageMime(file.mimeType)}
-                        fallback={
-                          <span class="composer-attachment-file">
-                            <span class="type-caption">{isTextMime(file.mimeType) ? 'Text' : 'Binary'}</span>
-                            <span class="composer-attachment-name">{file.name}</span>
-                          </span>
-                        }
-                      >
-                        <button
-                          type="button"
-                          class="composer-attachment-draw"
-                          aria-label={`Draw on this image, ${file.name}`}
-                          ref={element => {
-                            thumbnails.set(file, element);
-                            tooltip(element, 'Draw on this image', { placement: 'top-start' });
-                          }}
-                          onClick={() => drawOn(file)}
-                        >
-                          <img src={`data:${file.mimeType};base64,${file.data}`} alt={file.name} />
-                          <Icon name="edit" />
-                        </button>
-                      </Show>
-                      <IconButton
-                        icon="close"
-                        label={`Remove ${file.name}`}
-                        size="small"
-                        class="composer-attachment-remove"
-                        onClick={() => setAttachments(attachments().filter((_, at) => at !== index()))}
-                      />
-                    </div>
-                  )}
-                </For>
-              </div>
-            </Show>
+            <AttachmentStrip attachments={files} />
             <textarea
               ref={element => {
                 input = element;
@@ -464,22 +343,11 @@ export function Composer(props: ComposerProps): JSX.Element {
                   else submit();
                 }
               }}
-              onPaste={event => {
-                const files = [...(event.clipboardData?.files || [])];
-                if (files.length) {
-                  event.preventDefault();
-                  addFiles(files);
-                }
-              }}
+              onPaste={files.onPaste}
             />
             <VoiceHint field={() => input} />
             <div class="composer-bar">
-              <IconButton
-                icon="paperclip"
-                label="Attach files"
-                class="composer-attach"
-                onClick={() => fileInput?.click()}
-              />
+              <AttachButton attachments={files} />
               <ModelPicker
                 class="composer-choice"
                 chatId={props.chatId}
@@ -492,13 +360,14 @@ export function Composer(props: ComposerProps): JSX.Element {
                 chatId={props.chatId}
                 placement="top-start"
               />
-              {/* What else the chat has running: subagents, background tasks, an open browser (Home has no chat yet). */}
+              {/* What else the chat has running: subagents, background tasks, an open browser, apps (Home has no chat yet). */}
               <Show when={props.chatId} keyed>
                 {chatId => (
                   <>
                     <SubagentIndicator chatId={chatId} />
                     <BackgroundIndicator chatId={chatId} />
                     <BrowserIndicator chatId={chatId} />
+                    <AppIndicators chatId={chatId} />
                   </>
                 )}
               </Show>
@@ -525,17 +394,6 @@ export function Composer(props: ComposerProps): JSX.Element {
                 icon="arrowUp"
               />
             </div>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              onChange={event => {
-                const files = [...(event.currentTarget.files || [])];
-                event.currentTarget.value = '';
-                addFiles(files);
-              }}
-            />
           </form>
         </Collapse>
         <Show when={props.autoHide && props.chatId} keyed>

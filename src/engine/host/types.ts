@@ -74,6 +74,8 @@ export interface SessionRecord {
   /** Started with no project folder: the agent works in its own empty scratch folder (see scratchRoot). */
   noFolder?: boolean;
   effort?: string;
+  /** The chat of a creative's agent (host/creatives.ts): it gets the creative_* tools. */
+  creative?: boolean;
   /** Smart Auto picks this chat's model for each message the user sends. */
   smartAuto?: boolean;
   /** Toolpacks turned on in this chat, by a /pack command or an agent's load_toolpack call. */
@@ -129,6 +131,8 @@ export interface ChildRun {
    * the message then waits in the subagent's inbox for its next Unify tool result.
    */
   say?(text: string): boolean;
+  /** True while calls of this run's message cannot start because a wait tool holds them (Claude CLI only). */
+  waitHoldsCalls?(): boolean;
 }
 
 /** A subagent started with background: true, kept until the parent agent collects its result. */
@@ -165,7 +169,8 @@ export interface Chat {
   jobNotes: { prompt: string; images: { path: string; mimeType: string; data: string; name: string }[] }[];
   /** Set when a sent message ended the job's current turn or review early. */
   jobInterrupted: boolean;
-  queue: { prompt: string; images: { path: string; mimeType: string; data: string; name: string }[] }[];
+  /** `shown` is what the chat displays when that is not the prompt. */
+  queue: { prompt: string; images: { path: string; mimeType: string; data: string; name: string }[]; shown?: string }[];
   turnEntryId: string;
   segment: number;
   startedTools: Set<string>;

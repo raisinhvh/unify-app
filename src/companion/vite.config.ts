@@ -6,18 +6,32 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import solid from 'vite-plugin-solid';
 
 const companionRoot = fileURLToPath(new URL('.', import.meta.url));
 const engineRoot = fileURLToPath(new URL('../engine', import.meta.url));
 const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
 
+/** The `?mock` Creatives ask for their recordings where the renderer's dev server has them. */
+const mockFiles: Plugin = {
+  name: 'companion-mock-files',
+  apply: 'serve',
+  configureServer(server) {
+    const folder = fileURLToPath(new URL('../renderer/dev/creatives/', import.meta.url)).replaceAll('\\', '/');
+    server.middlewares.use((request, _response, next) => {
+      const prefix = '/dev/creatives/';
+      if (request.url?.startsWith(prefix)) request.url = `/unify-companion/@fs/${folder}${request.url.slice(prefix.length)}`;
+      next();
+    });
+  },
+};
+
 export default defineConfig({
   root: companionRoot,
   base: '/unify-companion/',
   publicDir: 'public',
-  plugins: [solid()],
+  plugins: [solid(), mockFiles],
   define: {
     __COMPANION_VERSION__: JSON.stringify(packageJson.version),
   },

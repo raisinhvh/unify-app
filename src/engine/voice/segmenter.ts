@@ -1,23 +1,31 @@
 /**
  * Cuts a stream of 16 kHz mono samples into phrases on pauses. Pure: no audio device, no timers.
  *
+ * A frame counts as speech by the speech detector's answer, or by loudness when there is no detector.
+ *
  * Tuning notes: a 1 s pause ends a phrase (800 ms split sentences mid-thought), a 600 ms preroll keeps soft word
- * onsets, and a 150 ms voiced minimum keeps short answers like "yes" and "no".
+ * onsets, and a short start keeps answers like "yes" and "no".
  */
 export const SAMPLE_RATE = 16_000;
-const FRAME_SAMPLES = 800; // 50 ms
-const START_FRAMES = 3;
-const END_FRAMES = 20;
-const PREROLL_FRAMES = 12;
-const MINIMUM_VOICED_FRAMES = 3;
+/** Samples the speech detector judges at once (32 ms). */
+export const DETECTOR_FRAME = 512;
+const LOUDNESS_FRAME = 800; // 50 ms
+/** Speech in a row that starts a phrase. Loudness needs more, since clicks are loud too. */
+const START_LOUD = LOUDNESS_FRAME * 3;
+const START_DETECTED = DETECTOR_FRAME * 3;
+const END_QUIET = SAMPLE_RATE;
+const PREROLL = SAMPLE_RATE * 0.6;
+/** Pause kept after the last word. Parakeet often answers nothing when a one-word phrase ends in a longer one. */
+const TAIL = SAMPLE_RATE * 0.2;
 const MAXIMUM_SAMPLES = SAMPLE_RATE * 28; // Whisper reads at most 30 s at once
+/** Words trail off, so staying in a phrase takes less certainty than starting one. */
+const START_PROBABILITY = 0.5;
+const STAY_PROBABILITY = 0.35;
 
 export interface SegmenterEvents {
   onStart(): void;
   /** The phrase ended; `samples` is the whole phrase including its preroll. */
   onEnd(samples: Int16Array): void;
-  /** The phrase was too short to be speech (a click or a cough). */
-  onDiscard(): void;
 }
 
 function loudness(frame: Int16Array): number {
@@ -27,14 +35,18 @@ function loudness(frame: Int16Array): number {
 }
 
 export class Segmenter {
-  private readonly partial = new Int16Array(FRAME_SAMPLES);
+  private readonly partial = new Int16Array(LOUDNESS_FRAME);
   private partialLength = 0;
   private preroll: Int16Array[] = [];
+  private prerollLength = 0;
   private phrase?: Int16Array[];
+  private phraseLength = 0;
   private floor = 150;
-  private loudFrames = 0;
-  private quietFrames = 0;
+  private starting = 0;
+  private quiet = 0;
   private voiced = 0;
+  /** The detector judged the phrase. Loudness misses soft word endings, so its pauses are not trimmed. */
+  private detected = false;
 
   public constructor(private readonly events: SegmenterEvents) {}
 
@@ -42,82 +54,97 @@ export class Segmenter {
     return !!this.phrase;
   }
 
-  /** Loud frames (50 ms each) in the phrase so far. */
-  public get voicedFrames(): number {
+  /** Samples of speech in the phrase so far. */
+  public get voicedSamples(): number {
     return this.voiced;
   }
 
-  /** Takes a chunk of any length. */
+  /** Takes a chunk of any length and judges it by loudness. */
   public push(samples: Int16Array): void {
     let offset = 0;
     while (offset < samples.length) {
-      const count = Math.min(FRAME_SAMPLES - this.partialLength, samples.length - offset);
+      const count = Math.min(LOUDNESS_FRAME - this.partialLength, samples.length - offset);
       this.partial.set(samples.subarray(offset, offset + count), this.partialLength);
       this.partialLength += count;
       offset += count;
-      if (this.partialLength === FRAME_SAMPLES) {
+      if (this.partialLength === LOUDNESS_FRAME) {
         this.partialLength = 0;
-        this.frame(this.partial.slice());
+        this.judgeLoudness(this.partial.slice());
       }
     }
   }
 
-  /** Everything heard of the phrase in progress. */
+  /** Takes one frame the speech detector judged: how likely it is speech, 0 to 1. */
+  public pushDetected(frame: Int16Array, probability: number): void {
+    this.detected = true;
+    this.add(frame, probability >= (this.phrase ? STAY_PROBABILITY : START_PROBABILITY), START_DETECTED);
+  }
+
+  /** Everything heard of the phrase in progress, without most of the pause at its end. */
   public samples(): Int16Array {
-    const frames = this.phrase || [];
-    const joined = new Int16Array(frames.length * FRAME_SAMPLES);
-    frames.forEach((frame, index) => joined.set(frame, index * FRAME_SAMPLES));
-    return joined;
+    const joined = new Int16Array(this.phraseLength);
+    let offset = 0;
+    for (const frame of this.phrase || []) {
+      joined.set(frame, offset);
+      offset += frame.length;
+    }
+    const pause = this.detected ? Math.max(0, this.quiet - TAIL) : 0;
+    return joined.subarray(0, joined.length - pause);
   }
 
   /** Ends the phrase in progress now and forgets buffered audio, so nothing said before leaks into the next one. */
   public flush(): void {
     this.finish();
     this.preroll = [];
+    this.prerollLength = 0;
     this.partialLength = 0;
   }
 
-  private frame(frame: Int16Array): void {
+  private judgeLoudness(frame: Int16Array): void {
+    this.detected = false;
     const level = loudness(frame);
-    if (!this.phrase) {
-      this.preroll.push(frame);
-      if (this.preroll.length > PREROLL_FRAMES) this.preroll.shift();
-      if (level > Math.max(this.floor * 3, 140)) {
-        this.loudFrames++;
-        this.floor = this.floor * 0.995 + level * 0.005;
-      } else {
-        this.loudFrames = 0;
-        this.floor = Math.max(30, this.floor * 0.95 + level * 0.05);
-      }
-      if (this.loudFrames >= START_FRAMES) {
-        this.phrase = this.preroll;
-        this.preroll = [];
-        this.voiced = this.loudFrames;
-        this.quietFrames = 0;
-        this.events.onStart();
-      }
+    if (this.phrase) {
+      this.add(frame, level > Math.max(this.floor * 2, 90), START_LOUD);
       return;
     }
-    this.phrase.push(frame);
-    if (level > Math.max(this.floor * 2, 90)) {
-      this.voiced++;
-      this.quietFrames = 0;
-    } else {
-      this.quietFrames++;
+    const speech = level > Math.max(this.floor * 3, 140);
+    this.floor = speech ? this.floor * 0.995 + level * 0.005 : Math.max(30, this.floor * 0.95 + level * 0.05);
+    this.add(frame, speech, START_LOUD);
+  }
+
+  /** `needed`: samples of speech in a row that start a phrase. */
+  private add(frame: Int16Array, speech: boolean, needed: number): void {
+    if (this.phrase) {
+      this.phrase.push(frame);
+      this.phraseLength += frame.length;
+      if (speech) this.voiced += frame.length;
+      this.quiet = speech ? 0 : this.quiet + frame.length;
+      if (this.quiet >= END_QUIET || this.phraseLength >= MAXIMUM_SAMPLES) this.finish();
+      return;
     }
-    if (this.quietFrames >= END_FRAMES || this.phrase.length * FRAME_SAMPLES >= MAXIMUM_SAMPLES) this.finish();
+    this.preroll.push(frame);
+    this.prerollLength += frame.length;
+    while (this.prerollLength > PREROLL) this.prerollLength -= this.preroll.shift()!.length;
+    this.starting = speech ? this.starting + frame.length : 0;
+    if (this.starting < needed) return;
+    this.phrase = this.preroll;
+    this.phraseLength = this.prerollLength;
+    this.preroll = [];
+    this.prerollLength = 0;
+    this.voiced = this.starting;
+    this.quiet = 0;
+    this.events.onStart();
   }
 
   private finish(): void {
     if (this.phrase) {
       const samples = this.samples();
-      const heard = this.voiced >= MINIMUM_VOICED_FRAMES;
       this.phrase = undefined;
-      if (heard) this.events.onEnd(samples);
-      else this.events.onDiscard();
+      this.phraseLength = 0;
+      this.events.onEnd(samples);
     }
-    this.loudFrames = 0;
-    this.quietFrames = 0;
+    this.starting = 0;
+    this.quiet = 0;
     this.voiced = 0;
   }
 }

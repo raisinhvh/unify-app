@@ -1,0 +1,97 @@
+/* Work of an app in a chat: the frame and the text every app's card shares (AppChatCard.tsx, cardParts.tsx). */
+
+.app-card {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--line-box);
+  border-radius: var(--radius-card, 10px);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+/* It needs the user: the edge warms a little, the words and the button say the rest. */
+.app-card.waiting {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+}
+
+.app-card-plain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  width: 440px;
+  padding: 10px 12px;
+}
+
+.app-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  color: var(--text2);
+}
+
+.app-card-text {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.app-card-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-card-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text2);
+  line-height: 16px;
+}
+
+.app-card-loader {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 12px;
+  height: 16px;
+}
+
+.app-card-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A question or a reason has to be readable, so these may take a few lines. */
+.app-card-status-waiting .app-card-words,
+.app-card-status-failed .app-card-words {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.app-card-status-waiting {
+  color: color-mix(in srgb, var(--warn) 65%, var(--text));
+}
+
+.app-card-status-failed {
+  color: var(--del);
+}
+
+.app-card-status-stopped {
+  color: var(--text3);
+}
+
+.app-card-open {
+  flex: none;
+}

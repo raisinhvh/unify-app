@@ -21,15 +21,17 @@ import { ElectronBrowserController, registerBrowserIpc } from './browser/manager
 import { getSidebarHtml, initialSidebarState } from '../engine/sidebar/view';
 import { configureGithubSecretStore } from '../engine/unify/github';
 import { installMediaProtocol, registerMediaSchemes } from './mediaProtocol';
+import { installCreativeProtocol } from './creativeProtocol';
 import { CompanionBridge } from './companion';
 import { registerGitIpc } from './git';
 import { killAllTerminals, registerTerminalIpc } from './terminal';
+import { createWindowTray } from './tray';
 import { checkForUpdatesNow, getUpdateSnapshot, installUpdateNow, startUpdater, stopUpdater, type AppUpdateSnapshot } from './updater';
 import {
   bootWebview, configureNotifications, prepareUnify, receiveRendererMessage, setUiAdapter, shimSetupStatus,
   type UiAdapter, type UiRequest,
 } from '../shim/vscode/index';
-import { appendLog } from '../shim/vscode/host';
+import { appendLog, fireWindowState } from '../shim/vscode/host';
 import { readJson, SecretStorageLike, writeJson } from '../shim/vscode/state';
 import { Uri } from '../shim/vscode/uri';
 import { createTextEditor, openTextDocument } from '../shim/vscode/workspace';
@@ -66,9 +68,9 @@ const activeNotifications = new Set<Notification>();
 
 /**
  * OS notification used by `window.unify.notify()` in the renderer and by the
- * engine's `vscode.env.notify()` through the shim's notification adapter.
+ * engine's `vscode.env.notify()` through the shim's notification adapter. A click opens Unify unless told otherwise.
  */
-function showNotification(title: string, body?: string, onClick?: () => void): void {
+function showNotification(title: string, body?: string, onClick: () => void = () => windowTray.show()): void {
   if (!Notification.isSupported()) {
     mainLog(`notifications unsupported on this system: ${title}`);
     return;
@@ -76,7 +78,7 @@ function showNotification(title: string, body?: string, onClick?: () => void): v
   try {
     const notification = new Notification({ title, body });
     activeNotifications.add(notification);
-    if (onClick) notification.on('click', onClick);
+    notification.on('click', onClick);
     notification.once('close', () => activeNotifications.delete(notification));
     notification.once('failed', () => activeNotifications.delete(notification));
     notification.show();
@@ -712,9 +714,7 @@ function announceUpdateState(snapshot: AppUpdateSnapshot): void {
 /** Notification click: bring the main window forward on the Updates screen. */
 function openUpdatesScreen(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  windowTray.show();
   if (windowLoaded) mainWindow.webContents.send('unify:open-updates');
 }
 
@@ -868,6 +868,14 @@ function openPopout(chatId: string): void {
   });
 }
 
+const windowTray = createWindowTray({
+  extensionPath,
+  window: () => mainWindow,
+  onHide: closePopouts,
+  notify: showNotification,
+  log: mainLog,
+});
+
 function createApplicationMenu(): void {
   // macOS needs an application menu for Quit/Hide and an Edit menu so the
   // standard copy/paste shortcuts work. Windows and Linux keep the frameless
@@ -894,6 +902,8 @@ function createWindow(): BrowserWindow {
     minHeight: 620,
   });
   attachWindowChrome(window);
+  // A screenshot run has to end when its window closes.
+  if (!cli.screenshot) windowTray.attach(window);
   window.once('ready-to-show', () => window.show());
   window.webContents.on('did-finish-load', () => {
     windowLoaded = true;
@@ -1120,6 +1130,7 @@ async function boot(): Promise<void> {
 
   try {
     installMediaProtocol();
+    installCreativeProtocol();
   } catch (error) {
     mainLog(`media protocol failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -1215,11 +1226,12 @@ if (!hasSingleInstanceLock) {
     mainLog(`media schemes failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on('second-instance', () => windowTray.show());
+
+  // The engine only sends desktop notifications while no Unify window has the focus.
+  const reportFocus = (): void => fireWindowState(!!BrowserWindow.getFocusedWindow());
+  app.on('browser-window-focus', reportFocus);
+  app.on('browser-window-blur', reportFocus);
 
   app.whenReady().then(() => {
     boot().catch(error => {

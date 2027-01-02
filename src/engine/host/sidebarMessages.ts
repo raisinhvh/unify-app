@@ -11,8 +11,10 @@ import { parseScheduleArgs } from '../schedule/parse';
 import { globalMemoryFolder } from '../runtime/memory';
 import { SidebarHostMessage, SidebarWebviewMessage } from '../sidebar/provider';
 import { normalizeVoiceCommands } from '../voice/dictation';
+import { normalizeVoiceModel } from '../voice/voiceModel';
 import { normalizeCompactTokens, normalizeProcessPriority } from '../sidebar/view';
 import { getUnifyFeature, setUnifyFeature } from '../unify/settings';
+import { CREATIVES_OFF, creativesEnabled } from './creatives';
 import { agentBus } from '../unify/agentBusImpl';
 import { handleUnifyRequest } from '../unify/requests';
 import { searchWorkspaceFiles } from '../unify/requests/workspace';
@@ -70,6 +72,13 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
           break;
         }
         const slash = parseSlash(message.prompt);
+        const creative = message.chatId ? this.sessions().find(item => item.id === message.chatId && item.creative) : undefined;
+        if (creative && !creativesEnabled()) {
+          this.sidebar.postMessage({ type: 'error', message: CREATIVES_OFF });
+          break;
+        }
+        // The Creatives screen shows a chat without opening it, and these commands need it open.
+        if (creative && (slash?.name === 'summary' || slash?.name === 'resetresume')) await this.loadChat(creative);
         if (slash?.name === 'job') await this.startJob(slash.args, message.images, message.chatId);
         else if (slash?.name === 'schedule') {
           const parsed = parseScheduleArgs(slash.args, new Date());
@@ -96,10 +105,13 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
         } else if (slash?.name === 'summary') {
           await this.summarizeChat(message.chatId, slash.args);
         } else if (slash?.name === 'clearcontext') {
-          await this.clearContext(message.chatId);
-          // "/clearcontext <prompt>" starts the fresh session with that prompt.
+          await this.clearContext(message.chatId, { text: slash.args, files: message.images });
+          // "/clearcontext <prompt>" starts the fresh session with that prompt. A creative took it as a note.
+          if (creative) break;
           if (slash.args || message.images?.length) await this.sendPrompt(slash.args, message.images, undefined, undefined, 'interrupt', { chatId: message.chatId });
         } else {
+          // After a clear the agent of a creative needs its brief first, which only the manager can give it.
+          if (creative && await (await this.creativesManager()).message(creative.id, { text: message.prompt, files: message.images })) break;
           await this.sendPrompt(message.prompt, message.images, undefined, undefined, message.mode === 'queue' ? 'queue' : 'interrupt', { chatId: message.chatId });
         }
         break;
@@ -156,6 +168,14 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'checkList': case 'checkRuns': case 'saveCheck': case 'removeCheck': case 'setCheckEnabled': case 'approveCheck':
       case 'resumeCheck': case 'unskipCheck': case 'runCheck': case 'cancelCheck':
         await this.handleCheckRequest(message); break;
+      case 'creativesOpen': case 'creativeStart': case 'creativeNote': case 'creativePause': case 'creativeResume': case 'creativeRename':
+      case 'creativeDelete': case 'creativeImage': case 'creativeAssets': case 'creativeRemoveProcess': case 'creativeRefreshProcesses': case 'creativeProcessCover':
+      case 'creativeEdit': case 'creativeUndo': case 'creativeRedo': case 'creativeAddImage': case 'creativeText':
+      case 'creativeMedia': case 'creativeExport': case 'creativeStopExport': case 'creativeInstallVideo': case 'creativeChooseBlender':
+      case 'creativeStyleChange':
+        await this.handleCreativeRequest(message); break;
+      case 'schedulerOpen': case 'schedulerSave': case 'schedulerToggle': case 'schedulerRun': case 'schedulerStop': case 'schedulerDelete':
+        await this.handleSchedulerRequest(message); break;
       case 'pickToolpack': await this.addToolpack(); break;
       case 'setFeature': await this.setFeature(message.key, message.enabled); break;
       case 'setUnifyFeature':
@@ -192,6 +212,10 @@ export async function onSidebarMessage(this: ExtensionHost, message: SidebarWebv
       case 'voiceStop': this.stopVoice(message.session); break;
       case 'saveVoiceCommands':
         await vscode.workspace.getConfiguration('unify').update('voice.commands', normalizeVoiceCommands(message.commands), vscode.ConfigurationTarget.Global);
+        this.refreshCustomize();
+        break;
+      case 'saveVoiceModel':
+        await vscode.workspace.getConfiguration('unify').update('voice.model', normalizeVoiceModel(message.model), vscode.ConfigurationTarget.Global);
         this.refreshCustomize();
         break;
       case 'deleteAllSessions': await this.deleteAllSessions(); break;

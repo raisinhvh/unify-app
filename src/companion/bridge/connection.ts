@@ -15,6 +15,8 @@
  *   state       getState / setState live in localStorage
  *   offline     posts that may wait go to the outbox (and the relay mailbox) while not online, and are sent after the
  *               next welcome, before subscribe; the last known state and recent chats replay on a cold start
+ *   apps        requests to an app (src/main/companion/appChannels.ts) pass with their request id and never wait for
+ *               later: without a connection they are answered here with an error. `watchApp` says which app is shown
  *   browser     `browser` (UnifyBrowserApi, remote flavour): states are cached from `browserState`; watches and the
  *               expanded page's viewport are remembered and re-sent after every welcome; setBounds becomes a
  *               debounced `browserViewport`; `input` sends taps, scrolls and typing (see protocol.ts "Browser")
@@ -33,6 +35,7 @@ import type {
   BrowserViewport,
   UnifyBrowserApi,
 } from '../../engine/browser/contract';
+import { APP_CHANNELS, allowedRequest, channelOfMessage } from '../../main/companion/appChannels';
 import type { UnifyBridge } from '../../renderer/bridge';
 import type { SidebarHostMessage, SidebarWebviewMessage } from '../../renderer/protocol';
 import { updateStoredUrl } from '../pairing';
@@ -113,7 +116,9 @@ const [hostInfo, setHostInfo] = createSignal<{ name: string; version: string }>(
 const [vapidPublicKey, setVapidPublicKey] = createSignal<string>();
 const [lastOnlineAt, setLastOnlineAt] = createSignal<number>();
 const [notice, setNotice] = createSignal<string>();
-export { status, deniedReason, hostInfo, vapidPublicKey, lastOnlineAt, notice };
+/** The apps this PC can show here; undefined before the first welcome, empty on a Unify from before apps. */
+const [hostApps, setHostApps] = createSignal<readonly string[]>();
+export { status, deniedReason, hostInfo, vapidPublicKey, lastOnlineAt, notice, hostApps };
 
 /** Whether the phone can act right now (send, approve, rename...). Offline screens stay readable. */
 export const isOnline = (): boolean => status() === 'online';
@@ -134,6 +139,10 @@ let pongTimer: number | undefined;
 let noticeTimer: number | undefined;
 /** Chat whose full stream is wanted; re-sent after every reconnect. */
 let subscribedChat: string | null = null;
+/** The app on screen; re-sent after every reconnect. */
+let watchedApp: string | null = null;
+/** Requests to apps that are not answered yet: the type of their answer, by request id. */
+const askedApps = new Map<string, string>();
 const listeners = new Set<(message: SidebarHostMessage) => void>();
 
 /** A short line at the bottom of the screen ("Not connected"). */
@@ -153,8 +162,14 @@ const storedMediaPattern = /^unify-media:\/\/([0-9a-f]{64})(\?thumb=1)?/i;
 /** Every `unify-media://` string, anywhere in the message, as a tunnel URL. Everything else is copied as is. */
 function rewriteMedia<T>(value: T): T {
   if (typeof value === 'string') {
+    if (!mediaBase || !pair) return value;
+    const app = APP_CHANNELS.find(channel => channel.files && value.startsWith(channel.files.prefix));
+    if (app) {
+      const host = mediaBase.replace(/\/media\/?$/, '');
+      return `${host}/apps/${encodeURIComponent(pair.t)}/${app.id}/${value.slice(app.files!.prefix.length)}` as T;
+    }
     const match = storedMediaPattern.exec(value);
-    if (!match || !mediaBase || !pair) return value;
+    if (!match) return value;
     const thumb = match[2] ? '&thumb=1' : '';
     return `${mediaBase.replace(/\/$/, '')}/${match[1].toLowerCase()}?token=${encodeURIComponent(pair.t)}${thumb}` as T;
   }
@@ -176,6 +191,39 @@ function sendSubscribe(): boolean {
     chatId: subscribedChat,
     visible: appVisible(),
   });
+}
+
+function sendWatchedApp(): void {
+  send({ type: 'watchApp', app: appVisible() ? watchedApp : null });
+}
+
+/** The app on screen (null: none). Its own messages arrive only while it is set. */
+export function watchApp(app: string | null): void {
+  if (watchedApp === app) return;
+  watchedApp = app;
+  sendWatchedApp();
+}
+
+function failRequest(type: string, requestId: string): void {
+  emit({ type, requestId, ok: false, message: 'Not connected to your PC.' } as unknown as SidebarHostMessage);
+}
+
+/** Nobody will answer these any more. */
+function failRequests(): void {
+  const lost = [...askedApps];
+  askedApps.clear();
+  for (const [requestId, type] of lost) failRequest(type, requestId);
+}
+
+/** Sends a request to an app; false when the message is not one. */
+function askApp(message: SidebarWebviewMessage): boolean {
+  const channel = allowedRequest(message);
+  if (!channel) return false;
+  const requestId = (message as unknown as { requestId: string }).requestId;
+  if (send({ type: 'post', message })) askedApps.set(requestId, channel.reply);
+  // Later, so the one asking has finished setting itself up.
+  else window.setTimeout(() => failRequest(channel.reply, requestId), 0);
+  return true;
 }
 
 function send(envelope: CompanionClientEnvelope): boolean {
@@ -228,6 +276,17 @@ function tryRelay(): void {
   });
 }
 
+let timelinesWithoutRequests: () => SidebarHostMessage[] = () => [];
+
+/**
+ * Every welcome sends the open approvals and questions again. Without first dropping the ones on screen each reconnect
+ * would show them twice, and one answered on the PC in the meantime would stay open. nav.ts gives the timelines, as
+ * the connection cannot import the store.
+ */
+export function setRequestReset(timelines: () => SidebarHostMessage[]): void {
+  timelinesWithoutRequests = timelines;
+}
+
 function handleEnvelope(envelope: CompanionServerEnvelope): void {
   switch (envelope.type) {
     case 'welcome':
@@ -235,17 +294,20 @@ function handleEnvelope(envelope: CompanionServerEnvelope): void {
       mediaBase = envelope.mediaBase;
       setHostInfo(envelope.host);
       setVapidPublicKey(envelope.vapidPublicKey);
+      setHostApps(envelope.apps ?? []);
       setDeniedReason(undefined);
       setStatus('online');
       setLastOnlineAt(Date.now());
       welcomedPair = true;
       applyWelcome(envelope.snapshot, envelope.mediaBase);
+      for (const message of timelinesWithoutRequests()) toRenderer(message);
       for (const message of envelope.snapshot) toRenderer(message);
       restoreMedia();
       // Waiting changes go first, so the subscribed chat's timeline already has them.
       for (const frame of outboxFrames()) send({ type: 'outbox', ops: frame });
       // Always sent (even with no chat open) so the desktop learns whether the app is in front.
       sendSubscribe();
+      sendWatchedApp();
       resendBrowser();
       startChatCopies(chatIds => send({ type: 'offlineChats', chatIds }));
       scheduleMailbox();
@@ -269,6 +331,9 @@ function handleEnvelope(envelope: CompanionServerEnvelope): void {
     case 'host':
       setLastOnlineAt(Date.now());
       noteOnline(Date.now());
+      if (channelOfMessage(envelope.message.type)?.reply) {
+        askedApps.delete((envelope.message as unknown as { requestId: string }).requestId);
+      }
       recordGlobal(envelope.message);
       toRenderer(envelope.message);
       break;
@@ -296,6 +361,7 @@ function open(): void {
     socket.onclose = null;
     socket.close();
   }
+  failRequests();
   setStatus(failures === 0 && !welcomedPair ? 'connecting' : failures >= offlineAfter ? 'offline' : 'reconnecting');
   let next: CompanionTransport;
   try {
@@ -336,6 +402,7 @@ function open(): void {
     socket = undefined;
     window.clearInterval(pingTimer);
     window.clearTimeout(pongTimer);
+    failRequests();
     if (status() === 'denied') return;
     failures += 1;
     setStatus(failures >= offlineAfter ? 'offline' : 'reconnecting');
@@ -352,6 +419,7 @@ function stop(): void {
     socket.close();
     socket = undefined;
   }
+  failRequests();
 }
 
 /** Starts (or restarts) the connection to the paired PC. */
@@ -399,6 +467,7 @@ export function disconnect(): void {
   restoring = false;
   setStatus('unpaired');
   setHostInfo(undefined);
+  setHostApps(undefined);
   setLastOnlineAt(undefined);
   forgetEverything();
 }
@@ -429,6 +498,7 @@ export function resubscribe(chatId: string): void {
 /** Tells the desktop the app went to the background or came back (document visibilitychange). */
 export function reportVisibility(): void {
   sendSubscribe();
+  sendWatchedApp();
 }
 
 /** Sends a push subscription (or null to stop pushes to this phone). */
@@ -578,6 +648,7 @@ export const companionBridge: UnifyBridge = {
       // would load the chat twice.
       return;
     }
+    if (askApp(message)) return;
     if (postAllowed(message)) deliver(message);
   },
   onMessage(listener) {

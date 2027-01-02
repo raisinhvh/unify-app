@@ -2,27 +2,32 @@
  * The companion shell.
  *
  *   unpaired / denied   PairingScreen (C01, C12c)
- *   paired              the tab screens (Chats, Inbox, Usage, Settings) over a bottom tab bar; an open chat is a
- *                       page pushed over them (ChatScreen); action, new-chat and hint sheets float above all
+ *   paired              the tab screens (Chats, Inbox, Apps, Usage, Settings) over a bottom tab bar; an open chat is a
+ *                       page pushed over them (ChatScreen), and so is an open app (AppScreen); action, new-chat and hint sheets float above all
  *
  * Boot: theme, render, connectStore (the renderer store listens to the bridge), then connect to the stored PC.
  * `#chat=<id>` (a notification tap) opens that chat; `?tab=` picks a tab (screenshots, deep links).
  * Coming back to the foreground or getting the network back reconnects at once instead of waiting out the backoff.
  */
-import { createEffect, createSignal, For, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
 import { Icon, TooltipHost, type IconName } from '../renderer/components';
 import { ImageContextMenuHost } from '../renderer/components/media';
 import { ShutdownOverlay } from '../renderer/components/ShutdownOverlay';
 import { setAppReducedMotion } from '../renderer/motion';
+import { appEnabled, apps } from '../renderer/screens/apps/registry';
 import { setHeldTodoChanges } from '../renderer/screens/todo/state';
 import { connectStore, setChatVisibilityCheck, viewState } from '../renderer/store';
 import { installTheme } from '../renderer/theme';
 import { connect, isOnline, notice, reconnectNow, reportVisibility, status } from './bridge/connection';
 import { todoChangeOf } from './bridge/offlineCore';
 import { ops, recent } from './bridge/outbox';
-import { closeChat, openChat, openChatId, pendingItems, setTab, tab, type Tab } from './nav';
+import {
+  appChatId, appOfChat, closeApp, closeChat, openApp, openChat, openChatId, openedApp, pendingItems, setTab, tab,
+  type OpenedApp, type Tab,
+} from './nav';
 import { consumeChatFragment, storedPair } from './pairing';
+import { AppScreen, AppsScreen } from './screens/AppsScreen';
 import { ChatScreen } from './screens/ChatScreen';
 import { ChatsScreen } from './screens/ChatsScreen';
 import { InboxScreen } from './screens/InboxScreen';
@@ -39,15 +44,17 @@ import './companion.css';
 const tabs: { id: Tab; label: string; icon: IconName | 'inbox' }[] = [
   { id: 'chats', label: 'Chats', icon: 'chats' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'apps', label: 'Apps', icon: 'apps' },
   { id: 'usage', label: 'Usage', icon: 'usage' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 function TabBar(): JSX.Element {
   const waiting = () => pendingItems().length;
+  const shown = createMemo(() => tabs.filter(item => item.id !== 'apps' || tab() === 'apps' || apps.some(app => appEnabled(app.id))));
   return (
     <nav class="tab-bar" aria-label="Sections">
-      <For each={tabs}>
+      <For each={shown()}>
         {item => (
           <button
             type="button"
@@ -86,6 +93,19 @@ function Shell(): JSX.Element {
     if (id && viewState.sessions.length > 0 && !viewState.sessions.some(item => item.id === id)) closeChat();
   });
 
+  // A notification can open a chat before its PC has said that it belongs to an app.
+  createEffect(() => {
+    const id = openChatId();
+    const app = id && appOfChat(id);
+    if (app) openApp(app, id);
+  });
+  const [shownApp, setShownApp] = createSignal<OpenedApp>();
+  createEffect(() => {
+    const app = openedApp();
+    if (app) setShownApp(app);
+  });
+  const shownAppId = createMemo(() => shownApp()?.id);
+
   return (
     <div class="companion-shell">
       <main class="tab-content">
@@ -95,6 +115,9 @@ function Shell(): JSX.Element {
         <Show when={tab() === 'inbox'}>
           <InboxScreen />
         </Show>
+        <Show when={tab() === 'apps'}>
+          <AppsScreen />
+        </Show>
         <Show when={tab() === 'usage'}>
           <UsageScreen />
         </Show>
@@ -103,6 +126,11 @@ function Shell(): JSX.Element {
         </Show>
       </main>
       <TabBar />
+      <PushPage open={!!openedApp()} onClose={closeApp}>
+        <Show when={shownAppId()} keyed>
+          {id => <AppScreen id={id} opened={shownApp()!} />}
+        </Show>
+      </PushPage>
       <PushPage open={!!openChatId()} onClose={closeChat}>
         <Show when={shownChat()} keyed>
           {chatId => <ChatScreen chatId={chatId} />}
@@ -153,7 +181,7 @@ export function startCompanion(root: HTMLElement): void {
     root,
   );
   // A chat counts as seen only while its page is open and the app is in front.
-  setChatVisibilityCheck(chatId => chatId === openChatId() && document.visibilityState === 'visible');
+  setChatVisibilityCheck(chatId => chatId === (openChatId() ?? appChatId()) && document.visibilityState === 'visible');
   const stopListening = connectStore();
 
   const pair = storedPair();

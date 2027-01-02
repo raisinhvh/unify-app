@@ -46,6 +46,8 @@ let statusClock = 0;
 export const activeChats = createRoot(() => createMemo<ActiveChat[]>(() => {
   const items: (ActiveChat & { at: number })[] = [];
   for (const session of viewState.sessions) {
+    // The Creatives screen shows these.
+    if (session.creative) continue;
     const status = activityStatus(session.id);
     const since = statusSince.get(session.id);
     if (!status) {

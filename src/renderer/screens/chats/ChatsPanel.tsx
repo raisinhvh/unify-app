@@ -22,10 +22,11 @@ import { readPersisted, writePersisted } from '../../persist';
 import type { SidebarProject, SidebarSession } from '../../protocol';
 import { isRunning, markRead, viewState } from '../../store';
 import { activeChats, activityDetail, activityStatus, pendingInterrupt } from '../../store/activity';
-import { focusedChatId, openChat, placeChat, type PlaceTarget } from '../../shell/layout';
+import { focusedChatId, placeChat, type PlaceTarget } from '../../shell/layout';
 import { makeChatDraggable } from '../../shell/chatDrag';
 import { chatAction, actionLabel } from '../../components/loaders/actions';
 import { openNextNewSession } from './Home';
+import { openChatFromList } from './openChat';
 import { chatTime, knownProjects, newSessionTarget, noFolderProject, parentFolder, projectGroups, projectName, selectProject, shortPath, type ProjectGroup } from './projects';
 import { feature } from '../../store/features';
 import './chats-panel.css';
@@ -49,13 +50,6 @@ function setFolderOpen(key: string, open: boolean): void {
 function toggleShowAll(key: string): void {
   const current = expandedFolders();
   setExpandedFolders(current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
-}
-
-/** Opens a chat in the focused pane (or beside the others) and tells the engine which chat is active. */
-export function openChatFromList(sessionId: string, beside: boolean): void {
-  openChat(sessionId, { beside });
-  markRead(sessionId);
-  post({ type: 'selectSession', sessionId });
 }
 
 /** A row dragged onto the workspace: opens (or moves) the chat at that snap target, like openChatFromList. */
@@ -467,7 +461,7 @@ export function ChatsPanel(): JSX.Element {
             );
           }}
         </AnimatedList>
-        <Show when={!viewState.sessions.length}>
+        <Show when={viewState.sessions.every(session => session.creative)}>
           <p class="chats-empty type-caption">No chats yet. Start one from Home.</p>
         </Show>
       </div>

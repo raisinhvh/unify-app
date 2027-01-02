@@ -1,0 +1,330 @@
+/* Creatives, the New creative page: one column of fields, choices outlined by one gliding frame. */
+.creative-new {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.creative-new-column {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: 1180px;
+  box-sizing: content-box;
+  margin: 0 auto;
+  padding: 36px 32px 48px;
+}
+
+.creative-field {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* A closed Collapse takes no room: its content brings the gap as padding, so the gap opens with it. */
+.creative-field > [data-collapse] {
+  margin-top: -12px;
+}
+
+.creative-choices {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.creative-choice-selected {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--fill-selected);
+  pointer-events: none;
+}
+
+.creative-choice,
+.creative-process-card {
+  position: relative;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.creative-choice[aria-checked='true'],
+.creative-process-card:has(> [aria-checked='true']) {
+  border-color: transparent;
+}
+
+.creative-choice:hover:not([aria-checked='true']),
+.creative-process-card:hover:not(.broken, :has(> [aria-checked='true'])) {
+  background-color: var(--fill-hover);
+}
+
+.creative-choice {
+  display: flex;
+  align-items: center;
+  max-width: 260px;
+  min-height: 42px;
+  padding: 0 14px;
+  color: var(--text);
+  text-align: left;
+}
+
+.creative-more {
+  align-self: center;
+}
+
+.creative-choice.format {
+  gap: 12px;
+  min-height: 62px;
+}
+
+.creative-choice.format > .creative-kind-glyph {
+  color: var(--text2);
+}
+
+.creative-choice[aria-checked='true'] > .creative-kind-glyph {
+  color: var(--accent);
+}
+
+.creative-choices.rates .creative-choice {
+  justify-content: center;
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+.creative-format-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.creative-shape {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+
+.creative-shape > span {
+  border: 1.5px solid var(--text2);
+  border-radius: 2px;
+}
+
+.creative-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding-top: 14px;
+}
+
+.creative-custom .creative-input {
+  width: 110px;
+}
+
+.creative-custom-note {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text3);
+}
+
+.creative-custom-note.problem {
+  color: var(--creative-warn);
+}
+
+.creative-new label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text2);
+}
+
+.creative-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: var(--line-box);
+  border-radius: var(--radius-control);
+  outline: none;
+  background: var(--fill-box);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale, 1));
+  transition: border-color 140ms ease-out;
+}
+
+.creative-input:focus {
+  border-color: var(--text3);
+}
+
+.creative-input::placeholder {
+  color: var(--text3);
+}
+
+/* Styles */
+.creative-processes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+
+.creative-process-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.creative-process-choose {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 12px 14px;
+  border-radius: var(--radius-card);
+  color: var(--text);
+  text-align: left;
+}
+
+.creative-process-words,
+.creative-process-cover {
+  height: 150px;
+  border-radius: var(--radius-small);
+}
+
+.creative-process-cover {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+}
+
+.creative-process-words {
+  overflow: hidden;
+  padding: 9px 11px;
+  border: var(--line-box);
+  color: var(--text3);
+}
+
+.creative-process-words > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 19px;
+}
+
+.creative-process-words.empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+}
+
+.creative-process-card.broken :is(.creative-process-words, .creative-process-name) {
+  color: var(--text3);
+}
+
+.creative-process-name {
+  margin-top: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creative-process-about {
+  margin-top: 2px;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.creative-process-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px 8px 12px;
+  color: var(--text2);
+}
+
+.creative-process-tools > span {
+  margin-right: auto;
+}
+
+/* What do you want? */
+.creative-box.creative-brief {
+  flex: none;
+  max-height: none;
+  padding: 13px 14px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--fill-box);
+  transition: border-color 140ms ease-out;
+}
+
+.creative-brief:focus-within {
+  border-color: var(--text3);
+}
+
+.creative-brief .creative-box-stack {
+  min-height: 84px;
+  display: grid;
+}
+
+.creative-brief .creative-box-input::placeholder {
+  white-space: pre-wrap;
+}
+
+.creative-start {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  margin-top: -12px;
+}
+
+.creative-blender-space {
+  padding-top: 12px;
+}
+
+.creative-blender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.creative-blender > div:first-child {
+  flex: 1 1 320px;
+}
+
+.creative-blender p {
+  margin-top: 2px;
+  color: var(--text2);
+}
+
+.creative-blender-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.creatives[data-layout='narrow'] .creative-new-column {
+  gap: 26px;
+  padding: 24px 16px 36px;
+}

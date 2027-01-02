@@ -1,7 +1,7 @@
 /**
  * Chat grouping and captions for the Chats tree and the Home project picker.
  *
- *   projectGroups()   sessions grouped by project folder, most recently used project first
+ *   projectGroups()   sessions grouped by project folder, most recently used project first (without the chats of creatives)
  *   chatTime(id)      "0:42" while running (elapsed), otherwise "4m", "1h", "Mon", "12 Mar"
  *   selectedProject() the project new chats from Home start in (renderer-local, persisted)
  */
@@ -23,6 +23,7 @@ const looseKey = '__chats__';
 export const projectGroups = createRoot(() => createMemo<ProjectGroup[]>(() => {
   const groups = new Map<string, ProjectGroup>();
   for (const session of viewState.sessions) {
+    if (session.creative) continue;
     const key = session.project?.path || looseKey;
     let group = groups.get(key);
     if (!group) {

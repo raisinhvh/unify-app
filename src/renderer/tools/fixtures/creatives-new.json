@@ -1,0 +1,50 @@
+{
+  "extends": "base",
+  "messages": [
+    { "type": "unifyFeaturesState", "features": { "apps.creatives": true } }
+  ],
+  "persisted": {
+    "route": "apps",
+    "apps.open": "creatives",
+    "unifyFeatures": { "apps.creatives": true },
+    "panelOpen": false,
+    "creatives.draft": {
+      "brief": "@models/Hero.glb charging at a giant @models/Golem.glb, seen from low down. Make the golem feel huge."
+    },
+    "layout": {
+      "preset": "single",
+      "cells": [],
+      "splits": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "focused": 0
+    },
+    "extraProjects": [
+      {
+        "name": "Example project",
+        "path": "C:/Projects/Example project"
+      },
+      {
+        "name": "Second project",
+        "path": "C:/Projects/Second project"
+      },
+      {
+        "name": "Obby world",
+        "path": "C:/Projects/Obby world"
+      },
+      {
+        "name": "A project with quite a long name for a chip",
+        "path": "C:/Projects/A project with quite a long name for a chip"
+      },
+      {
+        "name": "Racing prototype",
+        "path": "C:/Projects/Racing prototype"
+      },
+      {
+        "name": "Website",
+        "path": "C:/Projects/Website"
+      }
+    ]
+  }
+}

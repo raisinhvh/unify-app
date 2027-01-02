@@ -1,0 +1,365 @@
+/* The little chat of a creative (CreativeChat.tsx): a narrow column, so words take the full width and work stays quiet. */
+.creative-chat {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  outline-offset: -2px;
+  user-select: text;
+}
+
+.creative-chat-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 16px 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Running work only shows in the live line, so its row is still empty. */
+.creative-chat-row:empty {
+  display: none;
+}
+
+.creative-chat-row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.creative-chat-bubble {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  gap: 4px;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
+  white-space: pre-wrap;
+}
+
+.creative-chat-tag {
+  color: var(--text3);
+}
+
+.creative-chat-line {
+  color: var(--text3);
+  text-align: center;
+}
+
+/* Work */
+.creative-chat-work {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--text2);
+}
+
+.creative-chat-step,
+.creative-chat-more {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.creative-chat-step > .icon,
+.creative-chat-more > .icon {
+  flex: none;
+  margin-top: 0.3em;
+  color: var(--text3);
+}
+
+.creative-chat-step.failed,
+.creative-chat-small .failed {
+  color: var(--text3);
+}
+
+.creative-chat-failed {
+  color: var(--creative-warn);
+}
+
+.creative-chat-more {
+  max-width: 100%;
+  color: var(--text3);
+  text-align: left;
+  transition: color 140ms ease-out;
+}
+
+.creative-chat-more:hover,
+.creative-chat-more[aria-expanded='true'] {
+  color: var(--text2);
+}
+
+.creative-chat-more > .icon {
+  transition: transform 180ms ease-out;
+}
+
+.creative-chat-more[aria-expanded='true'] > .icon {
+  transform: rotate(90deg);
+}
+
+.creative-chat-small {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 0 2px 20px;
+  color: var(--text3);
+}
+
+/* A change to the style that the agent suggests */
+.style-change {
+  overflow: hidden;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--fill-box);
+}
+
+.style-change-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: inherit;
+  outline-offset: -2px;
+  text-align: left;
+  transition: background-color 140ms ease-out;
+}
+
+.style-change-head:hover {
+  background: var(--fill-hover);
+}
+
+.style-change-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* One line, so the other words after the answer never change the height. */
+.style-change-label {
+  overflow: hidden;
+  color: var(--text3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-change-head > .icon,
+.style-change-more > .icon {
+  flex: none;
+  color: var(--text3);
+  transition: transform 180ms ease-out;
+}
+
+.style-change-head > .icon {
+  margin-top: 2px;
+}
+
+[aria-expanded='true'] > .style-change-chevron {
+  transform: rotate(90deg);
+}
+
+.style-change-body {
+  padding: 2px 12px 12px;
+}
+
+.style-change-description {
+  color: var(--text2);
+  white-space: pre-line;
+}
+
+.style-change-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text3);
+  text-align: left;
+  transition: color 140ms ease-out;
+}
+
+.style-change-more:hover,
+.style-change-more[aria-expanded='true'] {
+  color: var(--text2);
+}
+
+.style-change-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.style-change-file-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  color: var(--text2);
+}
+
+.style-change-file-name > .type-label {
+  color: var(--text3);
+}
+
+/* Long files scroll in their own box, so the buttons stay near. */
+.style-change-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  margin-top: 6px;
+  overflow-y: auto;
+  outline-offset: -2px;
+  border-radius: var(--radius-small);
+}
+
+.style-change-line {
+  display: flex;
+  gap: 6px;
+  padding: 1px 6px;
+  color: var(--text3);
+  text-decoration: none;
+  white-space: pre-wrap;
+}
+
+.style-change-line > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.style-change-mark {
+  flex: none;
+  width: 1ch;
+  user-select: none;
+}
+
+.style-change-line.removed {
+  background: var(--del-tint);
+  color: var(--text);
+}
+
+.style-change-line.added {
+  background: var(--add-tint);
+  color: var(--text);
+}
+
+.style-change-line.removed > .style-change-mark {
+  color: var(--del);
+}
+
+.style-change-line.added > .style-change-mark {
+  color: var(--add);
+}
+
+.style-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .style-change-chevron {
+    transition: none;
+  }
+}
+
+/* What it does this moment */
+.creative-chat-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.creative-chat-live > :first-child {
+  flex: none;
+}
+
+.creative-chat-live-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Rows of the big chat, without the indent they have there */
+.creative-chat .interrupt-row {
+  margin: 0;
+  padding: 12px;
+  border: var(--line-box);
+  border-radius: var(--radius-card);
+  background: var(--fill-box);
+}
+
+.creative-chat .question-option {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.creative-chat .question-option-description {
+  flex-basis: 100%;
+  padding-left: 28px;
+  white-space: normal;
+}
+
+.creative-chat .question-other-input {
+  width: 100%;
+  margin-left: 0;
+}
+
+.creative-chat .interrupt-actions {
+  flex-wrap: wrap;
+}
+
+.creative-chat .approval-detail {
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+/* The chat with its note box below */
+.creative-talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.creative-talk .creative-composer-area {
+  padding: 0 12px 12px;
+}
+
+/* A narrow column: the words get the whole line, the buttons stand below. */
+.creative-talk .creative-composer-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.creative-talk .creative-box {
+  flex: none;
+  min-height: 42px;
+}
+
+.creative-talk .creative-box-input::placeholder {
+  white-space: normal;
+}
+
+.creative-talk .creative-composer-actions {
+  justify-content: flex-end;
+}
+
+.creative-talk .creative-marked-line {
+  flex-wrap: wrap;
+}
+
+/* In a pane there is room for both side by side. */
+.creatives-pane .creative-talk {
+  padding-top: 12px;
+}

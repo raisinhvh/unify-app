@@ -11,6 +11,7 @@ import { answersByQuestion, formatAnswers, parseQuestions } from '../sidebar/que
 import { isNativeSubagentTool } from '../runtime/delegation';
 import { displayTool } from '../runtime/toolDisplay';
 import { isMemoryPath } from '../runtime/memory';
+import { isStylePath } from '../creatives/stylesFolder';
 import { SidebarQuestion } from '../sidebar/view';
 import { getUnifyFeature } from '../unify/settings';
 import { recordKnowledgeVersion } from '../unify/requests/knowledge';
@@ -21,6 +22,9 @@ import type { Actor, ToolInfo, ChildRun, Chat } from './types';
 import { PARENT, EDIT_TOOLS, APPROVAL_TIMEOUT_MS } from './constants';
 import { pathCovers, isRiskyAction } from './helpers';
 import { previewJson } from './jsonPreview';
+import { noteCreativeWaiting } from './creatives';
+import { approvalModeOf, noteSchedulerWaiting, runsUnattended, waitsForUser } from './scheduler';
+import { creativeCallVerdict } from './creativeAgents';
 
 /**
  * `background` marks a request from a background subagent, which stays open when the parent's turn ends.
@@ -35,7 +39,7 @@ export function askInChat(this: ExtensionHost, sessionId: string | undefined, ti
   const id = randomUUID();
   void vscode.commands.executeCommand('workbench.view.extension.unify');
   return new Promise<boolean>(resolve => {
-    const timer = setTimeout(() => {
+    const timer = waitsForUser(this, sessionId) ? undefined : setTimeout(() => {
       this.output.appendLine(`Approval request "${title}" went unanswered for 10 minutes; rejecting it so the turn can finish.`);
       this.settleApproval(id, false);
     }, APPROVAL_TIMEOUT_MS);
@@ -49,6 +53,8 @@ export function askInChat(this: ExtensionHost, sessionId: string | undefined, ti
       canAlwaysAllow: Boolean(onAlways || (project && prefix)),
     });
     this.notifyDesktop(title, detail.slice(0, 300));
+    noteCreativeWaiting(this, sessionId, `${title}: ${detail}`);
+    noteSchedulerWaiting(this, sessionId, `${title}: ${detail}`);
   });
 }
 
@@ -60,7 +66,7 @@ export function settleChatApprovals(this: ExtensionHost, chatId: string, keepBac
 
 export async function askQuestions(this: ExtensionHost, chat: Chat, args: Record<string, unknown>): Promise<DelegateResult> {
   if (chat.cancelRequested) return { text: 'Cancelled.', isError: true };
-  if (getUnifyFeature('agents.noQuestions')) return { text: NO_QUESTIONS_MESSAGE, isError: true };
+  if (getUnifyFeature('agents.noQuestions') || runsUnattended(this, chat.record.id)) return { text: NO_QUESTIONS_MESSAGE, isError: true };
   const parsed = parseQuestions(args);
   if ('error' in parsed) return { text: parsed.error, isError: true };
   const answers = await this.showQuestions(chat, parsed.questions);
@@ -72,7 +78,7 @@ export async function askQuestions(this: ExtensionHost, chat: Chat, args: Record
 export async function askNativeQuestions(this: ExtensionHost, chat: Chat, input: Record<string, unknown>): Promise<Record<string, string> | string> {
   if (chat.cancelRequested) return 'Cancelled.';
   // A string answer makes the runtime deny the AskUserQuestion call with this message.
-  if (getUnifyFeature('agents.noQuestions')) return NO_QUESTIONS_MESSAGE;
+  if (getUnifyFeature('agents.noQuestions') || runsUnattended(this, chat.record.id)) return NO_QUESTIONS_MESSAGE;
   const parsed = parseQuestions(input);
   if ('error' in parsed) return parsed.error;
   const answers = await this.showQuestions(chat, parsed.questions);
@@ -92,13 +98,15 @@ export function showQuestions(this: ExtensionHost, chat: Chat, questions: Sideba
   const sessionId = chat.record.id;
   void vscode.commands.executeCommand('workbench.view.extension.unify');
   return new Promise(resolve => {
-    const timer = setTimeout(() => {
+    const timer = waitsForUser(this, sessionId) ? undefined : setTimeout(() => {
       this.output.appendLine('A question went unanswered for 10 minutes; skipping it so the turn can finish.');
       this.settleQuestion(id, null);
     }, APPROVAL_TIMEOUT_MS);
     this.pendingQuestions.set(id, { sessionId, resolve, timer });
     this.sidebar.postMessage({ type: 'questionRequest', sessionId, id, questions });
     this.notifyDesktop(questions[0]?.question || 'Question from the agent', questions.length > 1 ? `${questions.length} questions are waiting in Unify.` : 'It is waiting in Unify.');
+    noteCreativeWaiting(this, sessionId, questions[0]?.question || 'Question from the agent');
+    noteSchedulerWaiting(this, sessionId, questions[0]?.question || 'Question from the agent');
   });
 }
 
@@ -109,6 +117,8 @@ export function settleQuestion(this: ExtensionHost, id: string, answers: string[
   clearTimeout(pending.timer);
   this.sidebar.postMessage({ type: 'questionResolved', sessionId: pending.sessionId, id, answers });
   pending.resolve(answers);
+  noteCreativeWaiting(this, pending.sessionId);
+  noteSchedulerWaiting(this, pending.sessionId);
 }
 
 export function settleApproval(this: ExtensionHost, id: string, allow: boolean, always = false): void {
@@ -135,6 +145,8 @@ export function settleApproval(this: ExtensionHost, id: string, allow: boolean, 
   }
   this.sidebar.postMessage({ type: 'approvalResolved', sessionId: pending.sessionId, id, allowed: allow });
   pending.resolve(allow);
+  noteCreativeWaiting(this, pending.sessionId);
+  noteSchedulerWaiting(this, pending.sessionId);
 }
 
 export async function requestPermission(this: ExtensionHost, params: Record<string, unknown>, key: string): Promise<string | undefined> {
@@ -199,6 +211,8 @@ export async function decideApprovalInner(this: ExtensionHost, chat: Chat, actor
   const background = !!this.backgroundRun(actor.owner);
   if (chat.cancelRequested && !background) return false;
   if (!vscode.workspace.isTrusted) return false;
+  const creative = creativeCallVerdict(this, chat, description, info);
+  if (creative !== undefined) return creative;
   if (info && this.jobReadOnly(chat) && (EDIT_TOOLS.test(info.tool) || info.autoAllowEdits)) return 'The job is in a read-only phase (drafting or reviewing); do not edit files.';
   if (info && isNativeSubagentTool(info.tool) && nativeAgentsBlocked()) return 'Use Unify delegate_task with a configured subagent profile.';
   if (info && EDIT_TOOLS.test(info.tool)) {
@@ -215,19 +229,21 @@ export async function decideApprovalInner(this: ExtensionHost, chat: Chat, actor
       const outsideConflict = this.lockConflict(chat, this.fileKey(chat, outsidePath), actor.owner);
       if (outsideConflict) return `"${outsidePath}" is locked by subagent "${outsideConflict.label}" until it finishes. Edit other files or wait.`;
       if (isMemoryPath(outsidePath, this.memorySettings().global) && this.memorySettings().enabled && getUnifyFeature('knowledge.agentWrites')) return true;
-      if (this.approvalMode === 'most') {
+      // Agents write the styles of Creatives themselves (the creative-styles skill).
+      if (isStylePath(outsidePath)) return true;
+      if (approvalModeOf(this, chat) === 'most') {
         const reason = recklessPathReason(outsidePath);
         return reason ? this.blockReckless(chat, actor, reason, outsidePath) : true;
       }
-      return this.approvalMode === 'full' || this.askInChat(chat.record.id, actor.owner === PARENT.owner ? 'Edit outside the project' : `Subagent "${actor.label}" wants to edit outside the project`, description, background);
+      return approvalModeOf(this, chat) === 'full' || this.askInChat(chat.record.id, actor.owner === PARENT.owner ? 'Edit outside the project' : `Subagent "${actor.label}" wants to edit outside the project`, description, background);
     }
     if (info.autoAllowEdits) return true;
   }
-  if (this.approvalMode === 'most') {
+  if (approvalModeOf(this, chat) === 'most') {
     const reason = recklessToolReason(description, info?.input);
     return reason ? this.blockReckless(chat, actor, reason, toolCommandText(description, info?.input)) : true;
   }
-  if (this.approvalMode === 'full' || (this.approvalMode === 'auto' && !isRiskyAction(description))) return true;
+  if (approvalModeOf(this, chat) === 'full' || (approvalModeOf(this, chat) === 'auto' && !isRiskyAction(description))) return true;
   // Only shell commands can be remembered as an allow rule ("Always allow").
   const command = info && typeof info.input.command === 'string' ? info.input.command : '';
   const prefix = info?.workflowApproval ? undefined : command ? commandPrefix(command) : undefined;
@@ -235,8 +251,9 @@ export async function decideApprovalInner(this: ExtensionHost, chat: Chat, actor
 }
 
 /** Full and Most access both skip the approval prompts for reads outside the project and for sensitive paths. */
-export function broadAccess(this: ExtensionHost): boolean {
-  return this.approvalMode === 'full' || this.approvalMode === 'most';
+export function broadAccess(this: ExtensionHost, chat: Chat): boolean {
+  const mode = approvalModeOf(this, chat);
+  return mode === 'full' || mode === 'most';
 }
 
 /** Most access refused a reckless call: logs it and returns the reason the agent sees as the tool result. */

@@ -19,7 +19,7 @@ await build({
   entryPoints: [join(here, '../src/engine/unify/requests/workspace.ts')],
   bundle: true,
   // Contents search reaches runtime/rustTools, which imports agentShims.sh as text.
-  loader: { '.sh': 'text' },
+  loader: { '.sh': 'text', '.py': 'text' },
   platform: 'node',
   format: 'esm',
   target: 'node20',

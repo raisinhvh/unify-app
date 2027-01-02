@@ -113,7 +113,7 @@ export async function startJob(this: ExtensionHost, spec: string, images?: Sideb
         const next = chat.queue.shift();
         if (next) {
           this.postQueue(chat);
-          void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id));
+          void this.guarded(() => this.sendPrompt(next.prompt, undefined, next.images, record.id, 'interrupt', { shown: next.shown }));
         }
       }
     }
@@ -155,7 +155,7 @@ export function runJobCheck(this: ExtensionHost, chat: Chat, command: string): P
 }
 
 export function postQueue(this: ExtensionHost, chat: Chat): void {
-  this.sidebar.postMessage({ type: 'queueState', sessionId: chat.record.id, items: chat.queue.map(item => item.prompt || '(attachment)') });
+  this.sidebar.postMessage({ type: 'queueState', sessionId: chat.record.id, items: chat.queue.map(item => item.shown || item.prompt || '(attachment)') });
 }
 
 /** Pushes the current project's pending `/schedule` prompts to the composer. */

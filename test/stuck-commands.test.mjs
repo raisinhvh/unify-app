@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 // Bundle the module the same way the extension build does; no vscode or extension host is involved.
 const bundle = await build({
   entryPoints: ['src/engine/runtime/stuckCommands.ts'],
-  bundle: true, loader: { '.sh': 'text' },
+  bundle: true, loader: { '.sh': 'text', '.py': 'text' },
   write: false,
   format: 'esm',
   platform: 'node',
@@ -256,7 +256,7 @@ test('sampleProcesses lists this process with positive CPU time', { timeout: 300
 test('ACP runtime YAML patch caps tool-jobs wait timeouts', { timeout: 30000 }, async () => {
   const acpBundle = await build({
     entryPoints: ['src/engine/runtime/acp.ts'],
-    bundle: true, loader: { '.sh': 'text' },
+    bundle: true, loader: { '.sh': 'text', '.py': 'text' },
     write: false,
     format: 'esm',
     platform: 'node',
@@ -278,5 +278,15 @@ test('ACP runtime YAML patch caps tool-jobs wait timeouts', { timeout: 30000 }, 
     instructionsHome: '/home/unify/instructions',
     dataHome: '/home/unify',
   });
+  assert.doesNotMatch(yaml, /includeDefaultRoots/);
+  const scoped = buildAcpPatch({
+    provider: 'deepseek-official',
+    model: 'deepseek-v4-flash',
+    instructionsHome: '/home/unify/instructions',
+    dataHome: '/home/unify',
+    builtinSkillsDir: '/app/skills',
+    skillDirs: ['/skills/one'],
+  });
+  assert.match(scoped, /includeDefaultRoots: false\n    customSkillDirs: \["\/skills\/one"\]/);
   assert.match(yaml, /- id: tool-jobs\n  config:\n    waitTimeoutMs: 30000\n    maxWaitTimeoutMs: 120000/);
 });

@@ -1,5 +1,5 @@
 /**
- * Voice dictation: commands, the Whisper engine, start, audio and stop.
+ * Voice dictation: commands, the speech models, start, audio and stop.
  *
  * The window with the microphone picks a session id and sends its audio under it. One session records at a time:
  * starting another one anywhere stops the first, which still delivers what was already said under its own id.
@@ -9,10 +9,31 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { Dictation, normalizeVoiceCommands, VoiceCommand } from '../voice/dictation';
 import { installedWhisper, installWhisper, WHISPER_DOWNLOAD_BYTES, WhisperEngine } from '../voice/whisperInstall';
+import { installParakeet, PARAKEET_DOWNLOAD_BYTES } from '../voice/speechInstall';
+import { VoiceEngine } from '../voice/voiceEngine';
+import { normalizeVoiceModel, VoiceModel } from '../voice/voiceModel';
 import { WhisperServer } from '../voice/whisperServer';
 
 export function voiceCommands(this: ExtensionHost): VoiceCommand[] {
   return normalizeVoiceCommands(vscode.workspace.getConfiguration('unify').get<unknown>('voice.commands'));
+}
+
+export function voiceModel(this: ExtensionHost): VoiceModel {
+  return normalizeVoiceModel(vscode.workspace.getConfiguration('unify').get<unknown>('voice.model'));
+}
+
+/** Runs a download that reports 0..1 behind a progress notification. */
+function downloadWithProgress<Result>(title: string, download: (onProgress: (fraction: number) => void) => Promise<Result>): Promise<Result> {
+  return Promise.resolve(vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, progress => {
+    let reported = 0;
+    return download(fraction => {
+      const percent = Math.floor(fraction * 100);
+      if (percent > reported) {
+        progress.report({ increment: percent - reported, message: `${percent}%` });
+        reported = percent;
+      }
+    });
+  }));
 }
 
 /** Downloads local Whisper once, with a progress notification; shared by overlapping starts. */
@@ -20,20 +41,29 @@ export function whisperEngine(this: ExtensionHost): Promise<WhisperEngine> {
   const root = join(this.context.globalStorageUri.fsPath, 'whisper');
   const installed = installedWhisper(root);
   if (installed) return Promise.resolve(installed);
-  this.whisperInstall ??= Promise.resolve(vscode.window.withProgress({
-    location: vscode.ProgressLocation.Notification,
-    title: `Downloading local Whisper for voice input (${Math.round(WHISPER_DOWNLOAD_BYTES / 1_000_000)} MB, one time)`,
-  }, async progress => {
-    let reported = 0;
-    return installWhisper(root, fraction => {
-      const percent = Math.floor(fraction * 100);
-      if (percent > reported) {
-        progress.report({ increment: percent - reported, message: `${percent}%` });
-        reported = percent;
-      }
-    });
-  })).finally(() => { this.whisperInstall = undefined; });
+  this.whisperInstall ??= downloadWithProgress(
+    `Downloading local Whisper for voice input (${Math.round(WHISPER_DOWNLOAD_BYTES / 1_000_000)} MB, one time)`,
+    onProgress => installWhisper(root, onProgress),
+  ).finally(() => { this.whisperInstall = undefined; });
   return this.whisperInstall;
+}
+
+/** The models behind dictation, kept between sessions so the next one starts at once. */
+function voiceEngine(host: ExtensionHost, whisper: WhisperEngine): VoiceEngine {
+  const root = join(host.context.globalStorageUri.fsPath, 'speech');
+  host.whisperServer ??= new WhisperServer(whisper);
+  host.voiceEngine ??= new VoiceEngine({
+    root,
+    workerPath: join(host.context.extensionPath, 'dist', 'speech-worker.js'),
+    whisper: host.whisperServer,
+    model: () => host.voiceModel(),
+    installParakeet: () => downloadWithProgress(
+      `Downloading Parakeet for more accurate voice input (${Math.round(PARAKEET_DOWNLOAD_BYTES / 1_000_000)} MB, one time). You can keep dictating.`,
+      onProgress => installParakeet(root, onProgress),
+    ),
+    log: message => host.output.appendLine(message),
+  });
+  return host.voiceEngine;
 }
 
 /** Stops the running session gracefully, or cancels one that is still downloading Whisper. */
@@ -83,10 +113,9 @@ export async function startVoice(this: ExtensionHost, session: string): Promise<
     }
     if (session !== this.voiceSession) return;
   }
-  this.whisperServer ??= new WhisperServer(engine);
-  const server = this.whisperServer;
-  server.warm();
-  this.dictation = new Dictation(this.voiceCommands(), (samples, live) => server.transcribe(samples, live), {
+  const speech = voiceEngine(this, engine);
+  speech.start();
+  this.dictation = new Dictation(this.voiceCommands(), (samples, live) => speech.transcribe(samples, live), {
     onText: (target, utterance, text) => post({ type: 'voiceText', session, target, utterance, text }),
     onResult: (target, utterance, parts) => post({ type: 'voiceResult', session, target, utterance, parts }),
     onStopped: error => {
@@ -94,9 +123,10 @@ export async function startVoice(this: ExtensionHost, session: string): Promise<
         this.voiceSession = undefined;
         this.dictation = undefined;
       }
+      if (!this.dictation) speech.stop();
       if (error) this.output.appendLine(`Voice input stopped: ${error}`);
       post({ type: 'voiceState', session, state: 'off', error });
     },
-  });
+  }, () => speech.detect);
   post({ type: 'voiceState', session, state: 'listening' });
 }

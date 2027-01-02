@@ -6,6 +6,7 @@
  *   node src/companion/tools/shot.mjs --out <dir> --size 390x844 --wait 2500 "name=<query+hash>"
  *   node src/companion/tools/shot.mjs --out <dir> "sheet=?mock&tab=chats" --eval "<js run before the capture>"
  *
+ * Console errors and uncaught exceptions of the page are printed.
  * --scheme dark|light picks the app's colour scheme.
  * Each shot is name=<query+hash appended to the base URL>. Starts vite on 5175 (or reuses a running one) and stops what it started.
  * Each capture first waits for the app to render into #root (a cold vite start can take many seconds), then --wait.
@@ -110,6 +111,18 @@ async function launchEdge(edge) {
   throw new Error('Edge remote debugging did not come up.');
 }
 
+/** Prints errors and uncaught exceptions of the page, so a broken screen is not mistaken for a slow one. */
+function reportPageProblem(message) {
+  if (message.method === 'Runtime.exceptionThrown') {
+    const details = message.params.exceptionDetails;
+    console.warn('page exception:', (details.exception?.description ?? details.text).slice(0, 600));
+  }
+  if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+    const text = message.params.args.map(arg => arg.value ?? arg.description ?? '').join(' ');
+    console.warn('page error:', text.slice(0, 600));
+  }
+}
+
 function connectCdp(socketUrl) {
   return new Promise((resolvePromise, reject) => {
     const socket = new WebSocket(socketUrl);
@@ -117,6 +130,7 @@ function connectCdp(socketUrl) {
     let nextId = 1;
     socket.addEventListener('message', event => {
       const message = JSON.parse(event.data);
+      reportPageProblem(message);
       const waiter = pending.get(message.id);
       if (!waiter) return;
       pending.delete(message.id);
@@ -167,6 +181,7 @@ async function main() {
   const cdp = await connectCdp(browser.pageSocketUrl);
   try {
     await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: options.scale, mobile: true });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await cdp.send('Emulation.setUserAgentOverride', {

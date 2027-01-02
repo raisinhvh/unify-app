@@ -1,6 +1,6 @@
 /**
  * Pane layout model for the workspace: a split tree whose leaves hold pane instances (chat, files, knowledge,
- * workflows, terminal, image, git, interfaces, todo). Files, knowledge, workflows and todo are singletons; several
+ * workflows, terminal, image, git, interfaces, todo, creatives). Files, knowledge, workflows, todo and creatives are singletons; several
  * interfaces panes can show different pages, but opening the kind again focuses one that is there. Rows and columns split the space; sizes are fractions of the split's extent. Persisted per window
  * under the `layout` key (persist.ts). Older chat-grid layouts (preset + cells + splits) migrate on load.
  *
@@ -17,7 +17,7 @@ import { createRoot, createSignal } from 'solid-js';
 import { bridge } from '../bridge';
 import { readPersisted, writePersisted } from '../persist';
 
-export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git' | 'interfaces' | 'todo';
+export type PaneKind = 'chat' | 'files' | 'knowledge' | 'workflows' | 'terminal' | 'image' | 'git' | 'interfaces' | 'todo' | 'creatives';
 
 export interface PaneInstance {
   id: string;
@@ -123,8 +123,8 @@ export const presetNames: Record<PresetId, string> = {
   cols3Stack: 'Columns + stack',
 };
 
-const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces', 'todo'];
-const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'todo'];
+const paneKinds: PaneKind[] = ['chat', 'files', 'knowledge', 'workflows', 'terminal', 'image', 'git', 'interfaces', 'todo', 'creatives'];
+const singletonKinds: PaneKind[] = ['files', 'knowledge', 'workflows', 'todo', 'creatives'];
 /** Kinds that keep a folder of their own (`cwd`). */
 const folderKinds: PaneKind[] = ['terminal', 'git', 'interfaces', 'todo'];
 
@@ -647,7 +647,7 @@ function interfacesPaneFor(options: OpenPaneOptions): PaneInstance | undefined {
 }
 
 /**
- * Opens a non-chat pane; files, knowledge, workflows and todo are singletons and focus the existing instance
+ * Opens a non-chat pane; files, knowledge, workflows, todo and creatives are singletons and focus the existing instance
  * (switched to `cwd` when one is given). Interfaces does the same, unless `beside` is asked for with a page:
  * then that page gets a pane of its own. Returns the pane's id.
  */

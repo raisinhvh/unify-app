@@ -1,6 +1,6 @@
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { OAuthCliAccount, cliCommand, cliEnv } from '../accounts/oauthCli';
 import { canDelegate, delegationInstructions, isNativeSubagentTool } from './delegation';
 import { terminateProcessTree } from './cancellation';
@@ -10,9 +10,14 @@ import { agentEnv } from './agentShell';
 import { applyAgentPriority } from './priority';
 import { CLAUDE_MULTI_AGENT_TOOLS, CLAUDE_NATIVE_AGENT_TOOLS, nativeAgentsBlocked } from './nativeAgents';
 import { errorText as toolErrorText, isEditTool, parsePartialJson } from './editPreview';
-import { activeGlobalMemory } from './memory';
+import { activeStylesFolder } from '../creatives/stylesFolder';
+import { activeGlobalMemory, GLOBAL_MEMORY_DIR, REPO_MEMORY_DIR } from './memory';
 import { contextHookCommand, outputSpillEnabled, spillDir } from './contextGuards';
 import { originalCommandInput } from './longCommands';
+import { ClaudeShells, PATIENT_IDLE_MS } from './claudeShells';
+import { startStuckCommandWatchdog, StuckCommand } from './stuckCommands';
+import { HELD_AFTER_MS, ToolQueue } from './toolQueue';
+import { getUnifyFeature } from '../unify/settings';
 
 /** Streamed edit input is parsed and reported at most this often per call. */
 const TOOL_INPUT_INTERVAL_MS = 50;
@@ -45,6 +50,13 @@ export interface CliTurn {
    * carries the memory and summary notes, so a cold start costs a few thousand tokens instead of tens of thousands.
    */
   explorer?: boolean;
+  /**
+   * An agent in Creatives: no CLAUDE.md, auto-memory, skills or slash commands, memory folders closed, and the
+   * styles folder open for reading only. Its instructions (`system`) carry everything it needs.
+   */
+  isolated?: boolean;
+  /** Names of skills this agent may not use (instructions/skillScopes.ts). */
+  hiddenSkills?: string[];
   /** Reports token usage once per Claude result event. Errors thrown here are ignored. */
   onUsage?(usage: TurnUsage): void;
   /** Prompt size of each main-conversation request as it is made (input + cached). Errors thrown here are ignored. */
@@ -67,6 +79,13 @@ export interface CliTurn {
   onMessageBreak?(): void;
   /** `error` is the tool's error text when state is 'error' (Claude's tool_result content). */
   onTool(id: string, title: string, detail: string | undefined, state: 'running' | 'complete' | 'error', error?: string): void;
+  /**
+   * A call onTool reported as running has not started: Claude Code holds it until `waitingFor` (a tool name) finishes.
+   * Called again with undefined once it can run. Errors thrown here are ignored.
+   */
+  onToolHeld?(id: string, waitingFor: string | undefined): void;
+  /** The watchdog stopped a command that showed no activity. Errors thrown here are ignored. */
+  onStuckCommand?(command: StuckCommand): void;
   /**
    * A finished tool call of the agent itself returned images (Read of an image file, screenshots): `content` is the
    * tool_result's raw content array. Errors thrown here are ignored.
@@ -164,15 +183,33 @@ function disallowedClaudeTools(turn: CliTurn): string[] {
   return [...nativeAgentTools, ...multiAgentTools, ...trimmedTools];
 }
 
-/** Keep native speed and Unify's hooks in the same --settings document. */
-function claudeTurnSettings(speed?: string): string[] {
-  const native = claudeSpeedSettings(speed);
+/** An absolute folder as a Claude Code permission pattern: `C:\\a\\b` is `//c/a/b/**`. */
+export function claudeFolderPattern(folder: string): string {
+  const path = resolve(folder).replaceAll('\\', '/').replace(/^([A-Za-z]):/, (_match, drive: string) => `/${drive.toLowerCase()}`);
+  return `/${path.replace(/\/+$/, '')}/**`;
+}
+
+/** What an isolated agent may not touch with Claude Code's own file tools; deny rules win over every approval. */
+function isolatedDenyRules(cwd: string): string[] {
+  const memory = [activeGlobalMemory(), join(cwd, REPO_MEMORY_DIR), join(cwd, GLOBAL_MEMORY_DIR)].filter(folder => folder !== undefined);
+  const styles = activeStylesFolder();
+  return [
+    ...memory.flatMap(folder => [`Read(${claudeFolderPattern(folder)})`, `Edit(${claudeFolderPattern(folder)})`]),
+    ...(styles ? [`Edit(${claudeFolderPattern(styles)})`] : []),
+  ];
+}
+
+/** Keep native speed, Unify's hooks, hidden skills and an isolated agent's limits in the same --settings document. */
+function claudeTurnSettings(turn: CliTurn): string[] {
+  const native = claudeSpeedSettings(turn.speed);
   const settings = native.length ? JSON.parse(native[1]) as Record<string, unknown> : {};
   const command = contextHookCommand('claude');
   if (command) settings.hooks = {
     PreToolUse: [{ matcher: 'Read|Bash|PowerShell', hooks: [{ type: 'command', command, timeout: 15 }] }],
     PostToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command, timeout: 15 }] }],
   };
+  if (turn.hiddenSkills?.length) settings.skillOverrides = Object.fromEntries(turn.hiddenSkills.map(name => [name, 'off']));
+  if (turn.isolated) settings.permissions = { deny: isolatedDenyRules(turn.cwd) };
   return Object.keys(settings).length ? ['--settings', JSON.stringify(settings)] : [];
 }
 
@@ -193,15 +230,16 @@ export function claudeArgs(turn: CliTurn): string[] {
     ];
   }
   const bridge = turn.delegate ? ['--mcp-config', JSON.stringify({ mcpServers: { unify: turn.delegate } }), '--allowedTools', 'mcp__unify'] : [];
+  const memoryFolder = turn.isolated ? undefined : activeGlobalMemory();
   if (turn.explorer) {
     // Not --safe-mode: it also drops --mcp-config servers, and with them the Unify bridge.
     return [
-      '--print', ...claudeTurnSettings(turn.speed),
+      '--print', ...claudeTurnSettings(turn),
       '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--permission-prompt-tool', 'stdio',
       '--tools', EXPLORER_CLAUDE_TOOLS.join(','),
       '--strict-mcp-config', ...bridge,
-      ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
+      ...(memoryFolder ? ['--add-dir', memoryFolder] : []),
       ...(outputSpillEnabled() && contextHookCommand('claude') ? ['--add-dir', spillDir()] : []),
       '--disable-slash-commands',
       '--system-prompt', explorerSystem(turn.cwd, turn.system),
@@ -214,14 +252,16 @@ export function claudeArgs(turn: CliTurn): string[] {
   }
   const disallowedTools = disallowedClaudeTools(turn);
   return [
-    '--print', ...claudeTurnSettings(turn.speed),
+    '--print', ...claudeTurnSettings(turn),
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--permission-prompt-tool', 'stdio',
     ...(disallowedTools.length ? ['--disallowedTools', disallowedTools.join(',')] : []),
     '--append-system-prompt', turn.system ?? delegationInstructions(canDelegate(turn.delegate)),
     ...bridge,
     '--include-partial-messages',
-    ...(activeGlobalMemory() ? ['--add-dir', activeGlobalMemory()!] : []),
+    ...(turn.isolated ? ['--disable-slash-commands'] : []),
+    ...(memoryFolder ? ['--add-dir', memoryFolder] : []),
+    ...(activeStylesFolder() ? ['--add-dir', activeStylesFolder()!] : []),
     ...(outputSpillEnabled() && contextHookCommand('claude') ? ['--add-dir', spillDir()] : []),
     ...(turn.images?.length ? ['--add-dir', dirname(turn.images[0].path)] : []),
     '--permission-mode', 'default',
@@ -257,7 +297,8 @@ function claudeEnv(turn: CliTurn): NodeJS.ProcessEnv {
     // have no use inside Unify, which brings its own tools over the Unify bridge.
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
     // A lean explorer gets its memory and summary notes in Unify's brief; Claude Code's own copies would repeat them.
-    ...(turn.explorer ? { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1' } : {}),
+    // An isolated agent must not see them at all.
+    ...(turn.explorer || turn.isolated ? { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1' } : {}),
   };
   return ttl ? { ...env, CLAUDE_CODE_PROMPT_CACHE_TTL: ttl } : env;
 }
@@ -302,6 +343,7 @@ export class ClaudeCliRuntime {
   private sayTurn?: (text: string) => boolean;
   private waitTurn?: () => boolean;
   private endTurn?: () => void;
+  private queue?: ToolQueue;
 
   cancel(): void { this.cancelled = true; this.cancelTurn?.(); }
 
@@ -314,6 +356,9 @@ export class ClaudeCliRuntime {
 
   /** True when the reply is finished and the process is only kept alive for background tasks. */
   waitingOnBackground(): boolean { return this.waitTurn?.() ?? false; }
+
+  /** True when a wait tool (wait_for_subagents, wait_for_workflows) keeps other calls of its message from starting. */
+  waitHoldsCalls(): boolean { return this.queue?.waitHoldsCalls() ?? false; }
 
   /**
    * Ends the running turn once its reply is finished (at once if it already is), without waiting on background tasks;
@@ -335,6 +380,26 @@ export class ClaudeCliRuntime {
       const streamedClaudeMessages = new Set<string>();
       const toolNames = new Map<string, string>();
       const subagentTools = new Set<string>();
+      const queue = this.queue = new ToolQueue();
+      const shells = new ClaudeShells();
+      // Calls reported as held, with the tool each waits for.
+      const reportedHeld = new Map<string, string>();
+      const reportHeld = (): void => {
+        const held = queue.held();
+        for (const id of new Set([...held.keys(), ...reportedHeld.keys()])) {
+          const waitingFor = held.get(id);
+          if (waitingFor === reportedHeld.get(id)) continue;
+          if (waitingFor) reportedHeld.set(id, waitingFor); else reportedHeld.delete(id);
+          try { turn.onToolHeld?.(id, waitingFor); } catch { /* Callback errors must not interrupt the turn. */ }
+        }
+      };
+      let heldTimer: NodeJS.Timeout | undefined;
+      const watchHeld = (): void => {
+        clearTimeout(heldTimer);
+        // Short holds are not worth showing; one already shown is corrected at once.
+        if (reportedHeld.size) reportHeld();
+        if (queue.held().size) heldTimer = setTimeout(reportHeld, HELD_AFTER_MS);
+      };
       const subagentText = new Map<string, string>();
       const subagentMessages = new Map<string, Map<string, string>>();
       // Live edit preview: the agent's own edit calls whose input is streaming, keyed by content block index.
@@ -417,10 +482,29 @@ export class ClaudeCliRuntime {
       });
       this.child = child;
       applyAgentPriority(child.pid);
+      const watchdog = startStuckCommandWatchdog({
+        // Only sampled while a command runs or a background task, possibly a command moved there at its timeout, is left.
+        rootPid: () => (!done && (shells.running() || backgroundTasks.size) ? child.pid : undefined),
+        idleMinutes: () => getUnifyFeature('agents.stuckCommandMinutes'),
+        rules: {
+          find: (samples, rootPid) => shells.shells(samples, rootPid),
+          label: runner => (shells.callOf(runner)?.command ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+          idleMs: (runner, idleMs) => (shells.callOf(runner)?.patient ? Math.max(idleMs, PATIENT_IDLE_MS) : idleMs),
+        },
+        onStuck: stuck => {
+          const minutes = Math.max(1, Math.round(stuck.idleMs / 60_000));
+          // The agent only sees its command fail, so it is told why.
+          this.say(`Unify stopped ${stuck.command ? `this command: ${stuck.command}` : 'a shell command'}\nIt had shown no CPU or disk activity for ${minutes} min, so it looked stuck. Do not simply run it again: find out what it was waiting for, give it a longer timeout if it really needs the time, or use run_in_background for something that should keep running.`);
+          try { turn.onStuckCommand?.(stuck); } catch { /* Callback errors must not interrupt the turn. */ }
+        },
+      });
       const finish = (error?: Error): void => {
         if (done) return;
         done = true;
         clearTimeout(idleTimer);
+        clearTimeout(heldTimer);
+        watchdog.stop();
+        queue.clear();
         // The CLI is gone, so its background tasks are too (a lingering process tree is stopped soon after input ends).
         backgroundTasks.clear();
         reportTasks();
@@ -613,6 +697,9 @@ export class ClaudeCliRuntime {
                     model: typeof input.model === 'string' ? input.model : turn.backend, state: 'running' });
                 } else if (parentToolId) turn.onSubagent?.({ id: parentToolId, text: `${title}${Object.keys(input).length ? `: ${JSON.stringify(input).slice(0, 500)}` : ''}`, messageId: `tool:${id}`, role: 'tool' });
                 else {
+                  queue.add(id, title, String(message?.id || ''));
+                  shells.started(id, title, input);
+                  watchHeld();
                   if (isEditTool(title)) reportToolInput(id, title, input, false);
                   turn.onTool(id, title, block.input && typeof block.input === 'object' ? JSON.stringify(block.input).slice(0, 500) : undefined, 'running');
                 }
@@ -624,6 +711,13 @@ export class ClaudeCliRuntime {
             const blocks = Array.isArray(message?.content) ? message.content as Record<string, unknown>[] : [];
             const parentToolId = String(event.parent_tool_use_id || message?.parent_tool_use_id || '');
             for (const block of blocks) if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+              if (!parentToolId) {
+                queue.finish(block.tool_use_id);
+                shells.finished(block.tool_use_id);
+                // A call that finished while shown as waiting needs no correction; its result replaces the row.
+                reportedHeld.delete(block.tool_use_id);
+                watchHeld();
+              }
               if (subagentTools.has(block.tool_use_id)) {
                 const text = typeof block.content === 'string' ? block.content : Array.isArray(block.content)
                   ? (block.content as Record<string, unknown>[]).filter(item => item.type === 'text' && typeof item.text === 'string').map(item => item.text).join('\n') : undefined;

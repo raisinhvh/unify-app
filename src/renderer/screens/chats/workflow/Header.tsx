@@ -7,6 +7,7 @@ import type { WorkflowRun, WorkflowRunState } from '@engine/workflows/types';
 import { IconButton, Menu, type MenuEntry } from '../../../components';
 import { createSpring } from '../../../motion';
 import { openPane } from '../../../shell/layout';
+import { feature } from '../../../store/features';
 import { WorkflowIcon } from '../../workflows/WorkflowIcon';
 import { workflowItems } from '../../workflows/adapter';
 import { selectWorkflow } from '../../workflows/state';
@@ -38,7 +39,7 @@ export function WorkflowHeader(props: { run: WorkflowRun; open: boolean; onToggl
 
   const menuItems = (): MenuEntry[] => {
     const items: MenuEntry[] = [{ id: 'copy-id', label: 'Copy run id' }];
-    if (workflowId()) {
+    if (workflowId() && feature('features.workflows')) {
       items.push({ id: 'open-workflow', label: 'Open workflow' });
     }
     return items;

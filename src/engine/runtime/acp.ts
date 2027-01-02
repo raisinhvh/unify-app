@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { OUTPUT_SPILL, outputSpillEnabled, readGuardEnabled } from './contextGuards';
 import { dshContextGuardSource } from './dshContextGuard';
+import { dshServerGuardSource } from './dshServerGuard';
+import { DshShells } from './dshShells';
 import * as vscode from 'vscode';
 import { AgentModel, agentModels } from './models';
 import { cancellationDeadline, terminateProcessTree } from './cancellation';
@@ -38,6 +40,8 @@ export interface UnifyRuntimeRoute {
   /** Folder holding this agent's audience-filtered instructions (AGENTS.audience.md). */
   instructionsHome?: string;
   builtinSkillsDir?: string;
+  /** The only skill folders this agent may use, when some are hidden from it. Replaces every default skill folder. */
+  skillDirs?: string[];
 }
 
 export interface CursorRuntimeRoute {
@@ -66,8 +70,10 @@ export interface AcpPatchOptions {
   instructionsHome: string;
   dataHome: string;
   builtinSkillsDir?: string;
+  skillDirs?: string[];
   piAi?: string;
   readGuardPlugin?: string;
+  serverGuardPlugin?: string;
   outputSpill?: boolean;
 }
 
@@ -87,7 +93,9 @@ export function buildAcpPatch(options: AcpPatchOptions): string {
     '- id: skill-filesystem',
     '  config:',
     `    dshHome: ${JSON.stringify(options.dataHome)}`,
-    `    customSkillDirs: ${JSON.stringify(options.builtinSkillsDir ? [options.builtinSkillsDir] : [])}`,
+    // The runtime cannot hide one skill, so a limited agent gets its skill folders one by one instead of the usual roots.
+    ...(options.skillDirs ? ['    includeDefaultRoots: false'] : []),
+    `    customSkillDirs: ${JSON.stringify(options.skillDirs ?? (options.builtinSkillsDir ? [options.builtinSkillsDir] : []))}`,
     '- id: tool-jobs',
     '  config:',
     '    waitTimeoutMs: 30000',
@@ -109,6 +117,11 @@ export function buildAcpPatch(options: AcpPatchOptions): string {
       '    - id: unify-read-guard',
       `      name: ${JSON.stringify(options.readGuardPlugin)}`,
     ] : []),
+    ...(options.serverGuardPlugin ? [
+      '- insert:',
+      '    - id: unify-server-guard',
+      `      name: ${JSON.stringify(options.serverGuardPlugin)}`,
+    ] : []),
     '',
   ].join('\n') + (options.piAi ?? '');
 }
@@ -117,6 +130,7 @@ export function buildAcpPatch(options: AcpPatchOptions): string {
 export class AcpRuntime implements vscode.Disposable {
   private child?: ChildProcessWithoutNullStreams;
   private watchdog?: { stop(): void; tick(): Promise<void> };
+  private readonly shells = new DshShells();
   private buffer = '';
   private stderrBuffer = '';
   private nextId = 1;
@@ -161,18 +175,24 @@ export class AcpRuntime implements vscode.Disposable {
     let env: NodeJS.ProcessEnv = { ...process.env };
     if (route.kind !== 'cursor') {
       await mkdir(route.home, { recursive: true });
-      const patch = join(route.home, 'ide-acp.patch.yml');
       // Keep runtime persistence isolated while using Unify's own global rules
       // and skill discovery. Compaction remains owned by the agent runtime's default plugins.
       const dataHome = unifyHome();
       const instructionsHome = route.instructionsHome ?? dataHome;
+      // Runtimes of one account share `home`, but each agent has its own rules and skills.
+      const patchFolder = route.instructionsHome ?? route.home;
+      await mkdir(patchFolder, { recursive: true });
+      const patch = join(patchFolder, 'ide-acp.patch.yml');
       const runtimeBin = agentRuntimeBinFrom(route.agentRuntimeRoot);
       const piAi = isPiAiProvider(route.provider)
         ? piAiPatch(route.provider, route.envName, route.model, route.provider === SELF_HOSTED ? undefined : await piAiCatalog(route.provider, runtimeBin), route.efforts, route.baseURL) : '';
       const readGuardPlugin = join(route.home, 'unify-read-guard.mjs');
       if (readGuardEnabled()) await writeFile(readGuardPlugin, dshContextGuardSource, 'utf8');
-      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, builtinSkillsDir: route.builtinSkillsDir, piAi,
-        outputSpill: outputSpillEnabled(), readGuardPlugin: readGuardEnabled() ? pathToFileURL(readGuardPlugin).href : undefined }), 'utf8');
+      const serverGuardPlugin = join(route.home, 'unify-server-guard.mjs');
+      await writeFile(serverGuardPlugin, dshServerGuardSource, 'utf8');
+      await writeFile(patch, buildAcpPatch({ provider: route.provider, model: route.model, instructionsHome, dataHome, builtinSkillsDir: route.builtinSkillsDir, skillDirs: route.skillDirs, piAi,
+        outputSpill: outputSpillEnabled(), readGuardPlugin: readGuardEnabled() ? pathToFileURL(readGuardPlugin).href : undefined,
+        serverGuardPlugin: pathToFileURL(serverGuardPlugin).href }), 'utf8');
       this.secrets = [route.apiKey, route.webSearchKey].filter((value): value is string => !!value);
       // The runtime package reads `DSH_HOME`; Unify points it inside its own data home.
       env = { ...env, DSH_HOME: join(unifyHome(), 'agent-runtime'), [route.envName]: route.apiKey, ...(route.webSearchKey ? { DEEPSEEK_API_KEY: route.webSearchKey } : {}) };
@@ -194,6 +214,7 @@ export class AcpRuntime implements vscode.Disposable {
       this.watchdog = startStuckCommandWatchdog({
         rootPid: () => this.child?.pid,
         idleMinutes: () => getUnifyFeature('agents.stuckCommandMinutes'),
+        rules: this.shells.rules,
         onStuck: stuck => {
           const minutes = Math.max(1, Math.round(stuck.idleMs / 60_000));
           this.output.appendLine(`Stopped stuck command (pid ${stuck.runnerPid}, idle ${minutes} min): ${stuck.command || '(unknown)'}`);
@@ -427,6 +448,7 @@ export class AcpRuntime implements vscode.Disposable {
       const params = (frame.params || {}) as Json;
       if (typeof params.sessionId === 'string' && params.update && typeof params.update === 'object') {
         const update = params.update as Json;
+        if (update.sessionUpdate === 'tool_call') this.shells.started(update.title, update.rawInput);
         if (update.sessionUpdate === 'config_option_update') this.recordModels(params.sessionId, update);
         this.updates.fire({ sessionId: params.sessionId, update: params.update as Json });
       }
